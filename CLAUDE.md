@@ -89,6 +89,12 @@ Reviewer's `annotate` is deprecated (goes in 0.29.0). Ask's guest mode was prove
 `overlay-page-discuss.spec.ts`, `overlay-parts.spec.ts`, QA's `qa-overlay-*.spec.ts`) has run on Linux only, never macOS. D15: in a project folder Claude Code never trusted (`-p` shows no trust dialog), the owner's Ask runs
 with the guest isolation and the panel says to open a Claude tab there once (`main/ask/ask-trust.ts`).
 
+Plugin tab toggles (a plugin's switches in a Claude tab's menu, `contributes.tabToggles`, `ctx.tabToggles`; a switch's
+tab replies through `ctx.sessions.onReply`; `ctx.serverMode`) are implemented for 0.29.0, built for Speak (`bronos.speak`,
+team run 005); design in `docs/design.md` §3 "Plugin tab toggles", user docs in `docs/features.md` (the tab menu entry). The
+e2e (`tab-toggles.spec.ts`, QA's `qa-toggle-redeclared.spec.ts` and `qa-speak-toggles.spec.ts`) has run on macOS only, never
+Linux; the reply's `last_assistant_message` was read from the real Claude Code 2.1.332.
+
 ## Commands
 
 - `npm test` (vitest), `npm run test:coverage`; `npm run test:e2e` (builds, then Playwright). The OAuth spec and the
@@ -101,8 +107,8 @@ with the guest isolation and the panel says to open a Claude tab there once (`ma
   `dist/host.js` is committed and shipped through extraResources), `npm run build:example` (same for `examples/plugin`, the
   master copy of the public repo `BronOS/cc-cockpit-plugin-example`; a change here, or to `src/sdk/types.ts`, must also be
   pushed there; `build:example` only bundles `src/host.ts`, so copy the types by hand: `cp src/sdk/types.ts examples/plugin/sdk/types.ts`; the example is listed, so it stays free of exec, sessions, overlays, rooms and secrets; its copy of `types.ts` carries `ctx.rooms`, which the example host must not use, and the public repo needs the push before a release), `npm run build:marketplace-tools` (rebuild after
-  editing `marketplace/tools/src` or the `src/shared` files it imports, `git-source.ts`, `marketplace.ts` and
-  `root-absolute-urls.ts` above all;
+  editing `marketplace/tools/src` or the `src/shared` files it imports, `git-source.ts`, `marketplace.ts`,
+  `root-absolute-urls.ts` and `tab-toggles.ts` (through the manifest check) above all;
   `marketplace/tools/dist` is committed because the index repo's CI runs it with plain node and no install, and a unit
   test compares the bytes), `npm run package` (unsigned mac build),
   `npm run package:dir` (unpacked app in `release/`, for a smoke launch).
