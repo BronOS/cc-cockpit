@@ -1,0 +1,10 @@
+{
+  "id": "test.qatoggleother",
+  "name": "QA other toggle",
+  "version": "1.0.0",
+  "api": 1,
+  "main": "host.js",
+  "contributes": {
+    "tabToggles": [{ "id": "hear", "title": "Hear replies", "kinds": ["claude"], "replies": true, "icon": "dot" }]
+  }
+}

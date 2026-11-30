@@ -33,6 +33,7 @@
 //     /permission         Notification { notification_type: permission_prompt }
 //     /idle               Notification { notification_type: idle_prompt }
 //     /stop               Stop { stop_hook_active: false }, and the block loop below
+//     /stopfile <path>    the same, with the file's text as last_assistant_message (long replies)
 //     /stop <text>        the same, each Stop also carrying `last_assistant_message: <text>` (Claude Code 2.1.332's
 //                         optional field: the turn's last reply, which plugin tab toggles hand to their plugin)
 //     /end                SessionEnd { reason: other }
@@ -306,6 +307,13 @@ function scripted(line) {
     const stderr = String(r.stderr ?? '')
     const err = stderr.length > MAX_ECHOED_ERR ? `${stderr.slice(0, MAX_ECHOED_ERR)}...` : stderr
     console.log(`FAKE-CLAUDE ccc exit=${r.status} out=${JSON.stringify(r.stdout)} err=${JSON.stringify(err)}`)
+    return true
+  }
+  // `/stopfile <path>`: a Stop whose last_assistant_message is the file's whole text (UTF-8). A typed line cannot carry
+  // it: a pty's canonical line is about 1 KiB on macOS, and the reply-size checks need 64 KiB and over 1 MiB.
+  const sf = /^\/stopfile\s+(.+)$/.exec(line)
+  if (sf) {
+    stopTurn(fs.readFileSync(sf[1].trim(), 'utf8'))
     return true
   }
   const m = /^\/(prompt|tool|done|edit|notebook|permission|idle|stop|end)(?:\s+(.*))?$/.exec(line)
