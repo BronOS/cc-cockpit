@@ -977,6 +977,11 @@ iframe:focus-visible {
   opacity: 0.4;
   cursor: default;
 }
+/* A plugin switch that is on while its plugin says it cannot work: greyed like a disabled item, but still a button the
+   person can click to switch it off (the reason is its title). */
+.menu button[data-unavailable] {
+  opacity: 0.55;
+}
 /* The [+] menu's user command entries: a group per level, a rule and a caption above each. */
 .menu-group {
   display: flex;

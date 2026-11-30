@@ -990,6 +990,9 @@ export function TabBar(props: {
                   aria-label={`${item.label} (${section.caption})`}
                   disabled={item.disabledReason !== undefined}
                   {...(item.disabledReason !== undefined ? { title: item.disabledReason, 'aria-description': item.disabledReason } : {})}
+                  {...(item.unavailableReason !== undefined
+                    ? { title: item.unavailableReason, 'aria-description': item.unavailableReason, 'data-unavailable': 'true' }
+                    : {})}
                   onClick={() => props.onPluginToggle(menu.tabId, item.key, !item.checked, item.replies)}
                 >
                   <span className="menu-check" aria-hidden="true">

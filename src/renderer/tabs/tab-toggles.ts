@@ -17,8 +17,13 @@ export interface ToggleMenuItem {
   checked: boolean
   /** The toggle's `replies` as the catalogue said when this was drawn: the click sends it, and main refuses a stale one. */
   replies: boolean
-  /** Why it cannot be switched on (greyed); never set on a checked item, which can always be switched off. */
+  /** Why it cannot be switched on (greyed and disabled); never set on a checked item, which can always be switched off. */
   disabledReason?: string
+  /**
+   * The plugin's reason on a switch that is on while the toggle cannot work (its voices were removed, say): drawn
+   * checked and greyed with the reason, and still clickable, so the person can untick it (design.md §3).
+   */
+  unavailableReason?: string
 }
 
 export interface ToggleMenuSection {
@@ -61,7 +66,7 @@ export function toggleMenuSections(tab: TabInfo, catalog: TabToggleCatalog | nul
       label: item.title,
       checked,
       replies: item.replies,
-      ...(!checked && item.unavailable !== undefined ? { disabledReason: item.unavailable } : {})
+      ...(item.unavailable === undefined ? {} : checked ? { unavailableReason: item.unavailable } : { disabledReason: item.unavailable })
     })
   }
   return sections

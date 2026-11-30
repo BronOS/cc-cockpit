@@ -507,7 +507,7 @@ An update that changes a toggle's `replies` or drops it turns its switches off f
   toggle is on in that tab; a busy marker stops when the switch goes off or your plugin stops.
 - `ctx.tabToggles.setUnavailable(toggleId, reason)`: the menu item is greyed with `reason` (plain text, 1-120
   characters: what is missing) and cannot be switched on in this window; `null` clears it. A switch already on stays on
-  and can still be switched off. Kept until your plugin stops.
+  and can still be switched off (it shows checked and greyed with the reason). Kept until your plugin stops.
 - `ctx.tabToggles.onMarkerClick(listener)`: the person clicked your marker on a tab, `{ tabId, toggleId }` (stop what you
   play, say); nothing else is selected. Returns a disposer.
 

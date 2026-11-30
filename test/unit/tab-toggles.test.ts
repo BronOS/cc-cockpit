@@ -125,14 +125,20 @@ describe("the strip's model", () => {
         caption: 'Speak',
         items: [
           { key: 'a.speak/read', label: 'Read aloud', checked: true, replies: true },
-          // On already: it can always be switched off, so not greyed.
-          { key: 'a.speak/mark', label: 'Mark', checked: true, replies: false }
+          // On already: it can always be switched off, so not disabled; greyed with the reason.
+          { key: 'a.speak/mark', label: 'Mark', checked: true, replies: false, unavailableReason: 'Install a voice' }
         ]
       },
       { pluginId: 'b.other', caption: 'Other', items: [{ key: 'b.other/x', label: 'X', checked: false, replies: false }] }
     ])
     const off = toggleMenuSections(claudeTab(), catalog())
     expect(off[0]!.items[1]).toEqual({ key: 'a.speak/mark', label: 'Mark', checked: false, replies: false, disabledReason: 'Install a voice' })
+  })
+
+  it('a switch that is on while its toggle is unavailable stays checked and enabled, greyed with the reason', () => {
+    const tab = claudeTab({ pluginToggles: [{ key: 'a.speak/mark', replies: false }] })
+    const mark = toggleMenuSections(tab, catalog())[0]!.items[1]!
+    expect(mark).toEqual({ key: 'a.speak/mark', label: 'Mark', checked: true, replies: false, unavailableReason: 'Install a voice' })
   })
 
   it('a switch stored under another replies bit shows off, with no marker', () => {
