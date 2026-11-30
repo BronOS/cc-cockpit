@@ -419,15 +419,15 @@ describe("index.ts wires 07a's guest deps", () => {
     expect(tabsDeps).toContain('input: ownerTabInput,')
     expect(block('const guestTabs = guestTabDeps({')).toContain('closeAsks: guestCloseAsks')
     expect(tabsDeps).toContain('everyone: (windowId, event) => views.toWindow(windowId, event.channel, event.payload)')
-    expect(tabsDeps).toContain('create: async (projectId, options, windowId, guestId) =>')
-    expect(tabsDeps).toContain('createTab(projectId, options, windowId, guestId)')
+    expect(tabsDeps).toContain('create: async (projectId, options, windowId, guestId, from) =>')
+    expect(tabsDeps).toContain("createTab(projectId, options, windowId, guestId, from === 'desktop')")
     expect(block('const ownerTabInput = viewInputHandler({')).toContain('presence.typed(viewId, tabId)')
     expect(tabsDeps).toContain('presence.viewSelected(viewId, tabId)')
     const paste = block('registerUploadHandlers(router, {')
     expect(paste).toContain('if (!call.mayType(tabId)) return false')
     expect(paste).toContain('if (call.guest) guestTabs.input(call.projectId, tabId, data, call.viewId)')
     expect(paste).toContain('else ownerTabInput(call.projectId, tabId, data, call.viewId)')
-    expect(block('function createTab(projectId: string, options: TabCreateRequest, windowId: number, openedByGuest?: string): TabInfo | null {')).toContain(
+    expect(block('function createTab(projectId: string, options: TabCreateRequest, windowId: number, openedByGuest?: string, person = false): TabInfo | null {')).toContain(
       '...(openedByGuest !== undefined ? { openedByGuest } : {})'
     )
   })
