@@ -82,6 +82,14 @@ describe('a plugin switch is flipped only from the shell page', () => {
     expect(found).toEqual([])
   })
 
+  it('in server mode index.ts wires no reply sink and sends no catalogue', () => {
+    const { code } = indexParts()
+    const text = code.join('\n')
+    expect(text).toMatch(/hookHandler\([^;]{0,400}?server\s*\?\s*undefined\s*:\s*createReplySink\(/)
+    expect(text).toContain('function sendToggleCatalog(projectId: string): void {\n    if (server) return')
+    expect(count(code, /\bcreateReplySink\(/)).toBe(1)
+  })
+
   it("the host API's toggle calls cannot write a switch: they only set busy and unavailable", () => {
     const api = readFileSync(join(ROOT, 'src', 'main', 'plugins', 'host-api.ts'), 'utf8')
     const handlers = [...api.matchAll(/'(tabToggles\.[a-zA-Z]+)':/g)].map((m) => m[1])

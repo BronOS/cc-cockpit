@@ -97,7 +97,7 @@ test('an unavailable toggle is greyed with the reason; the plugin has no writer'
   await expect.poll(() => seen().writers).toEqual([])
 })
 
-test('a switch stays on across a relaunch', async () => {
+test('a switch stays on across a relaunch, and its replies still arrive', async () => {
   const first = await launchCockpit()
   const root = first.cockpit.root
   try {
@@ -106,7 +106,7 @@ test('a switch stays on across a relaunch', async () => {
     await c.newTab('claude')
     await c.waitForTerminalText('FAKE-CLAUDE banner')
     await openMenu(c.page)
-    await item(c.page, 'Mark only').click()
+    await item(c.page, 'Read replies').click()
     await expect(c.page.locator('.tab-toggle-marker')).toHaveCount(1)
   } finally {
     await first.close({ keepFiles: true })
@@ -118,6 +118,11 @@ test('a switch stays on across a relaunch', async () => {
       .poll(() => c.hook<HostStatus>('hostStatus', c.projectDir), { timeout: 15_000 })
       .toMatchObject({ running: true, plugins: [{ id: 'test.togglereader', state: 'active' }] })
     await expect(c.page.locator('.tab-toggle-marker')).toHaveCount(1)
+    // Delivery reads main's mirror of the restored switch, not only the strip: a reply still arrives.
+    await c.waitForTerminalText('FAKE-CLAUDE banner')
+    await c.typeLine('/stop after the relaunch')
+    const seen = seenOf(c)
+    await expect.poll(() => seen().replies.map((r) => r.text)).toEqual(['after the relaunch'])
   } finally {
     await second.close()
   }

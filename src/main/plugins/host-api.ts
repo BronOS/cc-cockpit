@@ -1766,15 +1766,18 @@ export class HostApi {
 
   /**
    * What this process said about its toggles (host-manager.ts builds the window's catalogue from it): the reasons, and
-   * the pulses still standing for a switch that is on (a pulse left from before the person switched it off is not).
+   * the pulses still standing for a switch that is on. A pulse whose switch went off (or whose tab went) is dropped here,
+   * not only hidden: every switch change rebuilds the catalogue through this read (index.ts, TabLifecycle.togglesChanged),
+   * and kept, it would pulse again the moment the person switched the toggle back on, with no word from the plugin.
    */
   toggleState(): { unavailable: ReadonlyMap<string, string>; busy: Array<{ tabId: string; key: string }> } {
     const busy: Array<{ tabId: string; key: string }> = []
-    for (const pair of this.busy.values()) {
+    for (const [id, pair] of [...this.busy]) {
       const replies = this.scope.plugins
         .find((p) => p.id === splitTabToggleKey(pair.key)?.pluginId)
         ?.tabToggles?.find((t) => t.id === splitTabToggleKey(pair.key)?.toggleId)?.replies
       if (replies !== undefined && this.toggleOnIn(pair.tabId, pair.key, replies)) busy.push({ ...pair })
+      else this.busy.delete(id)
     }
     return { unavailable: new Map(this.unavailable), busy }
   }

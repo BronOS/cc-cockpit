@@ -3880,6 +3880,10 @@ describe('tab toggles (the plugin side)', () => {
     // Switched off: the marker is gone, so is its pulse (read against the switches, not kept apart).
     tabs.setPluginToggle(A, tab.id, 'a.one/read', false, false)
     expect(api.toggleState().busy).toEqual([])
+    // On again under the same bit: the old pulse does not come back (the plugin never said busy for this switch).
+    tabs.setPluginToggle(A, tab.id, 'a.one/read', true, true)
+    expect(api.toggleState().busy).toEqual([])
+    tabs.setPluginToggle(A, tab.id, 'a.one/read', false, false)
     // On under another replies bit (an older manifest's) is not this toggle's switch now.
     tabs.setPluginToggle(A, tab.id, 'a.one/read', true, false)
     expect(await call('tabToggles.setBusy', { pluginId: 'a.one', tabId: tab.id, toggleId: 'read', busy: true })).toBe(false)
@@ -3939,5 +3943,17 @@ describe('tab toggles (the plugin side)', () => {
     const last = events.filter((e) => e.event === 'sessions').at(-1)?.params as { sessions: Record<string, unknown>[] }
     expect(last.sessions[0]!.togglesByPlugin).toEqual({ 'a.one': ['read'], 'a.two': ['read'] })
     expect('toggles' in last.sessions[0]!).toBe(false)
+  })
+})
+
+describe('tab toggles across a restore and a restart', () => {
+  it("the registry's mirror (what delivery reads) has a restored tab's switches, and keeps them across a restart", async () => {
+    const tab = tabs.restoreTab(A, { kind: 'claude', toggles: [{ key: 'a.one/read', replies: true }] })
+    expect(registry.get(tab.id)?.toggles).toEqual([{ key: 'a.one/read', replies: true }])
+    const pty = tabsBackend.spawned.find((p) => p.options.env.APP_TAB_ID === tab.id)!
+    pty.exit(1)
+    await vi.waitFor(() => expect(tabs.list(A).find((t) => t.id === tab.id)?.exit).toBeDefined())
+    const restarted = tabs.restart(A, tab.id)
+    expect(registry.get(restarted.id)?.toggles).toEqual([{ key: 'a.one/read', replies: true }])
   })
 })
