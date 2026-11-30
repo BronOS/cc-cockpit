@@ -24,6 +24,7 @@ import {
   pluginOfPanelKey,
   projectRelative,
   tabVisible,
+  guestTabInfo,
   type GuestFilterContext
 } from '../../src/shared/guest-filter'
 import type { GuestAccess, GuestOnlyAccess, PresenceSnapshot } from '../../src/shared/guests'
@@ -437,5 +438,12 @@ describe('parts in the guest list', () => {
     // Not shown the opener: neither, even with the part's plugin shown.
     expect(listFor(['bronos.jira'])).toEqual([])
     m.disposeAll()
+  })
+})
+
+describe('guestTabInfo and plugin switches', () => {
+  it("strips the owner's plugin switches from a guest's copy of a tab", () => {
+    const out = guestTabInfo(tab('t1', { pluginToggles: [{ key: 'a.speak/read', replies: true }] }), ctx())
+    expect('pluginToggles' in out).toBe(false)
   })
 })

@@ -21,7 +21,9 @@ import {
 } from '../../src/cli/client'
 import { HOOK_TIMEOUT_SECONDS } from '../../src/main/hooks/hooks-file'
 import { ACK_TIMEOUT_MS } from '../../src/main/rooms/room-stop'
-import { hookAckHandler, hookHandler } from '../../src/main/sessions/hook-handler'
+import { hookAckHandler, hookHandler, type HookReplies } from '../../src/main/sessions/hook-handler'
+import { createReplySink } from '../../src/main/sessions/reply-sink'
+import { STDIN_CAP_BYTES } from '../../src/cli/client'
 import { SocketServer, type Caller } from '../../src/main/socket/socket-server'
 import { isPointerText, pointerText } from '../../src/shared/room-pointer'
 import { LineFramer, MAX_LINE_BYTES, parseReply, parseRequest, stopBlockOf, type Reply, type Request } from '../../src/shared/protocol'
@@ -317,7 +319,7 @@ describe('ccc hook Stop against the real socket server and hook handlers', () =>
     }
   }
 
-  async function app(rooms: ReturnType<typeof roomsFake>): Promise<{
+  async function app(rooms: ReturnType<typeof roomsFake>, replies?: HookReplies): Promise<{
     applied: [string, string, unknown, string | undefined][]
     unblocked: [string, string, unknown][]
   }> {
@@ -348,7 +350,8 @@ describe('ccc hook Stop against the real socket server and hook handlers', () =>
             return true
           }
         },
-        rooms
+        rooms,
+        replies
       )
     )
     server.handle('hook.ack', hookAckHandler(rooms))
@@ -382,6 +385,58 @@ describe('ccc hook Stop against the real socket server and hook handlers', () =>
     expect(rooms.log).toEqual(['stop tab-1', `ack tab-1 ${ACK}`])
     expect(applied).toEqual([['tab-1', 'Stop', { stop_hook_active: false }, ACK]])
     expect(unblocked).toEqual([])
+  })
+
+  // Plugin tab toggles: the reply text rides the Stop's own payload, through the real `ccc hook Stop` and the real socket,
+  // into the reply sink (design.md §3 "Plugin tab toggles"). One switch on, with replies.
+  function replySink(): { sink: HookReplies; delivered: [string, string, string, boolean][] } {
+    const delivered: [string, string, string, boolean][] = []
+    const sink = createReplySink({
+      entry: (tabId) => (tabId === 'tab-1' ? { projectId: 'p1', toggles: [{ key: 'a.speak/read', replies: true }] } : undefined),
+      deliver: (_projectId, tabId, key, reply) => {
+        delivered.push([tabId, key, reply.text, reply.truncated])
+        return true
+      }
+    })
+    return { sink, delivered }
+  }
+  const stopWith = async (payload: string): Promise<string> => {
+    let printed = ''
+    await runHook('Stop', env(), stdinOf(payload), STOP_HOOK_BUDGET_MS, (t) => (printed += t))
+    return printed
+  }
+
+  it("a plain Stop's last_assistant_message reaches the switched-on plugin whole, through ccc and the socket", async () => {
+    const { sink, delivered } = replySink()
+    await app(roomsFake(undefined), sink)
+    const text = 'Done. ' + 'é'.repeat(10) + String.fromCodePoint(0x1f600)
+    expect(await stopWith(JSON.stringify({ stop_hook_active: false, last_assistant_message: text }))).toBe('')
+    await settle()
+    expect(delivered).toEqual([['tab-1', 'a.speak/read', text, false]])
+  })
+
+  it('a blocked Stop delivers nothing; the same Stop undone by an unacked close delivers once', async () => {
+    const { sink, delivered } = replySink()
+    const rooms = roomsFake({ block: pointerText(1), ackId: ACK })
+    await app(rooms, sink)
+    // Acked and printed: the turn goes on, so this Stop's text is not the turn's reply.
+    expect(await stopWith(JSON.stringify({ last_assistant_message: 'first' }))).not.toBe('')
+    await settle()
+    expect(delivered).toEqual([])
+    // Not acked (the connection closes after the block): applied as the plain Stop it was, and its reply is delivered.
+    await exchange([line({ token: TOKEN, cmd: 'hook', args: { event: 'Stop', payload: { last_assistant_message: 'second' }, reply: true } })])
+    await settle()
+    expect(delivered).toEqual([['tab-1', 'a.speak/read', 'second', false]])
+  })
+
+  it('hook input over the CLI cap reaches main as no payload, and delivers nothing', async () => {
+    const { sink, delivered } = replySink()
+    const { applied } = await app(roomsFake(undefined), sink)
+    const huge = JSON.stringify({ last_assistant_message: 'x'.repeat(STDIN_CAP_BYTES + 10) })
+    expect(await stopWith(huge)).toBe('')
+    await settle()
+    expect(applied.map((a) => a[2])).toEqual([null])
+    expect(delivered).toEqual([])
   })
 
   it('a plain Stop prints nothing and sends no ack', async () => {

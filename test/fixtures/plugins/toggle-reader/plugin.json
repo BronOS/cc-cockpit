@@ -1,0 +1,49 @@
+{
+  "id": "test.togglereader",
+  "name": "Toggle reader",
+  "version": "1.0.0",
+  "api": 1,
+  "main": "host.js",
+  "contributes": {
+    "tabToggles": [
+      {
+        "id": "read",
+        "title": "Read replies",
+        "kinds": [
+          "claude"
+        ],
+        "replies": true,
+        "icon": "speaker"
+      },
+      {
+        "id": "mark",
+        "title": "Mark only",
+        "kinds": [
+          "claude"
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "id": "busy",
+        "title": "Toggle reader: mark the first switched-on tab busy"
+      },
+      {
+        "id": "idle",
+        "title": "Toggle reader: stop the busy marker"
+      },
+      {
+        "id": "unavailable",
+        "title": "Toggle reader: grey out \"Mark only\""
+      },
+      {
+        "id": "available",
+        "title": "Toggle reader: let \"Mark only\" be switched on again"
+      },
+      {
+        "id": "tryWrite",
+        "title": "Toggle reader: look for any way a plugin could flip a switch"
+      }
+    ]
+  }
+}

@@ -123,7 +123,8 @@ beforeEach(() => {
       exited: (tabId, code) => registry.tabExited(tabId, code),
       closed: (tabId) => registry.tabClosed(tabId),
       renamed: (tabId, name) => void registry.setName(tabId, name),
-      flagged: (tabId, flag) => void registry.setFlag(tabId, flag)
+      flagged: (tabId, flag) => void registry.setFlag(tabId, flag),
+      togglesChanged: (tabId, toggles) => registry.setToggles(tabId, toggles)
     },
     emit: () => {},
     log: () => {}
@@ -3845,5 +3846,98 @@ describe('overlay provenance (via) and requestedBy', () => {
       'via must be an array'
     )
     expect(asked).toEqual([['a.two'], ['a.two', 'a.three']])
+  })
+})
+
+describe('tab toggles (the plugin side)', () => {
+  // a.one declares a replies toggle and a plain one; a.two declares one with the same id (keys are per plugin).
+  const toggleScope = (): HostScope => ({
+    ...scopeA(),
+    plugins: [
+      { id: 'a.one', dir: pluginOne, panels: ['board'], tabToggles: [{ id: 'read', replies: true }, { id: 'mark', replies: false }] },
+      { id: 'a.two', dir: pluginTwo, panels: ['inbox'], tabToggles: [{ id: 'read', replies: false }] }
+    ]
+  })
+  const toggleHost = (events: { event: string; params: unknown }[] = [], changed?: () => void) => {
+    if (changed) deps.togglesChanged = changed
+    const scope = toggleScope()
+    const api = new HostApi(deps, scope, (event, params) => events.push({ event, params }))
+    apis.push(api)
+    const call = (method: string, params?: unknown): Promise<unknown> => Promise.resolve().then(() => api.handlers[method]!(params))
+    return { api, call }
+  }
+
+  it('setBusy counts only where the person switched that toggle on, under the replies bit it declares', async () => {
+    const changed = vi.fn()
+    const { api, call } = toggleHost([], changed)
+    const tab = tabs.create(A, { kind: 'claude' })
+    expect(await call('tabToggles.setBusy', { pluginId: 'a.one', tabId: tab.id, toggleId: 'read', busy: true })).toBe(false)
+    expect(api.toggleState().busy).toEqual([])
+    tabs.setPluginToggle(A, tab.id, 'a.one/read', true, true)
+    expect(await call('tabToggles.setBusy', { pluginId: 'a.one', tabId: tab.id, toggleId: 'read', busy: true })).toBe(true)
+    expect(api.toggleState().busy).toEqual([{ tabId: tab.id, key: 'a.one/read' }])
+    expect(changed).toHaveBeenCalledWith(A)
+    // Switched off: the marker is gone, so is its pulse (read against the switches, not kept apart).
+    tabs.setPluginToggle(A, tab.id, 'a.one/read', false, false)
+    expect(api.toggleState().busy).toEqual([])
+    // On under another replies bit (an older manifest's) is not this toggle's switch now.
+    tabs.setPluginToggle(A, tab.id, 'a.one/read', true, false)
+    expect(await call('tabToggles.setBusy', { pluginId: 'a.one', tabId: tab.id, toggleId: 'read', busy: true })).toBe(false)
+  })
+
+  it("refuses an undeclared toggle, another project's tab and another plugin's id", async () => {
+    const { call } = toggleHost()
+    const mine = tabs.create(A, { kind: 'claude' })
+    const theirs = tabs.create(B, { kind: 'claude' })
+    await expect(call('tabToggles.setBusy', { pluginId: 'a.one', tabId: mine.id, toggleId: 'nope', busy: true })).rejects.toThrow(/declares no such tab toggle/)
+    await expect(call('tabToggles.setBusy', { pluginId: 'a.one', tabId: theirs.id, toggleId: 'read', busy: true })).rejects.toThrow(/unknown tab/)
+    await expect(call('tabToggles.setBusy', { pluginId: 'b.one', tabId: mine.id, toggleId: 'read', busy: true })).rejects.toThrow()
+    await expect(call('tabToggles.setUnavailable', { pluginId: 'a.two', toggleId: 'mark', reason: 'x' })).rejects.toThrow(/declares no such tab toggle/)
+  })
+
+  it('setUnavailable keeps a plain reason per toggle, clears on null and refuses hidden characters', async () => {
+    const { api, call } = toggleHost()
+    expect(await call('tabToggles.setUnavailable', { pluginId: 'a.one', toggleId: 'read', reason: '  Install a voice first ' })).toBe(null)
+    expect([...api.toggleState().unavailable]).toEqual([['a.one/read', 'Install a voice first']])
+    await expect(call('tabToggles.setUnavailable', { pluginId: 'a.one', toggleId: 'read', reason: 'bad' + String.fromCharCode(0x202e) })).rejects.toThrow(/plain text/)
+    await expect(call('tabToggles.setUnavailable', { pluginId: 'a.one', toggleId: 'read', reason: 'x'.repeat(121) })).rejects.toThrow()
+    await call('tabToggles.setUnavailable', { pluginId: 'a.one', toggleId: 'read', reason: null })
+    expect([...api.toggleState().unavailable]).toEqual([])
+  })
+
+  it("a plugin's dispose clears its busy and unavailable, the others' stay", async () => {
+    const { api, call } = toggleHost()
+    const tab = tabs.create(A, { kind: 'claude' })
+    tabs.setPluginToggle(A, tab.id, 'a.one/read', true, true)
+    tabs.setPluginToggle(A, tab.id, 'a.two/read', true, false)
+    await call('tabToggles.setBusy', { pluginId: 'a.one', tabId: tab.id, toggleId: 'read', busy: true })
+    await call('tabToggles.setBusy', { pluginId: 'a.two', tabId: tab.id, toggleId: 'read', busy: true })
+    await call('tabToggles.setUnavailable', { pluginId: 'a.one', toggleId: 'mark', reason: 'later' })
+    api.contextDisposed({ pluginId: 'a.one' })
+    expect(api.toggleState().busy).toEqual([{ tabId: tab.id, key: 'a.two/read' }])
+    expect([...api.toggleState().unavailable]).toEqual([])
+  })
+
+  it('sessions.list gives each plugin its own toggle ids only; the event carries them by plugin for the host to split', async () => {
+    vi.useFakeTimers()
+    const events: { event: string; params: unknown }[] = []
+    const { call } = toggleHost(events)
+    const tab = tabs.create(A, { kind: 'claude' })
+    tabs.setPluginToggle(A, tab.id, 'a.one/read', true, true)
+    tabs.setPluginToggle(A, tab.id, 'a.two/read', true, false)
+    // An unknown plugin's key and one switched on under another bit are nobody's.
+    tabs.setPluginToggle(A, tab.id, 'a.one/mark', true, true)
+    tabs.setPluginToggle(A, tab.id, 'gone.plugin/read', true, true)
+    const one = (await call('sessions.list', { pluginId: 'a.one' })) as { toggles?: string[] }[]
+    const two = (await call('sessions.list', { pluginId: 'a.two' })) as { toggles?: string[] }[]
+    const none = (await call('sessions.list', {})) as { toggles?: string[] }[]
+    expect(one[0]!.toggles).toEqual(['read'])
+    expect(two[0]!.toggles).toEqual(['read'])
+    expect('toggles' in none[0]!).toBe(false)
+    expect(JSON.stringify(one)).not.toContain('togglesByPlugin')
+    await vi.advanceTimersByTimeAsync(SESSIONS_EVENT_INTERVAL_MS)
+    const last = events.filter((e) => e.event === 'sessions').at(-1)?.params as { sessions: Record<string, unknown>[] }
+    expect(last.sessions[0]!.togglesByPlugin).toEqual({ 'a.one': ['read'], 'a.two': ['read'] })
+    expect('toggles' in last.sessions[0]!).toBe(false)
   })
 })

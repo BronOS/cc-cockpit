@@ -717,3 +717,42 @@ describe('overlays (docs/design-overlay-views.md)', () => {
     }
   })
 })
+
+describe('contributes.tabToggles', () => {
+  const withToggles = (tabToggles: unknown, patch: Record<string, unknown> = {}): Record<string, unknown> => {
+    const m = manifest(patch)
+    return { ...m, contributes: { ...(m.contributes as Record<string, unknown>), tabToggles } }
+  }
+  const read = { id: 'read', title: 'Read aloud', kinds: ['claude'], replies: true, icon: 'speaker' }
+
+  it('accepts up to two, with optional replies and icon', async () => {
+    const r = await validateManifest(withToggles([read, { id: 'mark', title: 'Mark', kinds: ['claude'] }]), dir)
+    expect(r.ok).toBe(true)
+    if (r.ok) expect(r.manifest.contributes?.tabToggles?.map((t) => t.id)).toEqual(['read', 'mark'])
+  })
+
+  it('refuses a third toggle, a bad id, a kind but claude, an unknown icon, a long title and a duplicate', async () => {
+    const third = { id: 'third', title: 'T', kinds: ['claude'] }
+    for (const bad of [
+      [read, { ...read, id: 'two' }, third],
+      [{ ...read, id: 'Read' }],
+      [{ ...read, id: '1read' }],
+      [{ ...read, kinds: ['shell'] }],
+      [{ ...read, kinds: [] }],
+      [{ ...read, icon: 'bell' }],
+      [{ ...read, title: 'x'.repeat(41) }],
+      [{ ...read, title: '' }],
+      [{ ...read, replies: 'yes' }],
+      [read, read]
+    ]) {
+      expect((await errorsOf(withToggles(bad))).length, JSON.stringify(bad)).toBeGreaterThan(0)
+    }
+  })
+
+  it('needs main, and a plain title', async () => {
+    const m = withToggles([read])
+    delete m.main
+    expect((await errorsOf(m)).join('\n')).toMatch(/tab toggle/i)
+    expect((await errorsOf(withToggles([{ ...read, title: 'Read' + String.fromCharCode(0x202e) }]))).join('\n')).toMatch(/plain text/)
+  })
+})
