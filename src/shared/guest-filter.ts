@@ -118,7 +118,7 @@ const personFor = (viewId: string | null, ctx: GuestFilterContext): string => ct
 
 /**
  * S: one tab as a guest gets it. Dropped: the plugin environment (`env`, a plugin's tokens), room
- * membership, `sharedWith` (other guests), the flag's note (the colour stays: design §7), the host's
+ * membership, the owner's plugin switches (`pluginToggles`: drawn on the desktop page only), `sharedWith` (other guests), the flag's note (the colour stays: design §7), the host's
  * folder (`cwd`, D-33) and a command tab's command line (`command`, `argv`: the owner's, may hold
  * arguments). `typedBy` names the person, never the device.
  */
@@ -126,6 +126,7 @@ export function guestTabInfo(tab: TabInfo, ctx: GuestFilterContext): TabInfo {
   const out: TabInfo = { ...tab, cwd: '' }
   delete out.env
   delete out.room
+  delete out.pluginToggles
   delete out.sharedWith
   delete out.command
   delete out.argv

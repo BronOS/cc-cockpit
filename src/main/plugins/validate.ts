@@ -19,6 +19,7 @@ import {
   type PluginManifest
 } from '../../shared/manifest'
 import { SLOT_HEIGHT_MAX, SLOT_HEIGHT_MIN, isAppSlotType } from '../../shared/slots'
+import { plainTitleProblem } from '../../shared/tab-toggles'
 import { within } from '../path-within'
 import { modeText, readVerified, verifiedProblemText, type VerifiedProblem } from '../verified-read'
 import { readSkillFiles } from './skill-files'
@@ -264,6 +265,24 @@ function pageTabErrors(manifest: PluginManifest): string[] {
 }
 
 /**
+ * The tab-toggle rules a schema cannot say (design.md §3 "Plugin tab toggles"); the schema pinned the ids, the cap, the
+ * kinds and the icon names. The title is drawn in the shell's own menu: plain text only.
+ */
+function tabToggleErrors(manifest: PluginManifest): string[] {
+  const errors: string[] = []
+  const toggles = manifest.contributes?.tabToggles ?? []
+  // The replies, the marker click and setUnavailable all reach the plugin through ctx in its host.
+  if (toggles.length > 0 && manifest.main === undefined) {
+    errors.push('contributes.tabToggles needs "main": a tab toggle talks to ctx.tabToggles and ctx.sessions.onReply in the plugin\'s host')
+  }
+  for (const t of toggles) {
+    const problem = plainTitleProblem(t.title)
+    if (problem !== null) errors.push(`tab toggle "${t.id}" title ${problem}`)
+  }
+  return errors
+}
+
+/**
  * Check untrusted `plugin.json` content against the plugin folder it came from. Returns every
  * problem found (a plugin author fixes them in one go) or the typed manifest. `pluginDir` is
  * resolved here, so a relative or symlinked path is fine.
@@ -294,7 +313,8 @@ export async function validateManifest(raw: unknown, pluginDir: string): Promise
     ['command', (c.commands ?? []).map((x) => x.id)],
     ['theme', (c.themes ?? []).map((t) => t.id)],
     ['skill', (c.skills ?? []).map((k) => k.id)],
-    ['cli command', (c.cli ?? []).map((k) => k.name)]
+    ['cli command', (c.cli ?? []).map((k) => k.name)],
+    ['tab toggle', (c.tabToggles ?? []).map((t) => t.id)]
   ]
   for (const [what, ids] of idLists) {
     for (const id of duplicates(ids)) errors.push(`duplicate ${what} ${what === 'cli command' ? 'name' : 'id'} "${id}"`)
@@ -328,6 +348,7 @@ export async function validateManifest(raw: unknown, pluginDir: string): Promise
   }
   errors.push(...slotErrors(manifest))
   errors.push(...pageTabErrors(manifest))
+  errors.push(...tabToggleErrors(manifest))
   // The settings page (design-next §5.4) talks only to ctx.settingsPage.onOpen in the plugin's host,
   // and is drawn as a sandboxed iframe served by cc-plugin://, like a panel's page.
   const page = c.settings?.page

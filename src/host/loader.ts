@@ -91,6 +91,13 @@ export interface HostPluginSpec {
    */
   overlaysPerView?: boolean
   /**
+   * The ids of the manifest's `contributes.tabToggles`: the only ones `ctx.tabToggles` names (a fast error; main
+   * checks again). Absent is none.
+   */
+  tabToggles?: string[]
+  /** Main runs in server mode (`ctx.serverMode`): fixed for the host's life. Absent is false. */
+  serverMode?: boolean
+  /**
    * Set by `parsePluginSpecs`, never sent by main: why this plugin's spec cannot run (a malformed
    * `services` field). The loader marks only this plugin errored; the rest of the batch activates.
    */
@@ -104,7 +111,7 @@ export function parsePluginSpecs(params: unknown): HostPluginSpec[] {
   const plugins = (params as { plugins?: unknown } | null)?.plugins
   if (!Array.isArray(plugins)) throw new Error('activate: plugins must be an array')
   return plugins.map((p: unknown, i) => {
-    const { id, dir, main, projectDir, dataDir, appDataDir, storageFile, commands, panels, webviewPanels, cli, slotTypes, pageTabTypes, panelSlots, services, openFile, settingsPage, sessionsAll, overlaysPerView, settings } = (p ?? {}) as Record<
+    const { id, dir, main, projectDir, dataDir, appDataDir, storageFile, commands, panels, webviewPanels, cli, slotTypes, pageTabTypes, panelSlots, services, openFile, settingsPage, sessionsAll, overlaysPerView, tabToggles, serverMode, settings } = (p ?? {}) as Record<
       string,
       unknown
     >
@@ -154,6 +161,10 @@ export function parsePluginSpecs(params: unknown): HostPluginSpec[] {
     if (overlaysPerView !== undefined && typeof overlaysPerView !== 'boolean') {
       throw new Error(`activate: plugin ${i} overlaysPerView must be a boolean`)
     }
+    if (tabToggles !== undefined && (!Array.isArray(tabToggles) || tabToggles.some((c) => typeof c !== 'string'))) {
+      throw new Error(`activate: plugin ${i} tabToggles must be an array of strings`)
+    }
+    if (serverMode !== undefined && typeof serverMode !== 'boolean') throw new Error(`activate: plugin ${i} serverMode must be a boolean`)
     if (settingsPage !== undefined && (!Array.isArray(settingsPage) || !settingsPage.every(isSettingsPageScope))) {
       throw new Error(`activate: plugin ${i} settingsPage must be an array of "app" / "project"`)
     }
@@ -182,6 +193,8 @@ export function parsePluginSpecs(params: unknown): HostPluginSpec[] {
       ...(settingsPage !== undefined ? { settingsPage: settingsPage as SettingsPageScope[] } : {}),
       ...(sessionsAll === true ? { sessionsAll: true } : {}),
       ...(overlaysPerView === true ? { overlaysPerView: true } : {}),
+      ...(tabToggles !== undefined ? { tabToggles: tabToggles as string[] } : {}),
+      ...(serverMode === true ? { serverMode: true } : {}),
       settings: { project, app }
     }
   })

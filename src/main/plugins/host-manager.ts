@@ -67,6 +67,7 @@ import { selectSlotProvider } from '../../shared/services'
 import { SLOT_HEIGHT_MAX, SLOT_HEIGHT_MIN, type SlotHost } from '../../shared/slots'
 import type { JsonValue, ViewAccess } from '../../sdk/types'
 import type { PageTabContribution } from '../../shared/page-tabs'
+import { DEFAULT_TAB_TOGGLE_ICON, splitTabToggleKey, tabToggleKey, type TabToggleCatalog, type TabToggleContribution, type TabToggleItem } from '../../shared/tab-toggles'
 import { MAX_NOTIFY_TEXT, parseNotifyOptions, type NotifyOutcome } from '../../shared/notify'
 import type { PluginNotice } from '../notifications/notifier'
 import type { PluginCommandDef } from '../commands/command-registry'
@@ -226,6 +227,10 @@ export interface HostPlugin {
   themes?: string[]
   /** The manifest says `overlays.perView`: its html overlays get one copy per view (HostApiPlugin.overlaysPerView). */
   overlaysPerView?: boolean
+  /** The manifest's `name`, for the tab menu's caption over its toggles (display only). */
+  name?: string
+  /** The manifest's `contributes.tabToggles`: the switches the tab menu shows while the plugin runs here. */
+  tabToggles?: TabToggleContribution[]
 }
 
 /**
@@ -307,6 +312,8 @@ export interface HostStatus {
 
 export interface HostManagerDeps {
   factory: HostProcessFactory
+  /** Main runs in server mode: every plugin is told (`ctx.serverMode`). Absent is false. */
+  server?: boolean
   /**
    * The project's enabled plugins that validated (awaited: the index loads at launch). Every
    * launch and dev reload awaits this before it builds a spec, so it is also where anything
@@ -376,6 +383,11 @@ export interface HostManagerDeps {
    * process gone): the slot frames are resolved again (LayoutService.refreshSlots).
    */
   onSlotsChanged?(projectId: string): void
+  /**
+   * The same moments, for the tab menu's plugin switches (tabToggleCatalog): index.ts sends the window's catalogue to
+   * its desktop page again.
+   */
+  onTogglesChanged?(projectId: string): void
   activateTimeoutMs?: number
   /** Test knob (default CLI_CALL_TIMEOUT_MS). */
   cliTimeoutMs?: number
@@ -1180,7 +1192,8 @@ export class HostManager {
               themes: [...(runnable.find((p) => p.id === s.id)?.themes ?? [])],
               pageTabs: [...(s.pageTabTypes ?? [])],
               ...(s.sessionsAll === true ? { sessionsAll: true } : {}),
-              ...(runnable.find((p) => p.id === s.id)?.overlaysPerView === true ? { overlaysPerView: true } : {})
+              ...(runnable.find((p) => p.id === s.id)?.overlaysPerView === true ? { overlaysPerView: true } : {}),
+              tabToggles: (runnable.find((p) => p.id === s.id)?.tabToggles ?? []).map((t) => ({ id: t.id, replies: t.replies === true }))
             })),
             // The record's own count (runCli), read at the navigate: in server mode a webview
             // navigate made while one of the plugin's `ccc` commands runs loads at once.
@@ -1302,6 +1315,8 @@ export class HostManager {
       ...(seesAllSessions(p) ? { sessionsAll: true } : {}),
       // The host's handle needs it for `post { copy }` and `hide` (HostApiPlugin.overlaysPerView is main's copy).
       ...(p.overlaysPerView === true ? { overlaysPerView: true } : {}),
+      ...((p.tabToggles ?? []).length > 0 ? { tabToggles: (p.tabToggles ?? []).map((t) => t.id) } : {}),
+      ...(this.deps.server === true ? { serverMode: true } : {}),
       settings: {
         project: settings.project as HostPluginSpec['settings']['project'],
         app: settings.app as HostPluginSpec['settings']['app']
@@ -1409,7 +1424,9 @@ export class HostManager {
       pageTabs: [...(spec.pageTabTypes ?? [])],
       ...(spec.sessionsAll === true ? { sessionsAll: true } : {}),
       // A dev reload may turn it on or off: the next open reads the reloaded manifest's word.
-      ...(next.overlaysPerView === true ? { overlaysPerView: true } : {})
+      ...(next.overlaysPerView === true ? { overlaysPerView: true } : {}),
+      // Its toggles as reloaded: a dropped one is nobody's now, a changed `replies` delivers nothing until switched again.
+      tabToggles: (next.tabToggles ?? []).map((t) => ({ id: t.id, replies: t.replies === true }))
     })
     let state: unknown
     try {
@@ -1515,6 +1532,83 @@ export class HostManager {
     } catch (err) {
       this.log(`plugin host ${rec.projectId}: ${errorText(err)}`)
     }
+    try {
+      this.deps.onTogglesChanged?.(rec.projectId)
+    } catch (err) {
+      this.log(`plugin host ${rec.projectId}: ${errorText(err)}`)
+    }
+  }
+
+  /**
+   * A tab toggle that works in the project's host right now: its plugin was activated by the current process (not
+   * disabled, not mid-reload) and the launch saw its manifest declare `toggleId`. Undefined otherwise: a switch whose
+   * plugin is off, not loaded yet or gone gets nothing and shows nothing.
+   */
+  private liveToggle(rec: HostRecord, pluginId: string, toggleId: string): { plugin: HostPlugin; toggle: TabToggleContribution } | undefined {
+    if (!rec.rpc || rec.closed || !rec.ran.has(pluginId) || rec.disabled.has(pluginId) || !rec.ids.has(pluginId)) return undefined
+    const plugin = rec.plugins.find((p) => p.id === pluginId)
+    const toggle = plugin?.tabToggles?.find((t) => t.id === toggleId)
+    return plugin && toggle ? { plugin, toggle } : undefined
+  }
+
+  /**
+   * The window's catalogue for the tab menu (design.md §3 "Plugin tab toggles"): every live toggle with its plugin's
+   * name and the reason it cannot work (the host's setUnavailable), and the markers that pulse. Empty for a project
+   * with no host.
+   */
+  tabToggleCatalog(projectId: string): TabToggleCatalog {
+    const rec = this.hosts.get(projectId)
+    if (!rec) return { items: [], busy: [] }
+    const state = rec.api?.toggleState() ?? { unavailable: new Map<string, string>(), busy: [] }
+    const items: TabToggleItem[] = []
+    for (const p of rec.plugins) {
+      for (const t of p.tabToggles ?? []) {
+        if (!this.liveToggle(rec, p.id, t.id)) continue
+        const key = tabToggleKey(p.id, t.id)
+        const reason = state.unavailable.get(key)
+        items.push({
+          key,
+          pluginName: p.name ?? p.id,
+          title: t.title,
+          icon: t.icon ?? DEFAULT_TAB_TOGGLE_ICON,
+          replies: t.replies === true,
+          ...(reason !== undefined ? { unavailable: reason } : {})
+        })
+      }
+    }
+    const live = new Set(items.map((i) => i.key))
+    return { items, busy: state.busy.filter((b) => live.has(b.key)) }
+  }
+
+  /**
+   * A real Stop's reply (reply-sink.ts) for `key` in a tab of the project: to the host, for that plugin, only when the
+   * toggle is live there and its manifest declares `replies: true` (the caller checked the switch was turned on under
+   * it). One event per toggle. False when nothing was sent.
+   */
+  deliverReply(projectId: string, tabId: string, key: string, reply: { sessionId?: string; text: string; truncated: boolean }): boolean {
+    const rec = this.hosts.get(projectId)
+    const split = splitTabToggleKey(key)
+    if (!rec || !split) return false
+    const live = this.liveToggle(rec, split.pluginId, split.toggleId)
+    if (live?.toggle.replies !== true || !rec.rpc) return false
+    rec.rpc.emit('sessions.reply', {
+      pluginId: split.pluginId,
+      tabId,
+      toggle: split.toggleId,
+      text: reply.text,
+      truncated: reply.truncated,
+      ...(reply.sessionId !== undefined ? { sessionId: reply.sessionId } : {})
+    })
+    return true
+  }
+
+  /** The person clicked a switch's marker (`tabToggles.click`, checked on in that tab): told to its plugin, if live. */
+  markerClick(projectId: string, tabId: string, key: string): boolean {
+    const rec = this.hosts.get(projectId)
+    const split = splitTabToggleKey(key)
+    if (!rec?.rpc || !split || !this.liveToggle(rec, split.pluginId, split.toggleId)) return false
+    rec.rpc.emit('tabToggles.click', { pluginId: split.pluginId, tabId, toggleId: split.toggleId })
+    return true
   }
 
   /** Apply the host's per-plugin result, trusting only entries for plugins this host runs. */

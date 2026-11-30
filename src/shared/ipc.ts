@@ -21,6 +21,7 @@ import type { PanelHeaderIconName } from './panel-header'
 import type { SlotPosition } from './slots'
 import type { FlagPatch, TabFlag } from './tab-flag'
 import type { DeliverHeldAnswer, TabRoom, TabRoomRef } from './tab-room'
+import type { TabToggleCatalog, TabToggleOn } from './tab-toggles'
 import type { RoomRemoveAsk, RoomView } from './room-view'
 import type { GroupRefusalReason, GroupsSnapshot, PaneEdge, PlaceIntent } from './tab-groups'
 import type { DiscussTarget } from './discuss'
@@ -222,6 +223,13 @@ export interface TabInfo {
    * Absent = in no room.
    */
   room?: TabRoom
+  /**
+   * A Claude tab's plugin switches that are on, each with the `replies` bit it was switched on under
+   * (shared/tab-toggles.ts): set only by the person's `tabs.pluginToggle` from this window, kept for restore. The
+   * desktop page draws a switch from the catalogue (`tabToggles.list`) and this; browser views draw none, and the
+   * guest filter strips it.
+   */
+  pluginToggles?: TabToggleOn[]
   /**
    * A page tab's plugin, type, params, title and icon (kind `page` only, shared/page-tabs.ts), as
    * main checked them. The page itself is the manifest's for the type, never named here.
@@ -1958,6 +1966,17 @@ export interface IpcInvokeMap {
    */
   'tabs.roomMark': { req: { tabId: string; room: TabRoomRef; mark: boolean }; res: boolean }
   /**
+   * The person's plugin switch in a Claude tab's menu (shared/tab-toggles.ts): `key` is the `<pluginId>/<toggleId>` the
+   * menu showed, which main checks again (the plugin runs in this window's host and declares it, and it is not
+   * unavailable) before an `on`; an `off` needs only the tab. The desktop page's top frame only (`no`). Answers
+   * whether it is on now.
+   */
+  'tabs.pluginToggle': { req: { tabId: string; key: string; on: boolean }; res: boolean }
+  /** The menu's catalogue of plugin switches for this window (the event `tabToggles.changed` keeps it current). */
+  'tabToggles.list': { req: void; res: TabToggleCatalog }
+  /** A click on a switch's marker on a tab: told to the plugin (ctx.tabToggles.onMarkerClick) when the switch is on there. */
+  'tabToggles.click': { req: { tabId: string; key: string }; res: boolean }
+  /**
    * The held badge's click: the room pointer through the send gate as the person's own act, or why it did not go in.
    * `overDraft`: the person's "Deliver anyway" after a `draft` answer (the pointer is added to what is in the box).
    * `room`: the membership the badge was drawn for; a tab now in another room (or none) answers `no-room`.
@@ -2114,6 +2133,8 @@ export interface IpcEventMap {
    * yet (draw it as starting for a moment rather than drop it).
    */
   'groups.changed': GroupsSnapshot
+  /** The window's catalogue of plugin switches changed (a plugin started or stopped, unavailable, busy). Desktop page only. */
+  'tabToggles.changed': TabToggleCatalog
   /** The update notice's state changed (a check found a release, a dismissal, the setting). Every window. */
   'updates.changed': UpdateState
   /** Connected devices or a risky choice changed (desktop windows only; never sent to a remote view). */
@@ -2565,6 +2586,9 @@ export const INVOKE_CHANNELS = [
   'tabs.flag',
   'tabs.toggleFlag',
   'tabs.roomMark',
+  'tabs.pluginToggle',
+  'tabToggles.list',
+  'tabToggles.click',
   'rooms.deliverHeld',
   'rooms.view',
   'rooms.doc',
@@ -2611,6 +2635,7 @@ export const EVENT_CHANNELS = [
   'tabs.removed',
   'tabs.moved',
   'groups.changed',
+  'tabToggles.changed',
   'theme.changed',
   'updates.changed',
   'webAccess.changed',
@@ -3041,6 +3066,11 @@ export const REMOTE_CLASS: Readonly<Record<InvokeChannel | EventChannel, RemoteC
   // The person's own acts on a room member (design-rooms.md §5): from a browser only in server mode, like the
   // approvals; the handler decides by view.remote and `server` (ipc/room-handlers.ts registerRoomStripHandlers).
   'tabs.roomMark': 'adapted',
+  // The person's switch and its marker, drawn on the desktop page only: a browser view (and so a guest) has neither,
+  // and in server mode nothing delivers (the sound would play on the server).
+  'tabs.pluginToggle': 'no',
+  'tabToggles.list': 'no',
+  'tabToggles.click': 'no',
   'rooms.deliverHeld': 'adapted',
   // The room view (design-rooms.md §5): reading is allowed to browsers (message text included, the person's record),
   // and so is a changed room's id. Pause, Resume and Remove are the person's acts: from a browser only in server mode,
@@ -3099,6 +3129,7 @@ export const REMOTE_CLASS: Readonly<Record<InvokeChannel | EventChannel, RemoteC
   'groups.area': 'yes',
   'groups.rename': 'yes',
   'groups.changed': 'yes',
+  'tabToggles.changed': 'no',
   // Guests (design-guests §16.2): `adapted` by the caller main bound (owner views only; widening as D-11),
   // never by the payload. Presence is every view's, filtered per guest (shared/guest-filter.ts).
   'guests.list': 'adapted',

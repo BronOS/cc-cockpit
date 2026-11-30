@@ -43,6 +43,7 @@ import { unwrapPastes } from './paste-wrappers'
 import type { TabStatus } from '../../shared/ipc'
 import type { TabKind } from '../../shared/types'
 import type { TabFlag } from '../../shared/tab-flag'
+import type { TabToggleOn } from '../../shared/tab-toggles'
 
 export type { TabStatus }
 
@@ -123,6 +124,12 @@ export interface SessionEntry {
    * reducer never touches it.
    */
   flag?: TabFlag
+  /**
+   * The plugin switches the person turned on in the tab (shared/tab-toggles.ts), each with its `replies` bit,
+   * mirrored from the tab manager, their owner and only writer (TabManager.setPluginToggle): host-api hands each
+   * plugin its own as SessionInfo.toggles. The reducer never touches them.
+   */
+  toggles?: TabToggleOn[]
   /**
    * The session's cost (USD) and context fill (0-100) from its status line (`ccc statusline`,
    * shared/rate-limits.ts checked them): SessionInfo.costUsd / contextPercent. Set by
@@ -238,6 +245,8 @@ export function newEntry(init: {
   typed?: boolean
   /** The tab's flag as the tab manager holds it (a restored or restarted tab is born with it). */
   flag?: TabFlag
+  /** The tab's plugin switches as the tab manager holds them (a restored or restarted tab is born with them). */
+  toggles?: readonly TabToggleOn[]
 }): SessionEntry {
   const entry: SessionEntry = {
     tabId: init.tabId,
@@ -254,6 +263,7 @@ export function newEntry(init: {
   if (init.sessionId !== undefined) entry.sessionId = init.sessionId
   if (init.name !== undefined) entry.name = init.name
   if (init.flag !== undefined) entry.flag = { ...init.flag }
+  if (init.toggles !== undefined && init.toggles.length > 0) entry.toggles = init.toggles.map((t) => ({ ...t }))
   return entry
 }
 

@@ -381,6 +381,10 @@ export const GUEST_CLASS: { readonly [C in InvokeChannel]: GuestRule<C> } = Obje
   'tabs.flag': NO,
   'tabs.toggleFlag': NO,
   'tabs.roomMark': NO,
+  // The plugin switches are the owner's desktop page's alone (REMOTE_CLASS `no` already refuses every browser view).
+  'tabs.pluginToggle': NO,
+  'tabToggles.list': NO,
+  'tabToggles.click': NO,
   'rooms.deliverHeld': NO,
   'rooms.view': NO,
   'rooms.doc': NO,

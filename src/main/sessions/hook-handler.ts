@@ -72,7 +72,15 @@ export interface HookRoomStop {
   unblocked?(tabId: string): void
 }
 
-export function hookHandler(registry: Pick<SessionRegistry, 'applyHook' | 'unblockStop'>, rooms?: HookRoomStop): Handler {
+/**
+ * Where a real Stop's reply goes (reply-sink.ts): the plugins whose `replies` switch the person turned on in that tab.
+ * Called synchronously, after the Stop was applied, only for a Stop main did not block (a room's block passes nothing,
+ * its unblocked Stop delivers then); absent in server mode, where nothing is delivered (the sound would play on the
+ * server). It may not throw onto the hook path: replyOf catches.
+ */
+export type HookReplies = (tabId: string, payload: unknown) => void
+
+export function hookHandler(registry: Pick<SessionRegistry, 'applyHook' | 'unblockStop'>, rooms?: HookRoomStop, replies?: HookReplies): Handler {
   return (args, caller, peerGone) => {
     // A hook always runs inside a Claude tab. A --project caller has no business here, and
     // neither has a window token (a shell tab running `ccc hook` by hand, or a `claude` started in
@@ -92,9 +100,12 @@ export function hookHandler(registry: Pick<SessionRegistry, 'applyHook' | 'unblo
     // nobody to print it: a plain Stop.
     const offer = event === 'Stop' && args[STOP_REPLY_ARG] === true && peerGone !== undefined && !peerGone.aborted
     const block = offer ? roomStop(rooms, caller.tabId, args.payload) : undefined
-    registry.applyHook(caller.tabId, event, args.payload, block?.ackId)
-    if (block === undefined) return null
-    if (rooms && peerGone) undoBlockOnClose(registry, rooms, peerGone, caller.tabId, block.ackId, args.payload)
+    const applied = registry.applyHook(caller.tabId, event, args.payload, block?.ackId)
+    if (block === undefined) {
+      if (applied && event === 'Stop') replyOf(replies, caller.tabId, args.payload)
+      return null
+    }
+    if (rooms && peerGone) undoBlockOnClose(registry, rooms, peerGone, caller.tabId, block.ackId, args.payload, replies)
     return { block: block.block, ackId: block.ackId }
   }
 }
@@ -110,20 +121,34 @@ function undoBlockOnClose(
   peerGone: AbortSignal,
   tabId: string,
   ackId: string,
-  payload: unknown
+  payload: unknown,
+  replies?: HookReplies
 ): void {
   peerGone.addEventListener(
     'abort',
     () => {
       try {
         if (!rooms.closedUnacked(tabId, ackId)) return
-        if (registry.unblockStop(tabId, ackId, payload)) rooms.unblocked?.(tabId)
+        if (!registry.unblockStop(tabId, ackId, payload)) return
+        // The plain Stop it was for Claude: its reply is the turn's last, as for any Stop main did not block.
+        replyOf(replies, tabId, payload)
+        rooms.unblocked?.(tabId)
       } catch (err) {
         warnLog(`hook: undoing the unacked Stop pointer of tab ${tabId} failed: ${errorText(err)}`)
       }
     },
     { once: true }
   )
+}
+
+/** A Stop's reply to the switched-on plugins (HookReplies), never a throw: a plugin's trouble must not cost the Stop. */
+function replyOf(replies: HookReplies | undefined, tabId: string, payload: unknown): void {
+  if (!replies) return
+  try {
+    replies(tabId, payload)
+  } catch (err) {
+    warnLog(`hook: handing the reply of tab ${tabId} to its plugins failed: ${errorText(err)}`)
+  }
 }
 
 /**

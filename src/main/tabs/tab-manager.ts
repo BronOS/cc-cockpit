@@ -15,6 +15,7 @@ import { checkSessionName } from '../../shared/session-name'
 import { checkSessionEnv, savedSessionEnv } from '../../shared/session-options'
 import { applyFlagPatch, checkFlagPatch, DEFAULT_FLAG_COLOR, sameFlag, tabFlagOf, type FlagColor, type TabFlag } from '../../shared/tab-flag'
 import { sameTabRoom, tabRoomOf, type TabRoom } from '../../shared/tab-room'
+import { MAX_SAVED_TAB_TOGGLES, sameTabToggles, savedTabToggles, splitTabToggleKey, type TabToggleOn } from '../../shared/tab-toggles'
 import { PLUGIN_ID_MAX_LENGTH, PLUGIN_ID_PATTERN } from '../../shared/manifest'
 import { checkPageTabSpec, MAX_PAGE_TABS_PER_PLUGIN, pageTabIconOf, pageTabTitleOf, type PageTabSpec } from '../../shared/page-tabs'
 import { checkCommandArgv, checkTabCommandLabel, checkTabCommandLine } from '../../shared/tab-commands'
@@ -287,6 +288,11 @@ export interface TabLifecycle {
    */
   roomChanged?(tabId: string, room: TabRoom | null): void
   /**
+   * The person turned a plugin switch on or off in the tab, or an uninstall dropped its plugin's (`[]`: none on). Only
+   * ever the person (setPluginToggle) or main's own uninstall (dropPluginToggles).
+   */
+  togglesChanged?(tabId: string, toggles: TabToggleOn[]): void
+  /**
    * A Claude tab's PTY printed `chunk` (each batch PtyService flushes, so a few per frame at most).
    * For the terminal title (session-registry.ts tabOutput); shell and command tabs are not reported.
    */
@@ -374,6 +380,8 @@ export interface TabEvent {
   flag?: TabFlag
   /** The room membership the tab starts with (a restored member the registry rebound), mark included. */
   room?: TabRoom
+  /** The plugin switches on in the tab (a restored tab's), each with its `replies` bit (shared/tab-toggles.ts). */
+  toggles?: TabToggleOn[]
   /**
    * The tab is the person's from its start: a restored room member (design-rooms.md §1 "Restart":
    * `typed` is not saved, and the restored session is the person's), so the session registry's
@@ -414,6 +422,11 @@ export interface RestoreTabOptions {
   env?: Readonly<Record<string, string>>
   /** A shell or command tab saved in the Terminal panel; ignored (the tab comes back in the main area) on any other kind. */
   dock?: TabDock
+  /**
+   * A Claude tab's saved plugin switches (restore.ts kept those of installed plugins; re-read here). Ignored on any
+   * other kind.
+   */
+  toggles?: readonly TabToggleOn[]
 }
 
 interface Tab {
@@ -462,6 +475,11 @@ interface Tab {
   room?: TabRoom
   /** A restored room member: the session registry's entry is born typed (TabEvent.typed). Never saved. */
   restoredMember?: true
+  /**
+   * Kind 'claude' only: the plugin switches the person turned on in the tab (setPluginToggle, the only writer), each
+   * with the `replies` bit of the manifest it was switched on under; saved and restored with the tab.
+   */
+  toggles?: TabToggleOn[]
   /** Any kind: the view the person last typed in (TabInfo.typedBy); not saved, the views are gone after a restart. */
   typedBy?: { viewId: ViewId; device: string }
   /**
@@ -849,7 +867,7 @@ export class TabManager {
    * validated it before it gets here. A Claude tab keeps the id as its own `sessionId` right
    * away, so quitting again before the SessionStart hook reports does not lose the session.
    */
-  restoreTab(projectId: string, { kind, cwd, resumeId, command, name, flag, room, page, env, openedByGuest, dock }: RestoreTabOptions): TabInfo {
+  restoreTab(projectId: string, { kind, cwd, resumeId, command, name, flag, room, page, env, openedByGuest, dock, toggles }: RestoreTabOptions): TabInfo {
     // Re-read like the flag: a shell or command tab keeps its place in the Terminal panel; on any other kind the
     // field is dropped, never the tab (it comes back in the main area). No flag on a docked tab (D4).
     const savedDock = dock === 'panel' && (kind === 'shell' || kind === 'command') ? { dock } : {}
@@ -884,7 +902,10 @@ export class TabManager {
     // has is dropped and logged, never applied, and the tab still comes back with the rest.
     const savedEnv = kind === 'claude' ? savedSessionEnv(env) : { dropped: [] }
     if (savedEnv.dropped.length > 0) this.log(`restored tab of project ${projectId}: env dropped (not allowed): ${savedEnv.dropped.join(', ')}`)
+    // A Claude tab's only; re-read leniently like the flag (a damaged entry is dropped, never the tab).
+    const savedToggles = kind === 'claude' && toggles !== undefined ? savedTabToggles(toggles.map((t) => t.key), toggles.filter((t) => t.replies === true).map((t) => t.key)) : []
     return this.add(projectId, kind, cwd, {
+      ...(savedToggles.length > 0 ? { toggles: savedToggles } : {}),
       ...(resumeId === undefined ? {} : { resumeId }),
       ...(kept === undefined ? {} : { name: kept }),
       ...flagOpt,
@@ -959,6 +980,7 @@ export class TabManager {
       openedByGuest?: string
       keepOpen?: boolean
       dock?: TabDock
+      toggles?: TabToggleOn[]
     }
   ): TabInfo {
     const root = this.projectRoot(projectId)
@@ -980,6 +1002,8 @@ export class TabManager {
     // Set before start() so the registry's entry is born with it (a restored tab shows its name at once).
     if (opts.name !== undefined) tab.name = opts.name
     if (opts.flag !== undefined) tab.flag = { ...opts.flag }
+    // Before start(), like the name: the registry's entry is born with them (SessionInfo.toggles).
+    if (opts.toggles !== undefined && kind === 'claude') tab.toggles = opts.toggles.map((t) => ({ ...t }))
     // D-21: only a Claude or shell tab is ever a guest's (tabs.create refuses other kinds for guests).
     if (opts.openedByGuest !== undefined && (kind === 'claude' || kind === 'shell')) tab.openedByGuest = opts.openedByGuest
     // Before start(): the first spawn reads it like every later one. A Claude tab's only (create and
@@ -1185,6 +1209,51 @@ export class TabManager {
     this.notify((l) => l.roomChanged?.(tab.id, next === undefined ? null : { ...next }))
     // Every view, the asking one included: a membership changes on main's side (a `ccc room join`, a
     // plugin's open), never as the reply to a view's request.
+    this.options.emit(tab.projectId, 'tabs.added', info(tab))
+    this.changed(tab.projectId)
+  }
+
+  /**
+   * The person's plugin switch on a Claude tab of `projectId` (design.md §3 "Plugin tab toggles"): `key` is
+   * `<pluginId>/<toggleId>`, `replies` the bit of the manifest the person switched it on under (main read it, never
+   * the payload). The ONLY writer, reached from the shell page's `tabs.pluginToggle` alone (toggle-handlers.ts checked
+   * the plugin runs here and declares the toggle before an `on`), like setFlag: a switch a plugin, hook or `ccc` could
+   * set would let a plugin read the replies of any tab. Throws for a tab of another project and for another kind.
+   * Saved with the tab, told to the registry (SessionInfo.toggles) and to every view. Returns whether it is on now.
+   */
+  setPluginToggle(projectId: string, tabId: string, key: string, on: boolean, replies: boolean): boolean {
+    const tab = this.require(projectId, tabId)
+    if (tab.kind !== 'claude') throw new Error('only a Claude tab has plugin switches')
+    if (splitTabToggleKey(key) === undefined) throw new Error('not a plugin switch key')
+    const rest = (tab.toggles ?? []).filter((t) => t.key !== key)
+    if (on && rest.length >= MAX_SAVED_TAB_TOGGLES) throw new Error('too many plugin switches on in one tab')
+    this.storeToggles(tab, on ? [...rest, { key, replies }] : rest)
+    return on
+  }
+
+  /** The switches on in a tab of `projectId`, each with its `replies` bit; empty for an unknown or foreign tab. */
+  pluginTogglesOf(projectId: string, tabId: string): TabToggleOn[] {
+    return (this.find(projectId, tabId)?.toggles ?? []).map((t) => ({ ...t }))
+  }
+
+  /**
+   * Plugin `pluginId` was uninstalled: its switches leave every open tab for good, so installing a plugin with that id
+   * again (another repository's, say) never finds one on that the person did not switch on for it. A closed project's
+   * saved tabs lose them at their restore (restore.ts keeps installed plugins' keys only).
+   */
+  dropPluginToggles(pluginId: string): void {
+    for (const tab of this.byId.values()) {
+      if (tab.toggles === undefined) continue
+      const rest = tab.toggles.filter((t) => splitTabToggleKey(t.key)?.pluginId !== pluginId)
+      if (rest.length !== tab.toggles.length) this.storeToggles(tab, rest)
+    }
+  }
+
+  private storeToggles(tab: Tab, next: TabToggleOn[]): void {
+    if (sameTabToggles(tab.toggles, next)) return
+    if (next.length === 0) delete tab.toggles
+    else tab.toggles = next
+    this.notify((l) => l.togglesChanged?.(tab.id, next.map((t) => ({ ...t }))))
     this.options.emit(tab.projectId, 'tabs.added', info(tab))
     this.changed(tab.projectId)
   }
@@ -1804,6 +1873,7 @@ function tabEvent(tab: Tab): TabEvent {
     ...(tab.name === undefined ? {} : { name: tab.name }),
     ...(tab.flag === undefined ? {} : { flag: { ...tab.flag } }),
     ...(tab.room === undefined ? {} : { room: { ...tab.room } }),
+    ...(tab.toggles === undefined ? {} : { toggles: tab.toggles.map((t) => ({ ...t })) }),
     ...(tab.restoredMember ? { typed: true as const } : {})
   }
 }
@@ -1823,6 +1893,7 @@ function info(tab: Tab): TabInfo {
   if (tab.env !== undefined) out.env = { ...tab.env }
   if (tab.flag !== undefined) out.flag = { ...tab.flag }
   if (tab.room !== undefined) out.room = { ...tab.room }
+  if (tab.toggles !== undefined) out.pluginToggles = tab.toggles.map((t) => ({ ...t }))
   if (tab.typedBy !== undefined) out.typedBy = { ...tab.typedBy }
   if (tab.page) out.page = pageCopy(tab.page)
   if (tab.pluginName !== undefined) out.pluginName = tab.pluginName

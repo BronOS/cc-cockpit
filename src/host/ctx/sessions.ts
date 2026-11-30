@@ -30,6 +30,16 @@ type Listener = (sessions: SessionInfo[]) => void
 type AllListener = (sessions: SessionSummary[]) => void
 type RateLimitsListener = (rateLimits: RateLimits) => void
 type MachinesListener = (machines: MachineInfo[]) => void
+export type ReplyListener = (reply: ReplyInfo) => void
+
+/** What ctx.sessions.onReply hands a plugin (main's `sessions.reply` event, checked here). */
+export interface ReplyInfo {
+  tabId: string
+  sessionId?: string
+  toggle: string
+  text: string
+  truncated: boolean
+}
 
 export interface SessionsApiDeps {
   pluginId: string
@@ -60,6 +70,8 @@ export class SessionsHub {
   private readonly rateLimitListeners = new Map<string, Set<RateLimitsListener>>()
   /** ctx.sessions.onMachinesChange listeners (the `sessions.machines` event). */
   private readonly machineListeners = new Map<string, Set<MachinesListener>>()
+  /** ctx.sessions.onReply listeners (the `sessions.reply` event, addressed to one plugin). */
+  private readonly replyListeners = new Map<string, Set<ReplyListener>>()
 
   constructor(private readonly log: (pluginId: string, message: string) => void) {}
 
@@ -87,8 +99,49 @@ export class SessionsHub {
     return addTo(this.machineListeners, pluginId, listener)
   }
 
+  /** ctx.sessions.onReply: a wrapper per registration, as in addTo. */
+  addReply(pluginId: string, listener: ReplyListener): Disposer {
+    const set = this.replyListeners.get(pluginId) ?? new Set<ReplyListener>()
+    const entry: ReplyListener = (r) => listener(r)
+    set.add(entry)
+    this.replyListeners.set(pluginId, set)
+    return () => {
+      set.delete(entry)
+      if (set.size === 0 && this.replyListeners.get(pluginId) === set) this.replyListeners.delete(pluginId)
+    }
+  }
+
+  /**
+   * Main's `sessions.reply` event: `{ pluginId, tabId, sessionId?, toggle, text, truncated }`, a Stop's reply for the one
+   * plugin whose `replies` switch the person turned on in that tab (main decided; reply-sink.ts). Only that plugin's
+   * listeners hear it. A malformed payload is dropped (main never sends one).
+   */
+  handleReplyEvent(params: unknown): void {
+    const p = (params ?? {}) as Record<string, unknown>
+    if (typeof p.pluginId !== 'string' || typeof p.tabId !== 'string' || typeof p.toggle !== 'string') return
+    if (typeof p.text !== 'string' || typeof p.truncated !== 'boolean') return
+    if (p.sessionId !== undefined && typeof p.sessionId !== 'string') return
+    const set = this.replyListeners.get(p.pluginId)
+    if (!set) return
+    const reply: ReplyInfo = {
+      tabId: p.tabId,
+      ...(typeof p.sessionId === 'string' ? { sessionId: p.sessionId } : {}),
+      toggle: p.toggle,
+      text: p.text,
+      truncated: p.truncated
+    }
+    for (const listener of [...set]) {
+      try {
+        listener({ ...reply })
+      } catch (err) {
+        this.log(p.pluginId, `a sessions.onReply listener threw: ${errorText(err)}`)
+      }
+    }
+  }
+
   /** The plugin is gone: its listeners hear nothing more. */
   removePlugin(pluginId: string): void {
+    this.replyListeners.delete(pluginId)
     this.machineListeners.delete(pluginId)
     this.listeners.delete(pluginId)
     this.allListeners.delete(pluginId)
@@ -135,8 +188,34 @@ export class SessionsHub {
   handleEvent(params: unknown): void {
     const sessions = (params as { sessions?: unknown } | null)?.sessions
     if (!Array.isArray(sessions)) return
-    fanOut(this.listeners, sessions, this.log)
+    for (const [pluginId, set] of [...this.listeners]) {
+      // One list for every plugin of the host, but each sees its own switches only (SessionInfo.toggles).
+      const own = ownSessions(sessions, pluginId)
+      for (const listener of [...set]) {
+        try {
+          listener(structuredClone(own) as SessionInfo[])
+        } catch (err) {
+          this.log(pluginId, `a sessions.onChange listener threw: ${errorText(err)}`)
+        }
+      }
+    }
   }
+}
+
+/**
+ * The list as one plugin sees it: main's `togglesByPlugin` (every plugin of this host's switches on in the tab) becomes
+ * that plugin's own `toggles`, and nobody else's ids are left. A list answer already carries the caller's `toggles`.
+ */
+export function ownSessions(sessions: readonly unknown[], pluginId: string): unknown[] {
+  return sessions.map((s) => {
+    if (typeof s !== 'object' || s === null) return s
+    const { togglesByPlugin, ...rest } = s as Record<string, unknown>
+    if (togglesByPlugin === undefined) return rest
+    const mine = (togglesByPlugin as Record<string, unknown> | null)?.[pluginId]
+    const toggles = Array.isArray(mine) ? mine.filter((t): t is string => typeof t === 'string') : []
+    delete rest.toggles
+    return toggles.length > 0 ? { ...rest, toggles } : rest
+  })
 }
 
 function addTo<L extends (sessions: never[]) => void>(map: Map<string, Set<L>>, pluginId: string, listener: L): Disposer {
@@ -199,6 +278,11 @@ export function createSessionsApi(deps: SessionsApiDeps): PluginContext['session
         if (scopeOf('sessions.list', options, sessionsAll) === 'window') return (await call('sessions.list', { pluginId, scope: 'window' })) as SessionInfo[]
         return (await call('sessions.list', { pluginId, scope: 'all' })) as SessionSummary[]
       }),
+    onReply: (listener: ReplyListener): Disposer => {
+      deps.alive()
+      if (typeof listener !== 'function') throw new TypeError('sessions.onReply needs a function')
+      return deps.hub.addReply(pluginId, listener)
+    },
     onChange: (listener: Listener | AllListener, options?: { scope?: 'window' | 'all' }): Disposer => {
       deps.alive()
       if (typeof listener !== 'function') throw new TypeError('sessions.onChange needs a function')

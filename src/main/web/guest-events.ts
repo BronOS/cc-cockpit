@@ -150,6 +150,8 @@ export const GUEST_EVENT: { readonly [E in EventChannel]: GuestEventRule<E> } = 
   'tabs.docked': 'drop',
   'tabs.added': guestTab,
   'groups.changed': guestGroups,
+  // The tab menu's plugin switches are the owner's desktop page's (REMOTE_CLASS `no` keeps it off every browser view).
+  'tabToggles.changed': 'drop',
   // The owner's machine, settings and access: never a guest's.
   'updates.changed': 'drop',
   'webAccess.changed': 'drop',

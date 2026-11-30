@@ -34,6 +34,7 @@ import { checkSessionName } from '../shared/session-name'
 import { savedSessionEnv } from '../shared/session-options'
 import { tabFlagOf, type TabFlag } from '../shared/tab-flag'
 import { tabRoomOf, type TabRoom } from '../shared/tab-room'
+import { savedTabToggles, splitTabToggleKey, tabToggleRecordFields, type TabToggleOn } from '../shared/tab-toggles'
 import { checkCommandArgv, checkTabCommandLabel, checkTabCommandLine } from '../shared/tab-commands'
 import { checkPageTabSpec, MAX_PAGE_TABS_PER_PLUGIN, type PageTabSpec } from '../shared/page-tabs'
 import type { TabGroup } from '../shared/tab-groups'
@@ -78,6 +79,12 @@ export interface RestoredTab {
   openedByGuest?: string
   /** Shell and command tabs only: it comes back in the Terminal panel (design-terminal-panel.md §2). */
   dock?: TabDock
+  /**
+   * Claude tabs only: the plugin switches that were on, each with its `replies` bit; only those of a plugin that is
+   * still installed (and not revoked). A disabled or not yet loaded plugin keeps its keys: it gets nothing while it
+   * does not run (toggle-handlers.ts), and the switch is back when it does.
+   */
+  toggles?: TabToggleOn[]
 }
 
 /**
@@ -116,6 +123,7 @@ export function tabRecordsOf(tabs: readonly TabInfo[]): TabRecord[] {
     if (t.openedByGuest !== undefined) record.openedByGuest = t.openedByGuest
     if (t.flag !== undefined) record.flag = t.flag.note === undefined ? { color: t.flag.color } : { color: t.flag.color, note: t.flag.note }
     if (t.room !== undefined) record.room = { id: t.room.id, name: t.room.name, coordinator: t.room.coordinator, mark: t.room.mark }
+    if (t.pluginToggles !== undefined) Object.assign(record, tabToggleRecordFields(t.pluginToggles))
     if (t.page !== undefined) Object.assign(record, pageRecordFields(t.page))
     if (t.dock !== undefined) record.dock = t.dock
     return record
@@ -165,7 +173,8 @@ export function buildRestorePlan(
   const pagesOf = new Map<string, number>()
   for (const raw of records as unknown[]) {
     if (typeof raw !== 'object' || raw === null) continue
-    const { kind, cwd, sessionId, label, command, argv, openedBy, openedByName, name, flag, room, env, openedByGuest, dock } = raw as Record<string, unknown>
+    const { kind, cwd, sessionId, label, command, argv, openedBy, openedByName, name, flag, room, env, openedByGuest, dock, pluginToggles, pluginToggleReplies } =
+      raw as Record<string, unknown>
     if (kind === 'page') {
       const page = pagePlanOf(raw as Record<string, unknown>)
       if (page === undefined) continue
@@ -215,6 +224,12 @@ export function buildRestorePlan(
       const r = tabRoomOf(room)
       if (r !== undefined) tab.room = r
     }
+    // A Claude tab's plugin switches, read leniently; an uninstalled (or revoked) plugin's are dropped for good: a
+    // plugin installed later under that id must never find a switch on that the person turned on for another.
+    if (kind === 'claude') {
+      const t = installedToggles(savedTabToggles(pluginToggles, pluginToggleReplies), pluginAvailable)
+      if (t.length > 0) tab.toggles = t
+    }
     // A Claude tab's env, checked with the open's allowlist: an entry no longer on it (the list
     // changed, or the file was edited) is dropped and logged, never applied; the tab comes back with
     // the rest. Another kind's env is ignored: a shell or command tab never takes one.
@@ -258,6 +273,14 @@ function startedId(started: unknown): string | undefined {
   if (typeof started !== 'object' || started === null) return undefined
   const id = (started as { id?: unknown }).id
   return typeof id === 'string' ? id : undefined
+}
+
+/** The switches whose plugin is still installed and not revoked (PluginAvailable; absent: every plugin is). */
+function installedToggles(toggles: readonly TabToggleOn[], check: PluginAvailable | undefined): TabToggleOn[] {
+  return toggles.filter((t) => {
+    const pluginId = splitTabToggleKey(t.key)?.pluginId
+    return pluginId !== undefined && (check === undefined || available(check, pluginId))
+  })
 }
 
 /** A saved tab id longer than this names no group leaf (main's are UUIDs). */
@@ -423,6 +446,12 @@ export class TabRestorer {
               continue
             }
           }
+          // Asked again like a command tab's plugin: it may have been uninstalled since the plan was made.
+          if (tab.toggles !== undefined) {
+            const kept = installedToggles(tab.toggles, this.options.pluginAvailable)
+            if (kept.length > 0) tab.toggles = kept
+            else delete tab.toggles
+          }
           try {
             // The started tab (TabManager.restoreTab's TabInfo): its new id is what the leaves become.
             const id = startedId(spawn(tab))
@@ -482,6 +511,7 @@ export class TabRestorer {
     if (tab.env !== undefined) record.env = { ...tab.env }
     if (tab.flag !== undefined) record.flag = { ...tab.flag }
     if (tab.room !== undefined) record.room = { ...tab.room }
+    if (tab.toggles !== undefined) Object.assign(record, tabToggleRecordFields(tab.toggles))
     if (tab.openedByGuest !== undefined) record.openedByGuest = tab.openedByGuest
     if (tab.page !== undefined) Object.assign(record, pageRecordFields(tab.page))
     if (tab.dock !== undefined) record.dock = tab.dock

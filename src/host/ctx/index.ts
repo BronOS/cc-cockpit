@@ -42,6 +42,7 @@ import { createFilesApi, parseOpenFile, runOpenListeners } from './files'
 import { MAX_PLUGIN_URL_LENGTH } from '../../shared/web-url'
 import { createScheduler, type Scheduler } from './schedule'
 import { createSessionsApi, SessionsHub } from './sessions'
+import { createTabTogglesApi, TabTogglesHub } from './tab-toggles'
 import { createRoomsApi } from './rooms'
 import { createSlotsApi, SlotHub, type SlotOpenTag } from './slots'
 import { SettingsHolder } from './settings'
@@ -167,9 +168,12 @@ export class HostContexts {
   private readonly pageTabs: PageTabHub
   /** ctx.views: each plugin's views and their access, from main's port tags (views.ts). */
   private readonly views: HostViews
+  /** ctx.tabToggles marker-click listeners (tab-toggles.ts). */
+  private readonly tabToggles: TabTogglesHub
 
   constructor(private readonly deps: ContextDeps) {
     this.sessions = new SessionsHub((pluginId, m) => deps.log(pluginId, 'error', m))
+    this.tabToggles = new TabTogglesHub((pluginId, m) => deps.log(pluginId, 'error', m))
     this.views = new HostViews((pluginId, m) => deps.log(pluginId, 'error', m))
     this.ports = new PanelPorts((pluginId, m) => deps.log(pluginId, 'warn', m), this.views)
     this.overlays = new OverlayLinks((pluginId, m) => deps.log(pluginId, 'error', m), this.views)
@@ -529,6 +533,18 @@ export class HostContexts {
         callers,
         isHostPlugin
       }),
+      // The tab menu's switches (design.md §3 "Plugin tab toggles"): the person flips them; the plugin says busy or
+      // unavailable and hears a marker click. Main checks each call again.
+      tabToggles: createTabTogglesApi({
+        pluginId: spec.id,
+        declared: spec.tabToggles ?? [],
+        call,
+        alive,
+        hub: this.tabToggles,
+        log: (m) => logAs('warn', m)
+      }),
+      // Main's server flag (fixed for the host's life): a plugin that makes sound starts nothing on a server.
+      serverMode: spec.serverMode === true,
       // Plain RPCs: rooms live in main (they span the tabs main owns), nothing is kept in the host.
       rooms: createRoomsApi({ pluginId: spec.id, call, guardAsync }),
       commands: Object.freeze({ register }),
@@ -636,6 +652,7 @@ export class HostContexts {
     // First: the lines the hubs end below must not call this plugin's onChange listeners while it goes.
     this.views.removePlugin(pluginId)
     this.sessions.removePlugin(pluginId)
+    this.tabToggles.removePlugin(pluginId)
     this.ports.removePlugin(pluginId)
     this.overlays.removePlugin(pluginId)
     this.announcements.removePlugin(pluginId)
@@ -781,6 +798,15 @@ export class HostContexts {
     }
     if (event === 'sessions') {
       this.sessions.handleEvent(params)
+      return
+    }
+    if (event === 'sessions.reply') {
+      // A Stop's reply for the one plugin main found switched on in that tab (reply-sink.ts).
+      this.sessions.handleReplyEvent(params)
+      return
+    }
+    if (event === 'tabToggles.click') {
+      this.tabToggles.handleClick(params)
       return
     }
     if (event === 'sessions.all') {
