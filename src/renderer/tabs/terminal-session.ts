@@ -450,7 +450,18 @@ export class TerminalSession {
           entry.select()
           this.onPointerDown()
         },
-        ...(paths ? { paths: { pathOf: paths.pathOf, refused: paths.refused, paste: (text: string) => this.pasteDropped(text) } } : {})
+        ...(paths
+          ? {
+              paths: {
+                pathOf: paths.pathOf,
+                refused: paths.refused,
+                paste: (text: string) => this.pasteDropped(text),
+                // The document's own answer for the drop point (terminal-drop.ts checks it is this pane).
+                hit: (x: number, y: number): unknown =>
+                  typeof document !== 'undefined' && typeof document.elementFromPoint === 'function' ? document.elementFromPoint(x, y) : null
+              }
+            }
+          : {})
       })
     }
     this.term.textarea?.removeEventListener('focus', this.onTermFocus)

@@ -51,12 +51,14 @@ const stringItem = { kind: 'string', getAsFile: () => null }
 function container(): DropContainer & { classes: Set<string>; inside: Set<unknown> } {
   const classes = new Set<string>()
   const inside = new Set<unknown>()
-  return Object.assign(new EventTarget(), {
+  const el = Object.assign(new EventTarget(), {
     classes,
     inside,
     classList: { add: (n: string) => void classes.add(n), remove: (n: string) => void classes.delete(n) },
-    contains: (other: unknown) => inside.has(other)
+    // As a DOM node's: itself and what is inside it.
+    contains: (other: unknown) => other === el || inside.has(other)
   })
+  return el
 }
 
 /** A DOM-like event with its own fields (dataTransfer, clipboardData, relatedTarget). */
@@ -383,12 +385,21 @@ describe('attachTerminalEntry with paths: the desktop drop', () => {
     const pasted: string[] = []
     const refused: string[] = []
     const uploads: string[] = []
+    // What is under the drop point (document.elementFromPoint): one of xterm's rows in this pane by default.
+    const row = {}
+    el.inside.add(row)
+    const under: { at: unknown } = { at: row }
+    const hits: Array<[number, number]> = []
     // The upload sink is registered to prove a desktop drop never reaches it (the desktop page never registers one).
     offs.push(onTerminalUpload((tabId) => void uploads.push(tabId)))
     const off = attachTerminalEntry(el, {
       tabId: 'tab-1',
       select: () => void order.push('select'),
       paths: {
+        hit: (x, y) => {
+          hits.push([x, y])
+          return under.at
+        },
         pathOf: (f) => where[(f as { name: string }).name] ?? '',
         paste: (text) => {
           order.push('paste')
@@ -398,8 +409,32 @@ describe('attachTerminalEntry with paths: the desktop drop', () => {
       }
     })
     offs.push(off)
-    return { el, order, pasted, refused, uploads }
+    return { el, order, pasted, refused, uploads, under, hits }
   }
+
+  it("checks what is under the drop point at the drop: a pane replaced or covered since the drag entered it takes nothing", () => {
+    // Chromium delivers `drop` to the drag's last target, which may since have been hidden (another tab
+    // selected in its place) or covered (an overlay opened over it) while the pointer was held.
+    const { el, order, pasted, under, hits } = desktop({ 'a.png': '/tmp/a.png' })
+    el.dispatchEvent(event('dragover', { dataTransfer: filesDrag() }))
+    for (const at of [{}, null]) {
+      under.at = at
+      const drop = event('drop', { clientX: 40, clientY: 70, dataTransfer: filesDrag([fileItem(fakeFile('a.png'))]) })
+      el.dispatchEvent(drop)
+      // Still cancelled (nothing opens the file), but no click on the pane and nothing typed.
+      expect(drop.defaultPrevented).toBe(true)
+    }
+    expect(hits).toEqual([
+      [40, 70],
+      [40, 70]
+    ])
+    expect(order).toEqual([])
+    expect(pasted).toEqual([])
+    // The pane itself under the point counts (its padding), as any element inside it.
+    under.at = el
+    el.dispatchEvent(event('drop', { clientX: 1, clientY: 2, dataTransfer: filesDrag([fileItem(fakeFile('a.png'))]) }))
+    expect(pasted).toEqual(['/tmp/a.png '])
+  })
 
   it('pastes the escaped paths, separated by a space with one trailing space, after selecting the pane; nothing uploads', () => {
     const { el, order, pasted, refused, uploads } = desktop({ 'Screenshot at 10.png': '/Users/me/Desktop/Screenshot at 10.png', 'b.pdf': "/tmp/it's (1)/b.pdf" })
@@ -495,7 +530,7 @@ describe('attachTerminalEntry with paths: the desktop drop', () => {
         attachTerminalEntry(el, {
           tabId: 't',
           select: () => undefined,
-          paths: { pathOf: () => '/Users/me/a b.png', paste: (text) => term.paste(text), refused: () => undefined }
+          paths: { hit: () => el, pathOf: () => '/Users/me/a b.png', paste: (text) => term.paste(text), refused: () => undefined }
         })
       )
       el.dispatchEvent(event('drop', { dataTransfer: filesDrag([fileItem(fakeFile('a.png'))]) }))

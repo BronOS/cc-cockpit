@@ -814,11 +814,22 @@ describe('the uploads entry on a terminal', () => {
 describe('the desktop path drop on a terminal', () => {
   const pathDrop = (name: string): Event =>
     Object.assign(new Event('drop', { cancelable: true }), {
+      clientX: 10,
+      clientY: 20,
       dataTransfer: { types: ['Files'], items: [{ kind: 'file', getAsFile: () => ({ name }) }] }
     })
+  /** `document.elementFromPoint` answering `at`; the pane contains itself, as a DOM node does. */
+  const under = (container: HTMLElement, at: unknown): void => {
+    Object.assign(container, { contains: (other: unknown) => other === container })
+    Object.assign(fakeDocument, { elementFromPoint: () => at })
+  }
+  afterEach(() => {
+    delete (fakeDocument as { elementFromPoint?: unknown }).elementFromPoint
+  })
 
   it("pastes through xterm's paste after the pane's select; a file paste stays xterm's", () => {
     const { s, term, container } = session(false)
+    under(container, container)
     const t = term as unknown as { pasted: string[] }
     const order: string[] = []
     ;(s as unknown as EntrySession).attach(container, {
@@ -836,8 +847,24 @@ describe('the desktop path drop on a terminal', () => {
     expect(paste.defaultPrevented).toBe(false)
   })
 
+  it("the element under the drop point is the document's: outside this pane (a tab put over it, an overlay), nothing", () => {
+    const { s, term, container } = session(false)
+    under(container, {})
+    const t = term as unknown as { pasted: string[] }
+    const order: string[] = []
+    ;(s as unknown as EntrySession).attach(container, {
+      tabId: 't1',
+      select: () => void order.push('select'),
+      paths: { pathOf: () => '/a.png', refused: () => undefined }
+    })
+    container.dispatchEvent(pathDrop('a.png'))
+    expect(order).toEqual([])
+    expect(t.pasted).toEqual([])
+  })
+
   it('a disposed terminal pastes nothing; a detach takes the drop off', () => {
     const { s, term, container } = session(false)
+    under(container, container)
     const t = term as unknown as { pasted: string[] }
     const es = s as unknown as EntrySession
     es.attach(container, { tabId: 't1', select: () => undefined, paths: { pathOf: () => '/a.png', refused: () => undefined } })

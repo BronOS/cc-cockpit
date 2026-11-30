@@ -232,11 +232,17 @@ export interface DropContainer extends EventTarget {
 
 /**
  * The desktop's path drop as the view sets it up: the preload's `pathForFile` and where a refusal is said.
- * The session adds the paste into its own terminal (`TerminalEntry.paths`).
+ * The session adds the paste into its own terminal and the hit test (`TerminalEntry.paths`).
  */
 export interface PathDrop {
   pathOf(file: unknown): string
   refused(reason: string): void
+}
+
+/** What the session adds: its xterm's `paste`, and the element under a point (`document.elementFromPoint`). */
+export interface PathDropIn extends PathDrop {
+  paste(text: string): void
+  hit(x: number, y: number): unknown
 }
 
 /**
@@ -247,7 +253,7 @@ export interface PathDrop {
 export interface TerminalEntry {
   tabId: string
   select(): void
-  paths?: PathDrop & { paste(text: string): void }
+  paths?: PathDropIn
 }
 
 /** What TerminalView hands the session (`TerminalSession.attach`), which adds the paste. */
@@ -257,7 +263,12 @@ export interface PaneEntry {
   paths?: PathDrop
 }
 
-type DragLike = Event & { dataTransfer?: (UploadTransferLike & { types?: ArrayLike<string>; dropEffect?: string }) | null; relatedTarget?: unknown }
+type DragLike = Event & {
+  dataTransfer?: (UploadTransferLike & { types?: ArrayLike<string>; dropEffect?: string }) | null
+  relatedTarget?: unknown
+  clientX?: number
+  clientY?: number
+}
 type PasteLike = Event & { clipboardData?: ClipboardLike | null }
 
 /**
@@ -295,6 +306,13 @@ export function attachTerminalEntry(container: DropContainer, entry: TerminalEnt
     e.stopPropagation()
     const paths = entry.paths
     if (paths) {
+      // Chromium delivers `drop` to the drag's last target, and that pane may since have been replaced (another
+      // tab selected in its place, still mounted and hidden) or covered (an overlay opened) while the button was
+      // held (external review): the paths would go into a terminal the person no longer sees. So the element
+      // under the drop point, now, must be this pane or inside it; a hidden pane is never hit, a covered one's
+      // cover is. Otherwise nothing, not even the click on the pane (the cancel above still stands).
+      const under = paths.hit(e.clientX ?? Number.NaN, e.clientY ?? Number.NaN)
+      if (under === null || under === undefined || typeof container.contains !== 'function' || !container.contains(under)) return
       const dropped = droppedPaths(e.dataTransfer, paths.pathOf)
       if (dropped.length === 0) return
       entry.select()
