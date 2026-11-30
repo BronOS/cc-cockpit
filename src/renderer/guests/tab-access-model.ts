@@ -8,7 +8,7 @@ import type { TabInfo } from '../../shared/ipc'
 import type { ViewAccess } from '../../shared/views'
 
 /** The tab menu's sections, in the order TabBar draws them. */
-export type TabMenuItem = 'move' | 'rename' | 'split' | 'room' | 'share' | 'flag' | 'close'
+export type TabMenuItem = 'move' | 'rename' | 'split' | 'room' | 'toggles' | 'share' | 'flag' | 'close'
 
 export interface TabControls {
   /**
@@ -29,7 +29,8 @@ export interface TabControls {
   roomControls: boolean
 }
 
-const OWNER_MENU: ReadonlySet<TabMenuItem> = new Set(['move', 'rename', 'split', 'room', 'share', 'flag', 'close'])
+// `toggles`: the plugin switches are the owner's (main refuses every browser view; TabsPane loads them on the desktop only).
+const OWNER_MENU: ReadonlySet<TabMenuItem> = new Set(['move', 'rename', 'split', 'room', 'toggles', 'share', 'flag', 'close'])
 const WRITE_MENU: ReadonlySet<TabMenuItem> = new Set(['close'])
 const NO_MENU: ReadonlySet<TabMenuItem> = new Set()
 

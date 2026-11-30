@@ -15,6 +15,7 @@ import { projectColorOf } from '../../shared/project-color'
 import { SERVICE_NAME_PATTERN } from '../../shared/manifest'
 import { OPEN_FILE_PICK } from '../../shared/services'
 import { slotTypeOfPickKey } from '../../shared/slots'
+import { dropSavedPluginToggles } from '../../shared/tab-toggles'
 import type { GuestVisibility } from '../../shared/guest-access'
 import type { AppSettings, ProjectRecord, ProjectView } from '../../shared/types'
 
@@ -272,6 +273,25 @@ export class ProjectRegistry {
       if (!file.pending) continue
       if (listed) file.data.enabledPlugins = before
       throw new Error(`cannot turn ${pluginId} off: the record of ${file.data.path} could not be written`)
+    }
+  }
+
+  /**
+   * An uninstalled plugin's tab switches out of every project record (dropSavedPluginToggles), open or not: the
+   * open windows' tabs drop theirs in TabManager, but a record whose folder was missing at launch keeps its tabs on
+   * disk, and a plugin installed later under the same id must not find a switch on there. Best effort, debounced like
+   * any record change: restore drops the keys of a plugin that is not installed anyway, so a write lost here only
+   * matters once the id is installed again.
+   */
+  dropPluginToggles(pluginId: string): void {
+    for (const id of this.knownIds()) {
+      const file = this.load(id)
+      const tabs: unknown = file?.data.tabs
+      if (!file || !Array.isArray(tabs)) continue
+      const next = tabs.map((t: unknown) => (isPlainObject(t) ? { ...t } : t))
+      let changed = false
+      for (const t of next) if (isPlainObject(t) && dropSavedPluginToggles(t, pluginId)) changed = true
+      if (changed) file.update((r) => void (r.tabs = next as typeof r.tabs))
     }
   }
 

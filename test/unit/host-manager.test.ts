@@ -2724,3 +2724,156 @@ describe('hostEnv', () => {
     ).toEqual({ PATH: '/bin', HOME: '/h', LANG: 'en_US.UTF-8', LC_CTYPE: 'UTF-8', HTTPS_PROXY: 'http://proxy:8080' })
   })
 })
+
+describe('HostManager tab toggles', () => {
+  const read = { id: 'read', title: 'Read aloud', kinds: ['claude' as const], replies: true, icon: 'speaker' as const }
+  const mark = { id: 'mark', title: 'Mark', kinds: ['claude' as const] }
+  let factory: FakeFactory
+  let enabled: HostPlugin[]
+  let changed: string[]
+  let hostEvents: [string, unknown][]
+  let specs: unknown[]
+  const make = (server?: boolean): HostManager => {
+    factory = new FakeFactory()
+    hostEvents = []
+    specs = []
+    factory.onHostEvent = (event, params) => void hostEvents.push([event, params])
+    factory.handlers = () => ({
+      ...okHandlers(),
+      activate: (p) => {
+        specs.push(...(p as { plugins: unknown[] }).plugins)
+        return (p as { plugins: { id: string }[] }).plugins.map((x) => ({ id: x.id, state: 'active' }))
+      }
+    })
+    const made: HostManager = new HostManager({
+      factory,
+      ...(server !== undefined ? { server } : {}),
+      plugins: async () => enabled,
+      env: async () => ({ PATH: '/usr/bin' }),
+      projectPath: (projectId) => `/projects/${projectId}`,
+      projectName: (projectId) => `name-${projectId}`,
+      layouts: new FakeLayouts(),
+      pluginDataDir: (projectId, pluginId) => `/data/plugin-data/${projectId}/${pluginId}`,
+      pluginAppDataDir: (pluginId) => `/data/plugin-data/_app/${pluginId}`,
+      settings: () => ({ ok: true, project: {}, app: {} }),
+      commands: { add: () => {}, remove: () => {}, clear: () => {} },
+      onTogglesChanged: (projectId) => {
+        changed.push(projectId)
+        declaredAt.push(made.declaredToggles(projectId))
+      },
+      log: () => {}
+    })
+    return made
+  }
+  let declaredAt: Map<string, { id: string; replies: boolean }[]>[]
+  beforeEach(() => {
+    vi.useFakeTimers()
+    changed = []
+    declaredAt = []
+    enabled = [plugin('a.one', { name: 'One', tabToggles: [read, mark] }), plugin('a.two', { name: 'Two' })]
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it("builds the window's catalogue from the running plugins, and hands each spec its ids", async () => {
+    const manager = make()
+    await manager.open('p1', 1)
+    await flush()
+    expect(manager.tabToggleCatalog('p1')).toEqual({
+      items: [
+        { key: 'a.one/read', pluginName: 'One', title: 'Read aloud', icon: 'speaker', replies: true },
+        { key: 'a.one/mark', pluginName: 'One', title: 'Mark', icon: 'dot', replies: false }
+      ],
+      busy: []
+    })
+    expect(specs.find((s) => (s as { id: string }).id === 'a.one')).toMatchObject({ tabToggles: ['read', 'mark'] })
+    expect(specs.some((s) => 'serverMode' in (s as object))).toBe(false)
+    expect(changed).toContain('p1')
+    expect(manager.tabToggleCatalog('nope')).toEqual({ items: [], busy: [] })
+  })
+
+  it('a plugin switched off in the project leaves the catalogue, and the window hears it', async () => {
+    const manager = make()
+    await manager.open('p1', 1)
+    await flush()
+    changed = []
+    enabled = [plugin('a.two', { name: 'Two' })]
+    await manager.enabledChanged('p1')
+    await vi.advanceTimersByTimeAsync(10_000)
+    await flush()
+    expect(manager.tabToggleCatalog('p1').items).toEqual([])
+    expect(changed).toContain('p1')
+  })
+
+  it('delivers a reply only to a live toggle that declares replies; a click to a live toggle', async () => {
+    const manager = make()
+    await manager.open('p1', 1)
+    await flush()
+    expect(manager.deliverReply('p1', 't1', 'a.one/read', { sessionId: 's', text: 'hi', truncated: false })).toBe(true)
+    expect(manager.deliverReply('p1', 't1', 'a.one/mark', { text: 'hi', truncated: false })).toBe(false)
+    expect(manager.deliverReply('p1', 't1', 'a.two/read', { text: 'hi', truncated: false })).toBe(false)
+    expect(manager.deliverReply('p2', 't1', 'a.one/read', { text: 'hi', truncated: false })).toBe(false)
+    expect(manager.markerClick('p1', 't1', 'a.one/mark')).toBe(true)
+    expect(manager.markerClick('p1', 't1', 'a.one/nope')).toBe(false)
+    await flush()
+    expect(hostEvents.filter(([e]) => e === 'sessions.reply' || e === 'tabToggles.click')).toEqual([
+      ['sessions.reply', { pluginId: 'a.one', tabId: 't1', toggle: 'read', text: 'hi', truncated: false, sessionId: 's' }],
+      ['tabToggles.click', { pluginId: 'a.one', tabId: 't1', toggleId: 'mark' }]
+    ])
+  })
+
+  it('an in-place reload is told to the window once the plugin is no longer marked reloading, with its new declaration', async () => {
+    const manager = make()
+    const base = factory.handlers
+    factory.handlers = () => ({ ...base(), 'plugin.reload': (p) => ({ id: (p as { plugin: { id: string } }).plugin.id, state: 'active' }) })
+    await manager.open('p1', 1)
+    await flush()
+    declaredAt = []
+    // The dev copy now declares `read` without replies.
+    enabled = [plugin('a.one', { name: 'One', tabToggles: [{ ...read, replies: false }, mark] }), plugin('a.two', { name: 'Two' })]
+    await manager.devReload('a.one')
+    await flush()
+    expect(factory.spawned).toHaveLength(1)
+    expect(declaredAt.at(-1)?.get('a.one')).toEqual([
+      { id: 'read', replies: false },
+      { id: 'mark', replies: false }
+    ])
+  })
+
+  it('declares what the running plugins declare now; nothing for a project with no host', async () => {
+    const manager = make()
+    await manager.open('p1', 1)
+    await flush()
+    expect(manager.declaredToggles('p1')).toEqual(
+      new Map([
+        ['a.one', [{ id: 'read', replies: true }, { id: 'mark', replies: false }]],
+        ['a.two', []]
+      ])
+    )
+    expect(manager.declaredToggles('nope')).toEqual(new Map())
+  })
+
+  it('a host on its way out gets no reply and no click, and declares nothing', async () => {
+    const manager = make()
+    const base = factory.handlers
+    // The old process never answers its deactivate: it stays stopping until the grace runs out.
+    factory.handlers = () => ({ ...base(), deactivate: () => new Promise(() => {}) })
+    await manager.open('p1', 1)
+    await flush()
+    expect(manager.deliverReply('p1', 't1', 'a.one/read', { text: 'hi', truncated: false })).toBe(true)
+    const restarting = manager.restart('p1')
+    await flush()
+    expect(manager.deliverReply('p1', 't1', 'a.one/read', { text: 'late', truncated: false })).toBe(false)
+    expect(manager.markerClick('p1', 't1', 'a.one/mark')).toBe(false)
+    expect(manager.declaredToggles('p1')).toEqual(new Map())
+    await vi.advanceTimersByTimeAsync(DEACTIVATE_GRACE_MS)
+    await restarting
+  })
+
+  it("server mode reaches every plugin's spec as ctx.serverMode", async () => {
+    const manager = make(true)
+    await manager.open('p1', 1)
+    await flush()
+    expect(specs.length).toBeGreaterThan(0)
+    for (const s of specs) expect(s).toMatchObject({ serverMode: true })
+  })
+})

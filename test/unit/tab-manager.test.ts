@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { EventChannel, IpcEventMap } from '../../src/shared/ipc'
+import type { EventChannel, IpcEventMap, TabInfo } from '../../src/shared/ipc'
 import { KILL_GRACE_MS } from '../../src/main/pty/pty-service'
 import { SHELL_MIN_LIFE_MS, TabManager, resolveCwd, type TabLifecycle, type TabRoomHooks } from '../../src/main/tabs/tab-manager'
 import { FakePtyBackend } from '../fakes/fake-pty-backend'
@@ -1899,5 +1899,77 @@ describe('create with resumeId (D14 Continue in a tab)', () => {
     expect(() => tabs.create(A, { kind: 'claude', resumeId: SESSION, prompt: 'hi' })).toThrow(/no prompt/)
     expect(() => tabs.create(A, { kind: 'claude', resumeId: SESSION, model: 'opus' })).toThrow(/no prompt, model or effort/)
     expect(tabs.list(A)).toEqual([])
+  })
+})
+
+describe('plugin switches', () => {
+  it("the person's switch is stored with its replies bit, replaced when switched on again, and announced", () => {
+    const changed: [string, unknown][] = []
+    const tabs = manager('/data/app.sock', { started: () => {}, exited: () => {}, closed: () => {}, togglesChanged: (tabId, t) => void changed.push([tabId, t]) })
+    const tab = tabs.create(A, { kind: 'claude' })
+    events = []
+    expect(tabs.setPluginToggle(A, tab.id, 'a.one/read', true, false)).toBe(true)
+    // Switched on again under the manifest's new bit: replaced, never kept as "already on".
+    tabs.setPluginToggle(A, tab.id, 'a.one/read', true, true)
+    expect(tabs.pluginTogglesOf(A, tab.id)).toEqual([{ key: 'a.one/read', replies: true }])
+    expect(changed.at(-1)).toEqual([tab.id, [{ key: 'a.one/read', replies: true }]])
+    const added = events.filter((e) => e.channel === 'tabs.added').at(-1)?.payload as TabInfo
+    expect(added.pluginToggles).toEqual([{ key: 'a.one/read', replies: true }])
+    expect(tabs.setPluginToggle(A, tab.id, 'a.one/read', false, false)).toBe(false)
+    expect(tabs.pluginTogglesOf(A, tab.id)).toEqual([])
+  })
+
+  it("drops a switch the running host declares otherwise, for good; a plugin it does not run keeps its switches", () => {
+    const tabs = manager()
+    const tab = tabs.create(A, { kind: 'claude' })
+    const other = tabs.create(B, { kind: 'claude' })
+    tabs.setPluginToggle(A, tab.id, 'a.one/read', true, false)
+    tabs.setPluginToggle(A, tab.id, 'a.one/gone', true, false)
+    tabs.setPluginToggle(A, tab.id, 'a.off/read', true, true)
+    tabs.setPluginToggle(B, other.id, 'a.one/read', true, false)
+    // An update made `read` read replies and dropped `gone`; `a.off` is disabled (not in the map).
+    tabs.setDeclaredToggles(A, new Map([['a.one', [{ id: 'read', replies: true }]]]))
+    expect(tabs.pluginTogglesOf(A, tab.id)).toEqual([{ key: 'a.off/read', replies: true }])
+    // Another project's tab is its own host's business.
+    expect(tabs.pluginTogglesOf(B, other.id)).toEqual([{ key: 'a.one/read', replies: false }])
+    // A later update back to the old bit does not turn it on again: nothing was kept to come back.
+    tabs.setDeclaredToggles(A, new Map([['a.one', [{ id: 'read', replies: false }]]]))
+    expect(tabs.pluginTogglesOf(A, tab.id)).toEqual([{ key: 'a.off/read', replies: true }])
+    // A tab restored while those declarations stand comes back without the stale switch.
+    const restored = tabs.restoreTab(A, { kind: 'claude', toggles: [{ key: 'a.one/read', replies: true }, { key: 'a.off/read', replies: true }] })
+    expect(tabs.pluginTogglesOf(A, restored.id)).toEqual([{ key: 'a.off/read', replies: true }])
+    // No running host (an empty map): nothing is known, so nothing more is dropped.
+    tabs.setDeclaredToggles(A, new Map())
+    const later = tabs.restoreTab(A, { kind: 'claude', toggles: [{ key: 'a.one/read', replies: true }] })
+    expect(tabs.pluginTogglesOf(A, later.id)).toEqual([{ key: 'a.one/read', replies: true }])
+  })
+
+  it("refuses a shell tab, a bad key and another project's tab", () => {
+    const tabs = manager()
+    const shell = tabs.create(A, { kind: 'shell' })
+    const claude = tabs.create(A, { kind: 'claude' })
+    expect(() => tabs.setPluginToggle(A, shell.id, 'a.one/read', true, true)).toThrow(/only a Claude tab/)
+    expect(() => tabs.setPluginToggle(A, claude.id, 'nope', true, true)).toThrow(/not a plugin switch key/)
+    expect(() => tabs.setPluginToggle(B, claude.id, 'a.one/read', true, true)).toThrow()
+    expect(tabs.pluginTogglesOf(B, claude.id)).toEqual([])
+  })
+
+  it("an uninstall drops that plugin's switches from every open tab, and only its", () => {
+    const tabs = manager()
+    const one = tabs.create(A, { kind: 'claude' })
+    const two = tabs.create(B, { kind: 'claude' })
+    tabs.setPluginToggle(A, one.id, 'a.one/read', true, true)
+    tabs.setPluginToggle(A, one.id, 'a.two/read', true, false)
+    tabs.setPluginToggle(B, two.id, 'a.one/read', true, true)
+    tabs.dropPluginToggles('a.one')
+    expect(tabs.pluginTogglesOf(A, one.id)).toEqual([{ key: 'a.two/read', replies: false }])
+    expect(tabs.pluginTogglesOf(B, two.id)).toEqual([])
+  })
+
+  it('a restored Claude tab comes back with its switches; the record keeps them', () => {
+    const tabs = manager()
+    const tab = tabs.restoreTab(A, { kind: 'claude', toggles: [{ key: 'a.one/read', replies: true }] })
+    expect(tab.pluginToggles).toEqual([{ key: 'a.one/read', replies: true }])
+    expect(tabs.pluginTogglesOf(A, tab.id)).toEqual([{ key: 'a.one/read', replies: true }])
   })
 })

@@ -33,6 +33,8 @@
 //     /permission         Notification { notification_type: permission_prompt }
 //     /idle               Notification { notification_type: idle_prompt }
 //     /stop               Stop { stop_hook_active: false }, and the block loop below
+//     /stop <text>        the same, each Stop also carrying `last_assistant_message: <text>` (Claude Code 2.1.332's
+//                         optional field: the turn's last reply, which plugin tab toggles hand to their plugin)
 //     /end                SessionEnd { reason: other }
 //     /later <ms> <line>  run the scripted <line> after <ms> milliseconds (a turn that ends while
 //                         the person is in another tab: the tab flag's attention pulse)
@@ -224,14 +226,14 @@ function blockReason(stdout) {
 }
 
 /** A turn ends: Stop, and as long as the hook blocks (up to the cap), the turn goes on and stops again. */
-function stopTurn() {
+function stopTurn(reply = '') {
   // As 2.1.325 reads it (`Ht=CLAUDE_CODE_STOP_HOOK_BLOCK_CAP??8; if(Ht>0&&Ke>Ht)`): unset is 8, and a value set to 0,
   // a negative number or anything that is not a number (NaN > 0 is false) disables the cap.
   const capEnv = process.env.CLAUDE_CODE_STOP_HOOK_BLOCK_CAP
   const cap = capEnv === undefined ? DEFAULT_STOP_BLOCK_CAP : Number(capEnv)
   let blocks = 0
   for (;;) {
-    const reason = blockReason(fireHook('Stop', { stop_hook_active: blocks > 0 }))
+    const reason = blockReason(fireHook('Stop', reply === '' ? { stop_hook_active: blocks > 0 } : { stop_hook_active: blocks > 0, last_assistant_message: reply }))
     if (reason === undefined) return
     if (cap > 0 && blocks >= cap) {
       console.log('FAKE-CLAUDE block cap')
@@ -323,7 +325,7 @@ function scripted(line) {
     case 'idle':
       fireHook('Notification', { notification_type: 'idle_prompt', message: 'Claude is waiting for your input' })
       break
-    case 'stop': stopTurn(); break
+    case 'stop': stopTurn(arg); break
     case 'end': fireHook('SessionEnd', { reason: 'other' }); break
   }
   return true

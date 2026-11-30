@@ -19,6 +19,8 @@ import { DRAG_THRESHOLD, dropIndex, dropMarker } from './tab-drag'
 import { hiddenFlags, type OverflowState, overflowState, scrollToReveal, wheelScrollsSideways } from './tab-overflow'
 import { allTabsOrder, nextAttention, sameIds, statusesOf } from './tab-flags'
 import { heldBadge, roomMarker, roomMenuItems } from './tab-room'
+import { markerWords, toggleMarkers, toggleMenuSections } from './tab-toggles'
+import type { TabToggleCatalog, TabToggleIcon } from '../../shared/tab-toggles'
 import { FlagSwatch } from './FlagSwatch'
 import { currentGuest, viewAccessHint } from '../shell-kind'
 import { PresenceAvatars } from '../guests/PresenceAvatars'
@@ -194,6 +196,15 @@ export function TabBar(props: {
   onDeliverHeld: (tabId: string, room: TabRoomRef) => void
   /** "Room..." in a member tab's menu; absent: the entry is not shown. */
   onOpenRoom?: (tabId: string) => void
+  /**
+   * The window's plugin tab toggles (tab-toggles.ts), on the owner's desktop page only; null: none drawn (a browser view,
+   * the hidden page, or before the first answer).
+   */
+  toggles: TabToggleCatalog | null
+  /** The person flips a plugin switch in the tab menu (main stores it; the tab comes back as `tabs.added`). */
+  onPluginToggle: (tabId: string, key: string, on: boolean, replies: boolean) => void
+  /** A click on a switch's marker: main hands it to the plugin. */
+  onToggleMarker: (tabId: string, key: string) => void
   /**
    * The tab menu or one of its editors (rename, flag note) closed: they took the keyboard, so the
    * pane gives it back to the active terminal (TabsPane focusActive, which knows what is modal).
@@ -535,6 +546,7 @@ export function TabBar(props: {
     const flag = tab.flag
     const room = roomMarker(tab, status)
     const held = heldBadge(tab, status)
+    const markers = toggleMarkers(tab, props.toggles)
     return (
     <div
       key={tab.id}
@@ -558,6 +570,7 @@ export function TabBar(props: {
           [
             flag ? `flagged ${FLAG_COLOR_LABEL[flag.color].toLowerCase()}${flag.note ? `: ${flag.note}` : ''}` : undefined,
             room?.tooltip.replace(/\n/g, ', '),
+            markerWords(markers),
             ...pageTabMarks(tab),
             ...guestLines
           ]
@@ -604,6 +617,25 @@ export function TabBar(props: {
         {/* Presence (design-guests §10): the others looking at this tab; said in words in aria-description. */}
         <PresenceAvatars avatars={avatars} />
       </button>
+      {/* A plugin switch that is on (tab-toggles.ts): its marker, pulsing while the plugin works; a click goes to the
+          plugin (to stop what it plays, say) and never selects the tab. */}
+      {markers.map((m) => (
+        <button
+          key={m.key}
+          type="button"
+          className="tab-toggle-marker"
+          data-busy={m.busy || undefined}
+          title={m.label}
+          aria-label={m.label.replace(/\n/g, ' ')}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation()
+            props.onToggleMarker(tab.id, m.key)
+          }}
+        >
+          <ToggleIcon icon={m.icon} />
+        </button>
+      ))}
       {held && controls.roomControls && (
         <button
           type="button"
@@ -941,6 +973,36 @@ export function TabBar(props: {
               )}
             </Fragment>
           ))}
+          {/* The plugins' switches (tab-toggles.ts): a section per plugin, its name as the caption. A greyed item says
+              why it cannot be switched on; one that is on can always be switched off. */}
+          {(controls.menu.has('toggles') ? toggleMenuSections(menuTab, props.toggles) : []).map((section) => (
+            <Fragment key={section.pluginId}>
+              <div role="separator" className="menu-separator" />
+              <div className="menu-caption" aria-hidden="true">
+                {section.caption}
+              </div>
+              {section.items.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={item.checked}
+                  aria-label={`${item.label} (${section.caption})`}
+                  disabled={item.disabledReason !== undefined}
+                  {...(item.disabledReason !== undefined ? { title: item.disabledReason, 'aria-description': item.disabledReason } : {})}
+                  {...(item.unavailableReason !== undefined
+                    ? { title: item.unavailableReason, 'aria-description': item.unavailableReason, 'data-unavailable': 'true' }
+                    : {})}
+                  onClick={() => props.onPluginToggle(menu.tabId, item.key, !item.checked, item.replies)}
+                >
+                  <span className="menu-check" aria-hidden="true">
+                    {item.checked ? '✓' : ''}
+                  </span>
+                  {item.label}
+                </button>
+              ))}
+            </Fragment>
+          ))}
           {/* The owner's "Share with <guest>" (design-guests §7): one per selected-tabs guest of the project,
               checked by the guest's scope in `guests.changed`, which main sends again after the toggle. */}
           {(controls.menu.has('share') ? shareItems(guests, projectId, menuTab, canWidenGuests()) : []).map((item, i) => (
@@ -1172,5 +1234,25 @@ export function TabBar(props: {
         </form>
       )}
     </div>
+  )
+}
+
+/**
+ * A toggle's marker: one of the shell's own glyphs, picked by a NAME main checked (TAB_TOGGLE_ICONS), never anything the
+ * plugin drew.
+ */
+function ToggleIcon({ icon }: { icon: TabToggleIcon }): React.JSX.Element {
+  if (icon === 'speaker') {
+    return (
+      <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+        <path d="M2 6h3l4-3v10l-4-3H2z" fill="currentColor" />
+        <path d="M11 5.5a3.5 3.5 0 0 1 0 5M12.5 3.5a6 6 0 0 1 0 9" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+      </svg>
+    )
+  }
+  return (
+    <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" focusable="false">
+      <circle cx="5" cy="5" r="3.5" fill="currentColor" />
+    </svg>
   )
 }

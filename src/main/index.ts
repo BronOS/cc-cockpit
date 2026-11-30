@@ -92,6 +92,7 @@ import {
   summary
 } from './ipc/router'
 import { registerRoomStripHandlers, registerRoomViewHandlers } from './ipc/room-handlers'
+import { registerToggleHandlers } from './ipc/toggle-handlers'
 import { registerNotesHandlers } from './ipc/notes-handlers'
 import { registerAskHandlers } from './ipc/ask-handlers'
 import { createNotesApi, type NotesApi } from './notes/notes-api'
@@ -183,6 +184,7 @@ import { migrateProjectDefaults } from './settings/project-defaults-migration'
 import { windowBackgroundOf } from './settings/window-background'
 import { NodePtyBackend } from './pty/node-pty-backend'
 import { hookAckHandler, hookHandler, hookTarget } from './sessions/hook-handler'
+import { createReplySink } from './sessions/reply-sink'
 import { createRoomRemoveAsks, settleGoneRemoveAsks } from './rooms/room-remove-asks'
 import { RoomService } from './rooms/room-service'
 import { execLsFiles, openDiff, openProjectFileDiff, type OpenDiffOptions } from './sessions/open-diff'
@@ -682,6 +684,15 @@ function start(server: boolean): void {
     // The same for its notes and Ask chats (made further down, with the overlay manager).
     notes: { removePlugin: (pluginId) => notesRef.current?.removePlugin(pluginId) },
     asks: { removePlugin: (pluginId) => asksRef.current?.removePlugin(pluginId) },
+    // Its tab switches leave every open tab, every plan still queued for restore and every project record, open or not
+    // (`tabs` and `restorer` are defined further down; this only runs on an uninstall).
+    tabToggles: {
+      removePlugin: (pluginId) => {
+        tabs.dropPluginToggles(pluginId)
+        restorer.dropPluginToggles(pluginId)
+        registry.dropPluginToggles(pluginId)
+      }
+    },
     revocation: (plugin) => marketplace.revocationFor(plugin),
     // A plugin revoked at load is seen before `ready`, when a Notification cannot be shown yet.
     // `coreNotices` is declared further down: this only runs after load() has started, i.e. after it exists.
@@ -1870,6 +1881,9 @@ function start(server: boolean): void {
         themes: (plugin.manifest.contributes?.themes ?? []).map((t) => t.id),
         // Its html overlays get one copy per view (docs/design-overlay-views.md §2); only a strict true.
         ...(plugin.manifest.overlays?.perView === true ? { overlaysPerView: true } : {}),
+        // The tab menu's switches (design.md §3 "Plugin tab toggles"), under the plugin's name.
+        name: plugin.manifest.name,
+        ...(plugin.manifest.contributes?.tabToggles !== undefined ? { tabToggles: plugin.manifest.contributes.tabToggles } : {}),
         // The icon is a plugin file (validate.ts checked it is inside the folder); the strip loads
         // it from cc-plugin:// like the panel page.
         panels: (plugin.manifest.contributes?.panels ?? []).map((p) => ({
@@ -1964,6 +1978,8 @@ function start(server: boolean): void {
   const rateLimits = new RateLimitsStore({ log: warnLog })
   // One plugin host (utilityProcess) per project window.
   const hosts = new HostManager({
+    // ctx.serverMode: a plugin that makes sound (Speak) starts nothing there, the speakers being the server's.
+    server,
     factory: new ElectronHostProcessFactory(),
     plugins: hostPlugins,
     env: async () => {
@@ -2006,6 +2022,13 @@ function start(server: boolean): void {
     onHostReady: (windowId) => overlays.refreshTypeButtons(windowId),
     // A provider started, reloaded or stopped: the window's slot frames follow (layout-service.ts).
     onSlotsChanged: (projectId) => layouts.refreshSlots(projectId),
+    // The same moments for the tab menu's plugin switches (`sendToggleCatalog` is defined below; it runs once a host does).
+    // First the tabs drop a switch the running manifest no longer declares as it was turned on (another `replies`, or
+    // the toggle gone): kept, it would come back on by itself when a later update restored the bit or the id.
+    onTogglesChanged: (projectId) => {
+      tabs.setDeclaredToggles(projectId, hosts.declaredToggles(projectId))
+      sendToggleCatalog(projectId)
+    },
     notify: (notice, source, signal) => {
       // Sounds off: not even the folder listing a plugin's system id would cost. The gate reads
       // the setting again at the ring.
@@ -2025,6 +2048,8 @@ function start(server: boolean): void {
       notes: notesRef.current,
       listSessions: (projectId) => sessions.listByProject(projectId),
       session: (tabId) => sessions.get(tabId),
+      // A reason or a marker's pulse changed (ctx.tabToggles): the desktop page's menu and markers follow.
+      togglesChanged: (projectId) => sendToggleCatalog(projectId),
       activeTab: (projectId) => sessions.activeTab(projectId),
       // The send gate, as for every programmatic text (send-gate.ts); HostApi passes `plugin`.
       send: (tabId, text, origin) => sessions.send(tabId, text, origin),
@@ -2410,6 +2435,13 @@ function start(server: boolean): void {
       },
       renamed: (tabId, name) => void sessions.setName(tabId, name),
       flagged: (tabId, flag) => void sessions.setFlag(tabId, flag),
+      // The person's plugin switches (TabManager.setPluginToggle, the only writer): SessionInfo.toggles and the reply
+      // sink read the registry's mirror; the catalogue goes again so a marker's pulse follows its switch.
+      togglesChanged: (tabId, toggles) => {
+        sessions.setToggles(tabId, toggles)
+        const projectId = sessions.get(tabId)?.projectId
+        if (projectId !== undefined) sendToggleCatalog(projectId)
+      },
       output: (tabId, chunk) => sessions.tabOutput(tabId, chunk)
     },
     // A pane ended by the person's own keys in a view (Ctrl+D, `exit`) hands that view's keys to its
@@ -2934,7 +2966,15 @@ function start(server: boolean): void {
     hookHandler(
       hookTarget(sessions, tabs),
       // The room stop: a member's Stop with room messages waiting may be answered with the pointer (design-rooms.md §2).
-      rooms.stop
+      rooms.stop,
+      // A real Stop's reply to the plugins the person switched on in that tab (reply-sink.ts). Never in server mode:
+      // the sound would play on the server, and nobody there switched anything on.
+      server
+        ? undefined
+        : createReplySink({
+            entry: (tabId) => sessions.get(tabId),
+            deliver: (projectId, tabId, key, reply) => hosts.deliverReply(projectId, tabId, key, reply)
+          })
     )
   )
 
@@ -3968,6 +4008,21 @@ function start(server: boolean): void {
     deliverHeld: (projectId, tabId, overDraft) =>
       tabs.roomOf(projectId, tabId) === undefined ? { delivered: false, why: 'no-room' } : rooms.deliverHeld(tabId, { overDraft })
   })
+  // The tab menu's plugin switches (design.md §3 "Plugin tab toggles"). Wired here and nowhere else: host-api, the hooks
+  // and the socket handlers reach neither TabManager.setPluginToggle nor the marker (no-plugin-tab-toggle.test.ts).
+  registerToggleHandlers(router, {
+    server,
+    catalog: (projectId) => hosts.tabToggleCatalog(projectId),
+    togglesOf: (projectId, tabId) => tabs.pluginTogglesOf(projectId, tabId),
+    setToggle: (projectId, tabId, key, on, replies) => tabs.setPluginToggle(projectId, tabId, key, on, replies),
+    markerClick: (projectId, tabId, key) => hosts.markerClick(projectId, tabId, key)
+  })
+  // The window's catalogue to its desktop page (REMOTE_CLASS `no` keeps it off browser views, so off guests); never in
+  // server mode, where the hidden page is nobody's screen. A function declaration: the host manager calls it earlier.
+  function sendToggleCatalog(projectId: string): void {
+    if (server) return
+    sendToProject(projectId, 'tabToggles.changed', hosts.tabToggleCatalog(projectId))
+  }
   // The room view (design-rooms.md §5): every call for a room of the sender's own project (RoomService.personRoom).
   registerRoomViewHandlers(router, {
     server,

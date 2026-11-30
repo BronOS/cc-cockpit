@@ -39,6 +39,8 @@ const TRANSPORT: Record<string, Record<string, string>> = {
     'if (deps.server !== true || !view.remote || !deps.input) {': 'webview input: browsers of a server (GUEST_CLASS write, visible plugin)',
     'return view.remote ? view.viewId : undefined': "remoteViewOf: an origin-view hint, never authority (D-27)"
   },
+  // Plugin tab switches: its one person check reads isOwner on the same line.
+  'src/main/ipc/toggle-handlers.ts': {},
   'src/main/ipc/room-handlers.ts': {
     'if (view.remote && !(await deps.askRemove(ctx.windowId, target))) return { removed: false }':
       'rooms.remove: a browser owner confirms; personOnly (isOwner) ran first'

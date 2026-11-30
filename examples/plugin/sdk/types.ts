@@ -599,6 +599,25 @@ export interface SessionInfo {
    * do and for a tab in no room. Never the messages themselves. An older app never sends it.
    */
   readonly held?: number
+  /**
+   * This plugin's own tab toggles (manifest `contributes.tabToggles`) that the person switched on in this tab, by
+   * toggle id; absent when none is. Never another plugin's. Only the person flips one, from the tab's menu; a change
+   * reaches `onChange`. An older app never sends it.
+   */
+  readonly toggles?: readonly string[]
+}
+
+/**
+ * One of Claude's replies (`ctx.sessions.onReply`), from a tab where the person switched on this plugin's `replies`
+ * toggle: `text` is Claude Code's last assistant message of the turn, at most 64 KiB of UTF-8 (`truncated` when it was
+ * cut, on a character boundary). `toggle` names the toggle it came through.
+ */
+export interface ReplyInfo {
+  readonly tabId: string
+  readonly sessionId?: string
+  readonly toggle: string
+  readonly text: string
+  readonly truncated: boolean
 }
 
 /**
@@ -1009,6 +1028,33 @@ export interface PluginContext {
   readonly secrets: PluginSecrets
   /** An optional sign-in helper: browser, loopback redirect, PKCE, code exchange, refresh. */
   readonly oauth: PluginOAuth
+  /**
+   * True when the app runs as a server (`--server`): its windows are never shown and every view is a browser, so
+   * anything this plugin would play or show on "this computer" lands on the server. Fixed for the host's life.
+   * Absent on an older app.
+   */
+  readonly serverMode?: boolean
+  /**
+   * The switches the app draws in a Claude tab's menu under this plugin's name (manifest `contributes.tabToggles`).
+   * Only the person flips one, from the tab menu, never a plugin; a new tab starts with every one off, and a switch
+   * stays on across a restart. While one is on the tab shows its marker. Desktop window only, never in server mode.
+   * Absent on an older app: check `ctx.tabToggles` before use.
+   */
+  readonly tabToggles?: {
+    /**
+     * The marker of `toggleId` pulses in that tab (busy) or stops. Ignored unless the person has that toggle on in
+     * that tab. Throws for a toggle the manifest does not declare.
+     */
+    setBusy(tabId: string, toggleId: string, busy: boolean): void
+    /**
+     * `toggleId` cannot work yet in this window (say, what it needs is not installed): the menu item is greyed with
+     * `reason` (plain text, 1-120 characters) and cannot be switched on; `null` clears it. A switch already on stays
+     * on and can still be switched off. Kept until this plugin's copy stops.
+     */
+    setUnavailable(toggleId: string, reason: string | null): void
+    /** The person clicked this plugin's marker on a tab (to stop what it shows, say). Nothing else is selected. */
+    onMarkerClick(listener: (e: { tabId: string; toggleId: string }) => void): Disposer
+  }
 
   // work
   /**
@@ -1270,6 +1316,14 @@ export interface PluginContext {
      */
     onChange(listener: (sessions: SessionInfo[]) => void, options?: { scope?: 'window' }): Disposer
     onChange(listener: (sessions: SessionSummary[]) => void, options: { scope: 'all' }): Disposer
+    /**
+     * Each of Claude's replies in a tab of this window where the person switched on one of this plugin's toggles that
+     * declares `"replies": true`, after the turn ends (Claude Code's Stop hook); one call per such toggle. Nothing from
+     * other tabs, and no other plugin gets it from this toggle (plugins share a host process, so this is the app's
+     * promise, not a wall between them). A reply over 1 MiB of hook input, or from a Claude Code that does not send
+     * it, delivers nothing; nothing in server mode. Absent on an older app.
+     */
+    onReply?(listener: (reply: ReplyInfo) => void): Disposer
     /**
      * Select a Claude tab of any window, raising that window. False for an id that is no Claude tab
      * (any more). At most 10 in 10 s.

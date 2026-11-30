@@ -28,6 +28,9 @@ with full Node access.
 ## Identity and settings
 
 - `ctx.api`: the API major (1). `ctx.pluginId`: your manifest id.
+- `ctx.serverMode`: `true` when the app runs as a server (`--server`): its windows are never shown and every view is a
+  browser, so a sound you play or a window you open lands on the server, not on the person's device. Fixed for the host's
+  life. Absent on an older app (treat it as `false`).
 - `ctx.projectDir`: the project folder, absolute and its real path (symlinks resolved, read when
   the host started your plugin), the default cwd of `ctx.exec`. No need for `pwd -P`.
 - `ctx.settings`: a frozen snapshot `{ project, app }` of the validated values with schema
@@ -383,6 +386,16 @@ with full Node access.
   `room` is the tab's room, `{ title, name, coordinator }` (the room's title, the tab's member name, whether it is a
   coordinator), absent for a tab in no room; `held` is how many room messages wait for that member, absent when none do.
   Never the messages themselves. Both are the app's to set; a change reaches `onChange`. An older app never sends them.
+  `toggles` lists your own tab toggles (manifest `tabToggles`) that are on in the tab, by id; absent when none is. Never
+  another plugin's. Read-only: only the person switches one (Tab toggles below); a change reaches `onChange`.
+- `ctx.sessions.onReply(listener)`: Claude's reply, once a turn ends (Claude Code's Stop hook), in each tab of this window
+  where the person switched on one of your toggles with `"replies": true`; one call per such toggle,
+  `{ tabId, sessionId?, toggle, text, truncated }`. `text` is Claude Code's last assistant message of the turn, at most
+  64 KiB of UTF-8 (`truncated: true` when it was cut, on a character boundary). Nothing from other tabs, nothing while a
+  room holds the Stop (it comes once the turn really ends), nothing when the hook input was over 1 MiB or the Claude Code
+  sends no `last_assistant_message`, and nothing in server mode. Plugins of a window share one host process, so "no other
+  plugin gets it" is the app's promise, not a wall between them. Returns a disposer. An older app has none: check
+  `typeof ctx.sessions.onReply === 'function'`.
 - `ctx.sessions.onChange(listener)`: the whole list again on every change, a selection change
   included (at most 4 a second).
 - `ctx.sessions.rateLimits()`: the person's Claude plan usage, account-wide (the same in every window
@@ -481,6 +494,24 @@ with full Node access.
   known to the app, so it is not checked there and a small page pane is split anyway). `focus: true` shows the anchor's group in the window the call came from; the
   new pane is never focused, so it cannot catch keys the person types. An older app ignores `beside` and
   answers without `placed`.
+
+## Tab toggles
+
+`ctx.tabToggles` is your side of the switches your manifest's `tabToggles` puts in a Claude tab's menu. You never flip
+one: the person does, from the tab menu. While one is on the tab shows its marker. Desktop window only (never in a
+browser view, for a guest or in server mode: there `setBusy` and `setUnavailable` do nothing and `toggles` is never set).
+An update that changes a toggle's `replies` or drops it turns its switches off for good. An older app has none: check
+`typeof ctx.tabToggles === 'object'`.
+
+- `ctx.tabToggles.setBusy(tabId, toggleId, busy)`: the marker pulses while `busy` (reading aloud, say). Ignored unless that
+  toggle is on in that tab; a busy marker stops when the switch goes off or your plugin stops.
+- `ctx.tabToggles.setUnavailable(toggleId, reason)`: the menu item is greyed with `reason` (plain text, 1-120
+  characters: what is missing) and cannot be switched on in this window; `null` clears it. A switch already on stays on
+  and can still be switched off (it shows checked and greyed with the reason). Kept until your plugin stops.
+- `ctx.tabToggles.onMarkerClick(listener)`: the person clicked your marker on a tab, `{ tabId, toggleId }` (stop what you
+  play, say); nothing else is selected. Returns a disposer.
+
+All three throw for a toggle your manifest does not declare. Replies come through `ctx.sessions.onReply` (Sessions).
 
 ## Rooms
 

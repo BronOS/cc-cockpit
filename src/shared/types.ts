@@ -100,6 +100,13 @@ export interface TabRecord {
    */
   room?: { id: string; name: string; coordinator: boolean; mark: boolean }
   /**
+   * A Claude tab's plugin switches the person turned on (shared/tab-toggles.ts), as `<pluginId>/<toggleId>` keys, and
+   * those of them switched on under a manifest that declared `replies: true`. Plain data here (the file is
+   * user-writable): read back through savedTabToggles, and kept at restore only while the plugin is installed.
+   */
+  pluginToggles?: string[]
+  pluginToggleReplies?: string[]
+  /**
    * A page tab (kind `page`): the plugin, its manifest tab type, the params for its `onOpen`, the
    * title and icon main clamped (shared/page-tabs.ts). Restore checks them all again and asks
    * whether the plugin is still installed, on in the project and declares the type.

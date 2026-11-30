@@ -20,7 +20,7 @@ describe('tabControls', () => {
   it('gives the owner every control', () => {
     const c = tabControls('owner')
     expect(c.newTab).toBe('all')
-    expect([...c.menu]).toEqual(['move', 'rename', 'split', 'room', 'share', 'flag', 'close'])
+    expect([...c.menu]).toEqual(['move', 'rename', 'split', 'room', 'toggles', 'share', 'flag', 'close'])
     expect(c).toMatchObject({ closeButton: true, drag: true, groupMenu: true, roomControls: true })
   })
 

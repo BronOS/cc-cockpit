@@ -22,7 +22,7 @@ import { discussTabsOf } from '../overlays/discuss-tabs'
 import { OverlayStack } from '../overlays/OverlayStack'
 import { SettingsOverlay } from '../settings/SettingsOverlay'
 import { OPEN_PLUGIN_SETTINGS_EVENT, targetOf, type SettingsTarget } from '../settings/settings-target'
-import { currentGuest, currentShellChrome, isServerView, isWebShell, takeLoadTab, takeLoadTake, viewAccessHint } from '../shell-kind'
+import { currentGuest, currentShellChrome, isHiddenPage, isServerView, isWebShell, takeLoadTab, takeLoadTake, viewAccessHint } from '../shell-kind'
 import { initialTabsState, mainTabsOf, panelTabsOf, tabsReducer } from '../state/tabs-store'
 import { showPanel, TERMINAL_PANEL_KEY, togglePanel, zoneOf } from '../../shared/layout'
 import { fullIndexOf, isDocked, stepIndex } from './dock-order'
@@ -32,6 +32,7 @@ import { mainSelectHandlers, ownerOfFocus, panelCommandHandlers, type KeysOwner 
 import { ignoresMainSelect, paneView, type PaneView } from '../state/groups-state'
 import { usePrefs } from '../prefs/prefs-store'
 import type { GroupsReply } from '../../shared/ipc'
+import type { TabToggleCatalog } from '../../shared/tab-toggles'
 import { groupOf, isPaneKind, leavesOf, rectsOf, type GroupsSnapshot, type PaneEdge, type TabGroup } from '../../shared/tab-groups'
 import { autoZoomed, cellEstimate, dragMinShare, edgePreview, edgeZone, equalizeSplits, splitFits, type Size } from './pane-layout'
 import { paneAtPoint } from './SplitArea'
@@ -248,6 +249,24 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
   const [draftHeld, setDraftHeld] = useState<{ tabId: string; room: TabRoomRef } | null>(null)
   // The user entries of the [+] menu, read each time the menu opens (Settings may have changed them).
   const [menuCommands, setMenuCommands] = useState<TabCommandMenu | null>(null)
+  // The plugin tab toggles (tab-toggles.ts): the owner's desktop page only. A browser view never asks (the channels are
+  // REMOTE_CLASS `no`), nor does server mode's hidden page (main refuses there and sends no catalogue).
+  const [toggleCatalog, setToggleCatalog] = useState<TabToggleCatalog | null>(null)
+  useEffect(() => {
+    if (isWebShell() || isHiddenPage()) return
+    let live = true
+    const off = window.cockpit.on('tabToggles.changed', (catalog) => setToggleCatalog(catalog))
+    window.cockpit
+      .invoke('tabToggles.list')
+      .then((catalog) => {
+        if (live) setToggleCatalog((now) => now ?? catalog)
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+      off()
+    }
+  }, [])
   const { own } = useSessions()
   // Discuss with Claude's targets on an overlay's toolbar (OverlayStack).
   const discussTabs = useMemo(() => discussTabsOf(state.tabs, own), [state.tabs, own])
@@ -1004,6 +1023,14 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
   // The person's room mark (tab menu): main stores it and tells every view (`tabs.added`), so nothing is applied here.
   // `room` is the membership the menu showed: main refuses the toggle when the tab is in another room by then.
   // Rooms (the mark, the held badge, the room view) stay the owner's (D-3).
+  // The person's switch (main checks the catalogue again and refuses an unavailable one; the tab comes back as
+  // `tabs.added`), and a marker click, which main hands to the plugin.
+  const pluginToggle = (tabId: string, key: string, on: boolean, replies: boolean): void => {
+    if (allows.ownerTools) run(window.cockpit.invoke('tabs.pluginToggle', { tabId, key, on, replies }))
+  }
+  const toggleMarker = (tabId: string, key: string): void => {
+    if (allows.ownerTools) run(window.cockpit.invoke('tabToggles.click', { tabId, key }))
+  }
   const roomMark = (tabId: string, room: TabRoomRef, mark: boolean): void => {
     if (allows.ownerTools) run(window.cockpit.invoke('tabs.roomMark', { tabId, room, mark }))
   }
@@ -2038,6 +2065,9 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
           onFlag={flag}
           onRoomMark={roomMark}
           onDeliverHeld={deliverHeld}
+          toggles={toggleCatalog}
+          onPluginToggle={pluginToggle}
+          onToggleMarker={toggleMarker}
           onOpenRoom={openRoom}
           onMenuClosed={refocusAfterMenu}
           onReorder={reorder}

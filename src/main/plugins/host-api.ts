@@ -28,6 +28,9 @@
 //                                                                a new Claude tab in this project;
 //                                                                `focus: true` selects it in the window
 //   sessions.openShell { pluginId, cwd?, focus?, beside?, side? } -> { tabId, placed? }  a plain shell tab
+//   tabToggles.setBusy { pluginId, tabId, toggleId, busy } -> boolean   the marker pulses; only where the person
+//                                                                switched that toggle on (false: ignored)
+//   tabToggles.setUnavailable { pluginId, toggleId, reason } -> null   greys the menu item in this window (null clears)
 //                                                                in this project, the person's "+" > shell:
 //                                                                no command, argv or env from the plugin;
 //                                                                the open budget
@@ -165,7 +168,12 @@
 // (refused), and only when it is a live view of this host's own window (originOf); otherwise ignored.
 // openExternal's own `view` field is an address, not this hint: checked strictly and refused, never ignored.
 // events main pushes to the host:
-//   sessions        { sessions: SessionInfo[] }                  this project's tabs changed (throttled)
+//   sessions        { sessions: SessionInfo[] }                  this project's tabs changed (throttled); each
+//                                                                entry's `togglesByPlugin` is split by the host so a
+//                                                                plugin sees its own switches only (SessionInfo.toggles)
+//   sessions.reply  { pluginId, tabId, sessionId?, toggle, text, truncated }  a Stop's reply, to a plugin whose
+//                                                                `replies` switch is on in that tab (reply-sink.ts)
+//   tabToggles.click { pluginId, tabId, toggleId }               the person clicked that switch's marker
 //   sessions.all    { sessions: SessionSummary[] }               any window's Claude tab changed (throttled;
 //                                                                only to a host running a plugin with the
 //                                                                `access` declaration)
@@ -283,6 +291,7 @@ import { isNotesKey, MAX_GLOBAL_NOTE, MAX_NOTE_ANCHOR_JSON, MAX_NOTE_QUOTE, MAX_
 import { hasEnvelopeKey, HOST_OVERLAY_ANNOUNCED, HOST_OVERLAY_UNANNOUNCED } from '../../shared/overlay-envelope'
 import { checkAnnounceRefs, isAnnounceKind, MAX_ANNOUNCES_PER_MINUTE, takeAnnounce } from '../../shared/announce'
 import { errorText } from '../../shared/error-text'
+import { checkUnavailableReason, splitTabToggleKey, tabToggleKey } from '../../shared/tab-toggles'
 import type { PanelBadge, PanelHeaderInfo, TabInfo } from '../../shared/ipc'
 import { isPanelHeaderIcon, parsePanelHeader, type CleanPanelHeader } from '../../shared/panel-header'
 import { isAppSlotType, parseSlotPlacements, SLOT_TYPE_PATTERN, type SlotPlacement } from '../../shared/slots'
@@ -463,6 +472,11 @@ export interface HostApiDeps {
   notes?: NotesApi
   /** This project's Claude tabs (SessionRegistry.listByProject). */
   listSessions(projectId: string): SessionEntry[]
+  /**
+   * The window's catalogue of tab toggles changed (a reason set or cleared, a marker's busy flipped, the host going):
+   * index.ts sends `tabToggles.changed` to the desktop page. Absent: nobody hears it.
+   */
+  togglesChanged?(projectId: string): void
   /** Any tab's entry (SessionRegistry.get); the scope check is HostApi's. */
   session(tabId: string): SessionEntry | undefined
   /**
@@ -826,6 +840,11 @@ export interface HostApiPlugin {
    * view (OverlayManager `{ perView }`), and its posts may name a copy. Absent is false.
    */
   overlaysPerView?: boolean
+  /**
+   * Its manifest `contributes.tabToggles` (id and `replies`): the only toggles its setBusy / setUnavailable may name,
+   * and what its SessionInfo.toggles are read against (a switch turned on under another `replies` is not its own now).
+   */
+  tabToggles?: readonly { id: string; replies: boolean }[]
 }
 
 /**
@@ -1111,6 +1130,10 @@ export class HostApi {
   private disposed = false
   /** Set by revoke() (and dispose()): every request refused, no sessions events. */
   private revoked = false
+  /** `<pluginId>/<toggleId>` -> the plugin's reason it cannot work yet (ctx.tabToggles.setUnavailable); this process only. */
+  private readonly unavailable = new Map<string, string>()
+  /** `<tabId> <key>` pairs whose marker pulses (ctx.tabToggles.setBusy); read against the tab's switches (toggleState). */
+  private readonly busy = new Map<string, { tabId: string; key: string }>()
 
   constructor(
     private readonly deps: HostApiDeps,
@@ -1135,6 +1158,8 @@ export class HostApi {
   get handlers(): Record<string, RpcHandler> {
     return {
       'sessions.list': (params) => this.list(params),
+      'tabToggles.setBusy': (params) => this.setToggleBusy(params),
+      'tabToggles.setUnavailable': (params) => this.setToggleUnavailable(params),
       'sessions.rateLimits': (params) => this.rateLimits(params),
       'sessions.send': (params) => this.send(params),
       'sessions.open': (params, meta) => this.open(params, meta),
@@ -1317,6 +1342,8 @@ export class HostApi {
     const overlays = this.overlayCopies.get(pluginId)
     this.overlayCopies.delete(pluginId)
     overlays?.abort()
+    // Its reasons and pulses: a reloaded copy says its own state again.
+    this.clearToggleState((key) => key.startsWith(`${pluginId}/`))
     // Its type buttons on other plugins' overlays: their runs went with the ctx, so the window's
     // toolbars are asked again (a reloaded copy's providers answer the next ask).
     if (!this.revoked) this.deps.refreshOverlayButtons?.(this.scope.windowId)
@@ -1390,6 +1417,8 @@ export class HostApi {
     this.timer = undefined
     if (this.allTimer !== undefined) clearTimeout(this.allTimer)
     this.allTimer = undefined
+    // A stopping host's reasons and pulses go with it: the next process says its own.
+    this.clearToggleState(() => true)
   }
 
   /**
@@ -1461,7 +1490,8 @@ export class HostApi {
     this.alive()
     const { pluginId, scope } = (params ?? {}) as Record<string, unknown>
     // Absent or 'window' is the call as it always was (an older host sends no params at all).
-    if (scope === undefined || scope === 'window') return this.sessionInfos()
+    // An older host sends no plugin id: its list carries no switches at all (never every plugin's).
+    if (scope === undefined || scope === 'window') return this.sessionInfos(typeof pluginId === 'string' && this.scope.plugins.some((p) => p.id === pluginId) ? pluginId : '')
     if (scope !== 'all') throw new Error('sessions.list: scope must be "window" or "all"')
     const plugin = this.plugin(pluginId, 'sessions.list')
     if (plugin.sessionsAll !== true) {
@@ -1677,6 +1707,124 @@ export class HostApi {
    * The tab id of a Claude tab of this project, or the one refusal every sessions method gives: another
    * project's id (a guessed or leaked one) reads exactly like a tab that does not exist.
    */
+  /**
+   * ctx.tabToggles.setBusy: the marker of one of the plugin's own toggles pulses in a tab of THIS project, only while the
+   * person has that toggle on there (false: ignored, never an error, so a plugin racing the person's switch-off does
+   * not throw). The pulse is display only; nothing is delivered by it.
+   */
+  private setToggleBusy(params: unknown): boolean {
+    this.alive()
+    const { pluginId, tabId, toggleId, busy } = (params ?? {}) as Record<string, unknown>
+    const plugin = this.plugin(pluginId, 'tabToggles.setBusy')
+    const decl = this.declaredToggle(plugin, toggleId, 'tabToggles.setBusy')
+    if (typeof busy !== 'boolean') throw new Error('tabToggles.setBusy: busy must be true or false')
+    this.ownTab(tabId, 'tabToggles.setBusy')
+    // Server mode: no desktop page draws a marker and no switch can be turned on there, so nothing is kept.
+    if (this.deps.server === true) return false
+    const key = tabToggleKey(plugin.id, decl.id)
+    const pair = `${tabId} ${key}`
+    if (busy) {
+      if (!this.toggleOnIn(tabId, key, decl.replies)) return false
+      if (this.busy.has(pair)) return true
+      this.busy.set(pair, { tabId, key })
+    } else if (!this.busy.delete(pair)) {
+      return false
+    }
+    this.togglesChanged()
+    return true
+  }
+
+  /**
+   * ctx.tabToggles.setUnavailable: one of the plugin's toggles cannot work yet in this window (its voices are not
+   * installed, say), with the reason the menu shows; null clears it. Switching on is refused while it is set
+   * (toggle-handlers.ts); switching off never is. Kept for this process only.
+   */
+  private setToggleUnavailable(params: unknown): null {
+    this.alive()
+    const { pluginId, toggleId, reason } = (params ?? {}) as Record<string, unknown>
+    const plugin = this.plugin(pluginId, 'tabToggles.setUnavailable')
+    const decl = this.declaredToggle(plugin, toggleId, 'tabToggles.setUnavailable')
+    const checked = checkUnavailableReason(reason)
+    if (!checked.ok) throw new Error(`tabToggles.setUnavailable: ${checked.reason}`)
+    // Server mode: no menu shows the reason (a no-op, checked like everywhere else).
+    if (this.deps.server === true) return null
+    const key = tabToggleKey(plugin.id, decl.id)
+    if ((this.unavailable.get(key) ?? null) === checked.value) return null
+    if (checked.value === null) this.unavailable.delete(key)
+    else this.unavailable.set(key, checked.value)
+    this.togglesChanged()
+    return null
+  }
+
+  /** A toggle the plugin's manifest declares, or a throw (an id it did not declare is never its own). */
+  private declaredToggle(plugin: HostApiPlugin, toggleId: unknown, what: string): { id: string; replies: boolean } {
+    const decl = typeof toggleId === 'string' ? plugin.tabToggles?.find((t) => t.id === toggleId) : undefined
+    if (!decl) throw new Error(`${what}: ${plugin.id} declares no such tab toggle`)
+    return decl
+  }
+
+  /** The person has `key` on in that tab, under the `replies` bit the manifest declares now (main's mirror). */
+  private toggleOnIn(tabId: string, key: string, replies: boolean): boolean {
+    return (this.deps.session(tabId)?.toggles ?? []).some((t) => t.key === key && t.replies === replies)
+  }
+
+  /**
+   * What this process said about its toggles (host-manager.ts builds the window's catalogue from it): the reasons, and
+   * the pulses still standing for a switch that is on. A pulse whose switch went off (or whose tab went) is dropped here,
+   * not only hidden: every switch change rebuilds the catalogue through this read (index.ts, TabLifecycle.togglesChanged),
+   * and kept, it would pulse again the moment the person switched the toggle back on, with no word from the plugin.
+   */
+  toggleState(): { unavailable: ReadonlyMap<string, string>; busy: Array<{ tabId: string; key: string }> } {
+    const busy: Array<{ tabId: string; key: string }> = []
+    for (const [id, pair] of [...this.busy]) {
+      const replies = this.scope.plugins
+        .find((p) => p.id === splitTabToggleKey(pair.key)?.pluginId)
+        ?.tabToggles?.find((t) => t.id === splitTabToggleKey(pair.key)?.toggleId)?.replies
+      if (replies !== undefined && this.toggleOnIn(pair.tabId, pair.key, replies)) busy.push({ ...pair })
+      else this.busy.delete(id)
+    }
+    return { unavailable: new Map(this.unavailable), busy }
+  }
+
+  /** Drop the reasons and pulses of the keys `which` picks; the catalogue hears it when anything went. */
+  private clearToggleState(which: (key: string) => boolean): void {
+    let changed = false
+    for (const key of [...this.unavailable.keys()]) {
+      if (which(key)) changed = this.unavailable.delete(key) || changed
+    }
+    for (const [pair, entry] of [...this.busy]) {
+      if (which(entry.key)) changed = this.busy.delete(pair) || changed
+    }
+    if (changed) this.togglesChanged()
+  }
+
+  private togglesChanged(): void {
+    try {
+      this.deps.togglesChanged?.(this.scope.projectId)
+    } catch (err) {
+      this.log(`plugin host ${this.scope.projectId}: the tab toggle catalogue failed: ${errorText(err)}`)
+    }
+  }
+
+  /**
+   * Each of this host's plugins' switches that are on in the tab, by plugin: the `sessions` event carries this as
+   * `togglesByPlugin` and the host's SessionsHub hands each plugin its own only (one list is cloned to every plugin of
+   * the host). A switch turned on under another `replies` than the manifest declares now is nobody's.
+   */
+  private togglesByPlugin(e: SessionEntry): Record<string, string[]> | undefined {
+    // Server mode delivers nothing for a switch (no reply sink there), so no plugin is told one is on.
+    if (e.toggles === undefined || this.deps.server === true) return undefined
+    const out: Record<string, string[]> = {}
+    for (const t of e.toggles) {
+      const split = splitTabToggleKey(t.key)
+      if (!split) continue
+      const decl = this.scope.plugins.find((p) => p.id === split.pluginId)?.tabToggles?.find((d) => d.id === split.toggleId)
+      if (decl === undefined || decl.replies !== t.replies) continue
+      ;(out[split.pluginId] ??= []).push(split.toggleId)
+    }
+    return Object.keys(out).length > 0 ? out : undefined
+  }
+
   private ownTab(tabId: unknown, what: string): asserts tabId is string {
     if (typeof tabId !== 'string' || this.deps.session(tabId)?.projectId !== this.scope.projectId) {
       throw new Error(`${what}: unknown tab`)
@@ -1684,9 +1832,21 @@ export class HostApi {
   }
 
   /** This project's tabs as plugins see them, the shown one marked (ctx.sessions.list and the event). */
-  private sessionInfos(): SessionInfo[] {
+  private sessionInfos(forPlugin?: string): SessionInfo[] {
     const active = this.deps.activeTab?.(this.scope.projectId)
-    return this.deps.listSessions(this.scope.projectId).map((e) => sessionInfoOf(e, e.tabId === active))
+    return this.deps.listSessions(this.scope.projectId).map((e) => {
+      const info = sessionInfoOf(e, e.tabId === active) as SessionInfo & { toggles?: string[]; togglesByPlugin?: Record<string, string[]> }
+      const byPlugin = this.togglesByPlugin(e)
+      // A list call names its plugin: only that plugin's own ids. The event goes to every plugin of the host: the
+      // host splits it (SessionsHub), so no plugin's listener sees another's switches.
+      if (forPlugin !== undefined) {
+        const own = byPlugin?.[forPlugin]
+        if (own !== undefined) info.toggles = own
+      } else if (byPlugin !== undefined) {
+        info.togglesByPlugin = byPlugin
+      }
+      return info
+    })
   }
 
   private send(params: unknown): SendResult {

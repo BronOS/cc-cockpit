@@ -479,6 +479,38 @@ or command no longer validates is skipped. A running tool call does not survive.
 *reopen* (§4 Window background) goes through the same path without a quit: the tabs are saved and
 queued from the live ones as the window closes (`TabRestorer.requeue`), overlays are not restored.
 
+**Plugin tab toggles.** A plugin's manifest may declare up to 2 `contributes.tabToggles` (`id`, a plain `title` of 1-40
+characters, `kinds: ["claude"]`, optional `replies` and `icon`, one of `TAB_TOGGLE_ICONS`; `shared/tab-toggles.ts`). Every
+Claude tab's menu then has a section per such plugin, its name as the caption and its toggles as checkboxes. The switch is
+the person's alone, like the flag and the room mark: `TabManager.setPluginToggle` is its only writer, reached only from the
+shell page's `tabs.pluginToggle` (top frame, the owner's desktop page: the three channels `tabs.pluginToggle`,
+`tabToggles.list` and `tabToggles.click` are REMOTE_CLASS and GUEST_CLASS `no`, the `tabToggles.changed` catalogue event is
+dropped for guests and never sent in server mode, and `guestTabInfo` strips `pluginToggles`); no host API, hook or `ccc` path
+writes it (grep test). Main switches one on only while the plugin runs in the window and has not called it unavailable;
+off always works. A switch is stored in the tab record as its key `<pluginId>/<toggleId>` with the `replies` bit the
+manifest had when it was switched on (`pluginToggles`, `pluginToggleReplies`), kept across a restart while the plugin is
+installed (restore drops the keys of plugins that are not; an uninstall drops them from open tabs, from the plans still
+queued for restore and from every project record, open or not). Whenever the window's host is running, a switch whose
+plugin it runs but no longer declares the toggle with that same bit (another `replies`, or the toggle gone) is dropped for
+good, so an update that makes a toggle start reading replies turns it off, and a later update back cannot turn it on
+again by itself; a plugin that is disabled or not running keeps its switches. The menu sends the `replies` bit it showed
+and main refuses a switch-on when the live declaration differs (the plugin updated between the draw and the click).
+
+While a switch is on the tab shows the toggle's marker (a shell glyph picked by name, never plugin art); the plugin's
+`ctx.tabToggles.setBusy` makes it pulse (only where the switch is on), `setUnavailable(reason)` greys the menu item with a
+plain reason of at most 120 characters, and a click on the marker reaches `onMarkerClick` without selecting anything.
+Busy and unavailable live in the window's `HostApi` and end with the plugin's copy (disable, host stop).
+
+Replies: on a Stop main did not block (a room's Stop block delivers nothing; the turn's real end does) and after a block
+that is undone because `ccc` closed unacked, the hook path hands the payload's `last_assistant_message` (Claude Code
+2.1.332 declares it as an optional string) to the reply sink (`main/sessions/reply-sink.ts`), which posts
+`sessions.reply` to the window's host once per switch on in that tab whose stored and declared `replies` are both true.
+The text is cut to 64 KiB of UTF-8 on a character boundary (`truncated`); an empty or missing message, or a hook payload
+over the CLI's 1 MiB cap (sent as `null`), delivers nothing. The sink never throws into the hook. The host's sessions hub
+hands each event only to the named plugin, and splits the sessions list's `togglesByPlugin` so each plugin's
+`SessionInfo.toggles` holds its own ids alone. Plugins share a host process, so that is the API's promise, not a boundary.
+Not in server mode: the sink is not wired and `ctx.serverMode` tells the plugin (its speakers would be the server's).
+
 **Split groups.** Tabs (Claude, Shell, command tabs and page tabs, §4 "Page tabs"; never an overlay entry) can be shown
 side by side as a *group*: a tree of panes (`shared/tab-groups.ts`: N-ary, same-direction splits
 flattened, sizes as shares with a 10% minimum, a group always ≥ 2 panes; caps 8 panes, depth 4, 32

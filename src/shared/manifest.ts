@@ -5,9 +5,11 @@
 import type { ZoneId } from './layout'
 import { MAX_PAGE_TAB_KEYS, MAX_PAGE_TAB_TYPES, PAGE_TAB_TYPE_PATTERN, type PageTabContribution } from './page-tabs'
 import { MAX_PANEL_SLOT_TYPES, MAX_PROVIDER_SLOTS, SLOT_HEIGHT_MAX, SLOT_HEIGHT_MIN, SLOT_TYPE_PATTERN, type SlotContribution } from './slots'
+import { MAX_TAB_TOGGLE_TITLE, MAX_TAB_TOGGLES, TAB_TOGGLE_ICONS, TAB_TOGGLE_ID_PATTERN, TAB_TOGGLE_KINDS, type TabToggleContribution } from './tab-toggles'
 
 export type { PageTabContribution } from './page-tabs'
 export type { SlotContribution } from './slots'
+export type { TabToggleContribution } from './tab-toggles'
 
 /** The plugin API major this app implements; any other major is refused. */
 export const SUPPORTED_PLUGIN_API = 1
@@ -239,6 +241,11 @@ export interface PluginManifest {
      * type's page from here, never from a path the host sends (`ctx.tabs.openPage` names the type).
      */
     tabs?: PageTabContribution[]
+    /**
+     * Switches the app draws in a Claude tab's menu under the plugin's name (shared/tab-toggles.ts): only the person
+     * flips one, and with `replies` the plugin gets that tab's replies while it is on. Not `tabs` (page tabs).
+     */
+    tabToggles?: TabToggleContribution[]
   }
   /**
    * Named APIs this plugin offers (`provides`) and calls (`uses`), each with a major version. A
@@ -461,6 +468,23 @@ export const MANIFEST_SCHEMA = {
               type: { type: 'string', pattern: PAGE_TAB_TYPE_PATTERN.source },
               page: relativePath,
               keys: { type: 'array', maxItems: MAX_PAGE_TAB_KEYS, uniqueItems: true, items: { type: 'string', minLength: 1, maxLength: 64 } }
+            }
+          }
+        },
+        // Duplicate ids, a plain-text title and `main` are checked in validate.ts. The icon is a core name only: no
+        // plugin file is ever drawn in the shell page.
+        tabToggles: {
+          type: 'array',
+          maxItems: MAX_TAB_TOGGLES,
+          items: {
+            type: 'object',
+            required: ['id', 'title', 'kinds'],
+            properties: {
+              id: { type: 'string', pattern: TAB_TOGGLE_ID_PATTERN.source },
+              title: { type: 'string', minLength: 1, maxLength: MAX_TAB_TOGGLE_TITLE },
+              kinds: { type: 'array', minItems: 1, maxItems: TAB_TOGGLE_KINDS.length, uniqueItems: true, items: { enum: [...TAB_TOGGLE_KINDS] } },
+              replies: { type: 'boolean' },
+              icon: { enum: [...TAB_TOGGLE_ICONS] }
             }
           }
         }

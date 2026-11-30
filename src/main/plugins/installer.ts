@@ -224,6 +224,11 @@ export interface InstallerOptions {
   notes?: { removePlugin(pluginId: string): void }
   /** The plugin's stored Ask chats (AskApi, design-parts.md §7), dropped on uninstall. Absent: none. */
   asks?: { removePlugin(pluginId: string): void }
+  /**
+   * Its switches in the tab menu (TabManager.dropPluginToggles): an uninstall drops them from every open tab, so a
+   * plugin installed later under the id never finds one on. Absent: nothing to drop.
+   */
+  tabToggles?: { removePlugin(pluginId: string): void }
   /** The person's caps for the plugin (plugin-limits.ts), dropped on uninstall so they never carry over to another plugin with the id. */
   limits?: { forget(pluginId: string): void }
   log?: (message: string) => void
@@ -553,6 +558,11 @@ export class PluginInstaller {
         this.options.asks?.removePlugin(id)
       } catch (err) {
         this.log(`uninstall ${id}: dropping its Ask chats failed: ${errorText(err)}`)
+      }
+      try {
+        this.options.tabToggles?.removePlugin(id)
+      } catch (err) {
+        this.log(`uninstall ${id}: dropping its tab switches failed: ${errorText(err)}`)
       }
       if (entry.source.kind === 'git') await this.removeInstallDir(id, entry.version)
     })

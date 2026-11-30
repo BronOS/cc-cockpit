@@ -68,6 +68,13 @@ behind it are in [design.md](design.md).
   until cleared, also across a restart of the app; the Sessions panel lists flagged sessions in a
   group at the top, and other windows' top bars underline a flagged entry in its colour. Only you
   set a flag: plugins can read it, never write it.
+- Plugin switches in a Claude tab's menu: a plugin can add up to two (Speak's "Read aloud", say). Right-click a Claude
+  tab: each such plugin has a section under its name with its switches; tick one to turn it on for that tab. While one is
+  on, the tab shows a small marker that pulses while the plugin works on it; click the marker to tell the plugin (stop
+  reading, say). A greyed switch says why it cannot work yet (what is missing). A new tab starts with all off; a switch
+  stays on across a restart while its plugin is installed. A switch that reads Claude's replies hands that plugin each reply
+  of that tab once Claude finishes the turn (up to 64 KiB of text), and nothing from other tabs. Only you flip them, from
+  the desktop window; browser views, guests and server mode do not show them.
 - Drag a tab left or right to move it; a bar shows where it lands, Escape puts it back, and the
   new order is kept after a restart. The tab menu (right-click) has Move left / Move right too.
   The strip doesn't scroll by itself while you drag, so with more tabs than fit, move a tab out of

@@ -17,6 +17,7 @@ import type { SessionDetail, SessionsSnapshot } from '../../shared/ipc'
 import { projectColorCss, type ProjectColor } from '../../shared/project-color'
 import type { SessionSummary } from '../../sdk/types'
 import type { TabFlag } from '../../shared/tab-flag'
+import { sameTabToggles, type TabToggleOn } from '../../shared/tab-toggles'
 import type { TabKind } from '../../shared/types'
 import { exitStatus } from '../pty/pty-backend'
 import * as gate from './send-gate'
@@ -141,7 +142,16 @@ export class SessionRegistry {
    * it again. The old process's queue was already dropped at its exit; its delivery timer must
    * not outlive it and clear a `delivering` flag of the new process.
    */
-  tabStarted(tab: { tabId: string; projectId: string; kind: TabKind; cwd: string; name?: string; flag?: TabFlag; typed?: true }): void {
+  tabStarted(tab: {
+    tabId: string
+    projectId: string
+    kind: TabKind
+    cwd: string
+    name?: string
+    flag?: TabFlag
+    toggles?: readonly TabToggleOn[]
+    typed?: true
+  }): void {
     // Only Claude tabs. A page tab (design-editor.md §1) never even gets here (TabManager reports no
     // `started` for it): with no entry it is outside the send gate, `typed` and Claude status.
     if (tab.kind !== 'claude') return
@@ -206,6 +216,22 @@ export class SessionRegistry {
     const next = { ...prev }
     if (flag === null) delete next.flag
     else next.flag = { ...flag }
+    this.set(prev, next)
+    return true
+  }
+
+  /**
+   * Mirror the tab's plugin switches from the tab manager, their owner and only writer (TabManager.setPluginToggle,
+   * the person's `tabs.pluginToggle`): host-api hands each plugin its own (SessionInfo.toggles) and main delivers a
+   * reply only where one is on. Nothing a plugin or a hook sends reaches this. False when the tab has no entry.
+   */
+  setToggles(tabId: string, toggles: readonly TabToggleOn[]): boolean {
+    const prev = this.entries.get(tabId)
+    if (!prev) return false
+    if (sameTabToggles(prev.toggles, [...toggles])) return true
+    const next = { ...prev }
+    if (toggles.length === 0) delete next.toggles
+    else next.toggles = toggles.map((t) => ({ ...t }))
     this.set(prev, next)
     return true
   }
