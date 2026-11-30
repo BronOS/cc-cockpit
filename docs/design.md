@@ -489,9 +489,12 @@ dropped for guests and never sent in server mode, and `guestTabInfo` strips `plu
 writes it (grep test). Main switches one on only while the plugin runs in the window and has not called it unavailable;
 off always works. A switch is stored in the tab record as its key `<pluginId>/<toggleId>` with the `replies` bit the
 manifest had when it was switched on (`pluginToggles`, `pluginToggleReplies`), kept across a restart while the plugin is
-installed (restore drops the keys of plugins that are not; an uninstall drops them from open tabs). It counts as on only
-while the running manifest declares the toggle with that same bit, so an update that makes a toggle start reading replies
-shows it off until the person switches it on again.
+installed (restore drops the keys of plugins that are not; an uninstall drops them from open tabs, from the plans still
+queued for restore and from every project record, open or not). Whenever the window's host is running, a switch whose
+plugin it runs but no longer declares the toggle with that same bit (another `replies`, or the toggle gone) is dropped for
+good, so an update that makes a toggle start reading replies turns it off, and a later update back cannot turn it on
+again by itself; a plugin that is disabled or not running keeps its switches. The menu sends the `replies` bit it showed
+and main refuses a switch-on when the live declaration differs (the plugin updated between the draw and the click).
 
 While a switch is on the tab shows the toggle's marker (a shell glyph picked by name, never plugin art); the plugin's
 `ctx.tabToggles.setBusy` makes it pulse (only where the switch is on), `setUnavailable(reason)` greys the menu item with a

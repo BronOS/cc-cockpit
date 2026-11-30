@@ -1719,6 +1719,8 @@ export class HostApi {
     const decl = this.declaredToggle(plugin, toggleId, 'tabToggles.setBusy')
     if (typeof busy !== 'boolean') throw new Error('tabToggles.setBusy: busy must be true or false')
     this.ownTab(tabId, 'tabToggles.setBusy')
+    // Server mode: no desktop page draws a marker and no switch can be turned on there, so nothing is kept.
+    if (this.deps.server === true) return false
     const key = tabToggleKey(plugin.id, decl.id)
     const pair = `${tabId} ${key}`
     if (busy) {
@@ -1744,6 +1746,8 @@ export class HostApi {
     const decl = this.declaredToggle(plugin, toggleId, 'tabToggles.setUnavailable')
     const checked = checkUnavailableReason(reason)
     if (!checked.ok) throw new Error(`tabToggles.setUnavailable: ${checked.reason}`)
+    // Server mode: no menu shows the reason (a no-op, checked like everywhere else).
+    if (this.deps.server === true) return null
     const key = tabToggleKey(plugin.id, decl.id)
     if ((this.unavailable.get(key) ?? null) === checked.value) return null
     if (checked.value === null) this.unavailable.delete(key)
@@ -1808,7 +1812,8 @@ export class HostApi {
    * the host). A switch turned on under another `replies` than the manifest declares now is nobody's.
    */
   private togglesByPlugin(e: SessionEntry): Record<string, string[]> | undefined {
-    if (e.toggles === undefined) return undefined
+    // Server mode delivers nothing for a switch (no reply sink there), so no plugin is told one is on.
+    if (e.toggles === undefined || this.deps.server === true) return undefined
     const out: Record<string, string[]> = {}
     for (const t of e.toggles) {
       const split = splitTabToggleKey(t.key)

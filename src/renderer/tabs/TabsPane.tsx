@@ -1025,8 +1025,8 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
   // Rooms (the mark, the held badge, the room view) stay the owner's (D-3).
   // The person's switch (main checks the catalogue again and refuses an unavailable one; the tab comes back as
   // `tabs.added`), and a marker click, which main hands to the plugin.
-  const pluginToggle = (tabId: string, key: string, on: boolean): void => {
-    if (allows.ownerTools) run(window.cockpit.invoke('tabs.pluginToggle', { tabId, key, on }))
+  const pluginToggle = (tabId: string, key: string, on: boolean, replies: boolean): void => {
+    if (allows.ownerTools) run(window.cockpit.invoke('tabs.pluginToggle', { tabId, key, on, replies }))
   }
   const toggleMarker = (tabId: string, key: string): void => {
     if (allows.ownerTools) run(window.cockpit.invoke('tabToggles.click', { tabId, key }))

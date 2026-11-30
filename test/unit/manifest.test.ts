@@ -725,6 +725,12 @@ describe('contributes.tabToggles', () => {
   }
   const read = { id: 'read', title: 'Read aloud', kinds: ['claude'], replies: true, icon: 'speaker' }
 
+  it('refuses a blank title (whitespace only)', async () => {
+    const r = await validateManifest(withToggles([{ ...read, title: '   ' }]), dir)
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.errors.join('\n')).toMatch(/tab toggle "read" title must not be blank/)
+  })
+
   it('accepts up to two, with optional replies and icon', async () => {
     const r = await validateManifest(withToggles([read, { id: 'mark', title: 'Mark', kinds: ['claude'] }]), dir)
     expect(r.ok).toBe(true)

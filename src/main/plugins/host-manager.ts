@@ -1545,10 +1545,27 @@ export class HostManager {
    * plugin is off, not loaded yet or gone gets nothing and shows nothing.
    */
   private liveToggle(rec: HostRecord, pluginId: string, toggleId: string): { plugin: HostPlugin; toggle: TabToggleContribution } | undefined {
-    if (!rec.rpc || rec.closed || !rec.ran.has(pluginId) || rec.disabled.has(pluginId) || !rec.ids.has(pluginId)) return undefined
+    // Not while stopping either: a reply or a click sent to a host on its way out is lost with it.
+    if (!rec.rpc || rec.closed || rec.stopping || !rec.ran.has(pluginId) || rec.disabled.has(pluginId) || !rec.ids.has(pluginId)) return undefined
     const plugin = rec.plugins.find((p) => p.id === pluginId)
     const toggle = plugin?.tabToggles?.find((t) => t.id === toggleId)
     return plugin && toggle ? { plugin, toggle } : undefined
+  }
+
+  /**
+   * What the project's host declares now, for each plugin it runs (activated by the current process, not disabled for
+   * its settings, not mid-reload): TabManager.setDeclaredToggles drops a switch that does not match. Empty with no
+   * running host (none, starting, stopping, closed): with nothing known, nothing is dropped.
+   */
+  declaredToggles(projectId: string): Map<string, { id: string; replies: boolean }[]> {
+    const out = new Map<string, { id: string; replies: boolean }[]>()
+    const rec = this.hosts.get(projectId)
+    if (!rec || !rec.rpc || rec.closed || rec.stopping) return out
+    for (const p of rec.plugins) {
+      if (!rec.ran.has(p.id) || rec.disabled.has(p.id) || !rec.ids.has(p.id) || rec.reloading.has(p.id)) continue
+      out.set(p.id, (p.tabToggles ?? []).map((t) => ({ id: t.id, replies: t.replies === true })))
+    }
+    return out
   }
 
   /**

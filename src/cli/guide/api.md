@@ -499,7 +499,9 @@ with full Node access.
 
 `ctx.tabToggles` is your side of the switches your manifest's `tabToggles` puts in a Claude tab's menu. You never flip
 one: the person does, from the tab menu. While one is on the tab shows its marker. Desktop window only (never in a
-browser view, for a guest or in server mode). An older app has none: check `typeof ctx.tabToggles === 'object'`.
+browser view, for a guest or in server mode: there `setBusy` and `setUnavailable` do nothing and `toggles` is never set).
+An update that changes a toggle's `replies` or drops it turns its switches off for good. An older app has none: check
+`typeof ctx.tabToggles === 'object'`.
 
 - `ctx.tabToggles.setBusy(tabId, toggleId, busy)`: the marker pulses while `busy` (reading aloud, say). Ignored unless that
   toggle is on in that tab; a busy marker stops when the switch goes off or your plugin stops.

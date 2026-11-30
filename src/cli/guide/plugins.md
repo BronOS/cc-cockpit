@@ -70,12 +70,12 @@ so a person chooses to install or link it.
   bundled editor beside the Reviewer) adds itself without taking the clicks from the opener the
   person has. Alone and unpicked, the built-in viewer opens.
 - `tabToggles` (needs `main`): switches the app draws in every Claude tab's menu under your plugin's name (Speak's
-  "Read aloud"). Each entry is `id` (`^[a-z][a-z0-9-]{0,31}$`, unique), `title` (1-40 characters of plain text),
+  "Read aloud"). Each entry is `id` (`^[a-z][a-z0-9-]{0,31}$`, unique), `title` (1-40 characters of plain text, not blank),
   `kinds` (`["claude"]`, the only kind), optional `replies` (`true`: while the switch is on, the tab's replies reach
   `ctx.sessions.onReply`) and optional `icon` (`speaker` or `dot`, the default: the marker the tab shows while it is on).
   At most 2 per plugin. Only the person flips one, from the tab menu; a new tab starts with all off, a switch stays on
-  across a restart while the plugin is installed, and an update that turns `replies` on shows it off until the person
-  switches it on again (`api` topic, Tab toggles). Desktop window only: never in a browser view, for a guest or in
+  across a restart while the plugin is installed, and an update that changes a toggle's `replies` or drops it turns the
+  switch off for good (the person switches it on again; `api` topic, Tab toggles). Desktop window only: never in a browser view, for a guest or in
   server mode.
 - `tabs` (needs `main`): page-tab types, tabs in the main tab bar whose content is your page (the
   editor's file tabs). Each entry is `type` (`^[a-z][a-z0-9-]{0,63}$`, unique), `page` (an `.html`

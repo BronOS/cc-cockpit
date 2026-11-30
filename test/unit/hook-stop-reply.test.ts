@@ -392,7 +392,7 @@ describe('ccc hook Stop against the real socket server and hook handlers', () =>
   function replySink(): { sink: HookReplies; delivered: [string, string, string, boolean][] } {
     const delivered: [string, string, string, boolean][] = []
     const sink = createReplySink({
-      entry: (tabId) => (tabId === 'tab-1' ? { projectId: 'p1', toggles: [{ key: 'a.speak/read', replies: true }] } : undefined),
+      entry: (tabId) => (tabId === 'tab-1' ? { projectId: 'p1', status: 'waiting', toggles: [{ key: 'a.speak/read', replies: true }] } : undefined),
       deliver: (_projectId, tabId, key, reply) => {
         delivered.push([tabId, key, reply.text, reply.truncated])
         return true

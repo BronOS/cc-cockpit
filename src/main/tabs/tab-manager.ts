@@ -533,6 +533,12 @@ interface Tab {
 export class TabManager {
   private readonly pty: PtyService
   private readonly byId = new Map<string, Tab>()
+  /**
+   * Per project, what its running host declares for each plugin it runs now (HostManager.declaredToggles, set at every
+   * catalogue build): a switch that does not match is dropped (setDeclaredToggles). A plugin missing from the map
+   * (disabled, not running, mid-reload) keeps its keys: re-enabling it resumes the person's switch.
+   */
+  private readonly declaredToggles = new Map<string, ReadonlyMap<string, readonly { id: string; replies: boolean }[]>>()
   /** projectId -> its tabs in display order. */
   private readonly order = new Map<string, Tab[]>()
   private readonly options: TabManagerOptions
@@ -903,7 +909,10 @@ export class TabManager {
     const savedEnv = kind === 'claude' ? savedSessionEnv(env) : { dropped: [] }
     if (savedEnv.dropped.length > 0) this.log(`restored tab of project ${projectId}: env dropped (not allowed): ${savedEnv.dropped.join(', ')}`)
     // A Claude tab's only; re-read leniently like the flag (a damaged entry is dropped, never the tab).
-    const savedToggles = kind === 'claude' && toggles !== undefined ? savedTabToggles(toggles.map((t) => t.key), toggles.filter((t) => t.replies === true).map((t) => t.key)) : []
+    const savedToggles = this.declaredOnly(
+      projectId,
+      kind === 'claude' && toggles !== undefined ? savedTabToggles(toggles.map((t) => t.key), toggles.filter((t) => t.replies === true).map((t) => t.key)) : []
+    )
     return this.add(projectId, kind, cwd, {
       ...(savedToggles.length > 0 ? { toggles: savedToggles } : {}),
       ...(resumeId === undefined ? {} : { resumeId }),
@@ -1247,6 +1256,35 @@ export class TabManager {
       const rest = tab.toggles.filter((t) => splitTabToggleKey(t.key)?.pluginId !== pluginId)
       if (rest.length !== tab.toggles.length) this.storeToggles(tab, rest)
     }
+  }
+
+  /**
+   * The running host's declarations for `projectId` (design.md §3 "Plugin tab toggles"): every switch of its tabs that
+   * names a plugin the host runs but a toggle it no longer declares, or declares under another `replies` than it was
+   * switched on under, is dropped for good. Only counting such a switch as off left it stored, and a later update that
+   * restored the bit or the id would have turned it back on with no gesture. Main's own drop, like an uninstall's: it
+   * only ever takes a switch away.
+   */
+  setDeclaredToggles(projectId: string, declared: ReadonlyMap<string, readonly { id: string; replies: boolean }[]>): void {
+    if (declared.size === 0) this.declaredToggles.delete(projectId)
+    else this.declaredToggles.set(projectId, declared)
+    for (const tab of this.byId.values()) {
+      if (tab.projectId !== projectId || tab.toggles === undefined) continue
+      const rest = this.declaredOnly(projectId, tab.toggles)
+      if (rest.length !== tab.toggles.length) this.storeToggles(tab, rest)
+    }
+  }
+
+  /** `toggles` less those the project's running host declares otherwise (setDeclaredToggles); all of them with no host. */
+  private declaredOnly(projectId: string, toggles: TabToggleOn[]): TabToggleOn[] {
+    const declared = this.declaredToggles.get(projectId)
+    if (declared === undefined) return toggles
+    return toggles.filter((t) => {
+      const split = splitTabToggleKey(t.key)
+      if (split === undefined) return false
+      const decls = declared.get(split.pluginId)
+      return decls === undefined || decls.some((d) => d.id === split.toggleId && d.replies === t.replies)
+    })
   }
 
   private storeToggles(tab: Tab, next: TabToggleOn[]): void {

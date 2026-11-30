@@ -15,7 +15,7 @@ import type { HookReplies } from './hook-handler'
 
 export interface ReplySinkDeps {
   /** The tab's session entry as main holds it (SessionRegistry.get): its project, session id and switches. */
-  entry(tabId: string): { projectId: string; sessionId?: string; toggles?: readonly TabToggleOn[] } | undefined
+  entry(tabId: string): { projectId: string; status: string; sessionId?: string; toggles?: readonly TabToggleOn[] } | undefined
   /** HostManager.deliverReply: sends only when the toggle is live in the project's host and declares `replies`. */
   deliver(projectId: string, tabId: string, key: string, reply: { sessionId?: string; text: string; truncated: boolean }): boolean
   log?: (message: string) => void
@@ -29,6 +29,9 @@ export function createReplySink(deps: ReplySinkDeps): HookReplies {
     // text, even after an update starts declaring it (the person switches it again).
     const on = (entry?.toggles ?? []).filter((t) => t.replies)
     if (entry === undefined || on.length === 0) return
+    // A live session's only. The registry answers "applied" for any tab it has, but the reducer ignores a late Stop of
+    // a process that already exited (the entry stays ended): its text is not a reply of this tab now.
+    if (entry.status === 'ended') return
     const reply = replyOfStop(payload)
     if (reply === undefined) return
     for (const t of on) {

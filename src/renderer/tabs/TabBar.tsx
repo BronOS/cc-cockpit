@@ -202,7 +202,7 @@ export function TabBar(props: {
    */
   toggles: TabToggleCatalog | null
   /** The person flips a plugin switch in the tab menu (main stores it; the tab comes back as `tabs.added`). */
-  onPluginToggle: (tabId: string, key: string, on: boolean) => void
+  onPluginToggle: (tabId: string, key: string, on: boolean, replies: boolean) => void
   /** A click on a switch's marker: main hands it to the plugin. */
   onToggleMarker: (tabId: string, key: string) => void
   /**
@@ -990,7 +990,7 @@ export function TabBar(props: {
                   aria-label={`${item.label} (${section.caption})`}
                   disabled={item.disabledReason !== undefined}
                   {...(item.disabledReason !== undefined ? { title: item.disabledReason, 'aria-description': item.disabledReason } : {})}
-                  onClick={() => props.onPluginToggle(menu.tabId, item.key, !item.checked)}
+                  onClick={() => props.onPluginToggle(menu.tabId, item.key, !item.checked, item.replies)}
                 >
                   <span className="menu-check" aria-hidden="true">
                     {item.checked ? '✓' : ''}

@@ -114,6 +114,26 @@ export function tabToggleRecordFields(on: readonly TabToggleOn[]): { pluginToggl
   return { pluginToggles: on.map((t) => t.key), ...(replies.length > 0 ? { pluginToggleReplies: replies } : {}) }
 }
 
+/**
+ * Take one plugin's keys out of a saved tab record, in place (its `pluginToggles` and `pluginToggleReplies`, the
+ * fields tabToggleRecordFields writes); true when anything went. For uninstall: a record nobody has open (its folder
+ * was missing at launch) or a plan still queued would otherwise bring the switch back to a plugin installed later
+ * under the same id, which the person never turned on.
+ */
+export function dropSavedPluginToggles(record: Record<string, unknown>, pluginId: string): boolean {
+  let changed = false
+  for (const field of ['pluginToggles', 'pluginToggleReplies'] as const) {
+    const list = record[field]
+    if (!Array.isArray(list)) continue
+    const rest = list.filter((k) => typeof k !== 'string' || splitTabToggleKey(k)?.pluginId !== pluginId)
+    if (rest.length === list.length) continue
+    changed = true
+    if (rest.length === 0) delete record[field]
+    else record[field] = rest
+  }
+  return changed
+}
+
 export function sameTabToggles(a: readonly TabToggleOn[] | undefined, b: readonly TabToggleOn[] | undefined): boolean {
   const x = a ?? []
   const y = b ?? []

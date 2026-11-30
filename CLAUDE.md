@@ -206,7 +206,8 @@ with the guest isolation and the panel says to open a Claude tab there once (`ma
   flag: `TabManager.setPluginToggle` is its only writer, reached only from the shell page's `tabs.pluginToggle` (owner's
   desktop page; the toggle channels are REMOTE_CLASS and GUEST_CLASS `no`, nothing in server mode), grep-tested; a host
   only sets busy or unavailable. A stored key counts only while the running manifest declares it with the same `replies`
-  bit. Replies go from the hook path through `reply-sink.ts`, which never throws into a hook, to the one plugin per switch.
+  bit, and main drops one the running host declares otherwise (`TabManager.setDeclaredToggles` at each catalogue build;
+  uninstall also sweeps the restore plans and every project record); the click carries the `replies` bit it showed. Replies go from the hook path through `reply-sink.ts`, which never throws into a hook, to the one plugin per switch.
 - Web access (design-web.md, `src/main/web/`, `src/main/views/`, `src/renderer/web/`): a project window has several live views
   (the desktop `webContents`, browser views over one WebSocket each). Every event and port post goes through `ViewRegistry`
   (`toProject`, `toWindow`, `toView`, `toAll`, `postPort`); never `webContents.send`, `webContents.postMessage` or

@@ -14,6 +14,7 @@ import {
   capUtf8,
   checkUnavailableReason,
   replyOfStop,
+  dropSavedPluginToggles,
   sameTabToggles,
   savedTabToggles,
   splitTabToggleKey,
@@ -57,6 +58,18 @@ describe('the saved record', () => {
     expect(sameTabToggles([{ key: 'a/b', replies: true }], [{ key: 'a/b', replies: true }])).toBe(true)
     expect(sameTabToggles([{ key: 'a/b', replies: true }], [{ key: 'a/b', replies: false }])).toBe(false)
     expect(sameTabToggles(undefined, [])).toBe(true)
+  })
+})
+
+describe('an uninstall in a saved record', () => {
+  it("takes only that plugin's keys out of both fields, and the fields when they empty", () => {
+    const record: Record<string, unknown> = { kind: 'claude', pluginToggles: ['a.one/read', 'b.two/mark', 7], pluginToggleReplies: ['a.one/read'] }
+    expect(dropSavedPluginToggles(record, 'a.one')).toBe(true)
+    expect(record).toEqual({ kind: 'claude', pluginToggles: ['b.two/mark', 7] })
+    expect(dropSavedPluginToggles(record, 'a.one')).toBe(false)
+    expect(dropSavedPluginToggles(record, 'b.two')).toBe(true)
+    expect(record).toEqual({ kind: 'claude', pluginToggles: [7] })
+    expect(dropSavedPluginToggles({ kind: 'shell' }, 'a.one')).toBe(false)
   })
 })
 
@@ -111,15 +124,15 @@ describe("the strip's model", () => {
         pluginId: 'a.speak',
         caption: 'Speak',
         items: [
-          { key: 'a.speak/read', label: 'Read aloud', checked: true },
+          { key: 'a.speak/read', label: 'Read aloud', checked: true, replies: true },
           // On already: it can always be switched off, so not greyed.
-          { key: 'a.speak/mark', label: 'Mark', checked: true }
+          { key: 'a.speak/mark', label: 'Mark', checked: true, replies: false }
         ]
       },
-      { pluginId: 'b.other', caption: 'Other', items: [{ key: 'b.other/x', label: 'X', checked: false }] }
+      { pluginId: 'b.other', caption: 'Other', items: [{ key: 'b.other/x', label: 'X', checked: false, replies: false }] }
     ])
     const off = toggleMenuSections(claudeTab(), catalog())
-    expect(off[0]!.items[1]).toEqual({ key: 'a.speak/mark', label: 'Mark', checked: false, disabledReason: 'Install a voice' })
+    expect(off[0]!.items[1]).toEqual({ key: 'a.speak/mark', label: 'Mark', checked: false, replies: false, disabledReason: 'Install a voice' })
   })
 
   it('a switch stored under another replies bit shows off, with no marker', () => {
@@ -166,10 +179,16 @@ describe('main\'s channels', () => {
     registerToggleHandlers(router, deps)
   }
 
-  it("takes the replies bit from main's catalogue, never the payload", () => {
+  it("stores main's replies bit, and refuses a switch-on whose shown bit is stale or missing", () => {
     setup()
-    expect(call('tabs.pluginToggle', { tabId: 't1', key: 'a.speak/read', on: true, replies: false })).toBe(true)
+    // The plugin updated to read replies after the menu was drawn without: the person never saw that switch.
+    expect(() => call('tabs.pluginToggle', { tabId: 't1', key: 'a.speak/read', on: true, replies: false })).toThrow(/changed since the menu showed it/)
+    expect(() => call('tabs.pluginToggle', { tabId: 't1', key: 'a.speak/read', on: true })).toThrow(/replies must be/)
+    expect(deps.setToggle).not.toHaveBeenCalled()
+    expect(call('tabs.pluginToggle', { tabId: 't1', key: 'a.speak/read', on: true, replies: true })).toBe(true)
     expect(deps.stored).toEqual([{ key: 'a.speak/read', replies: true }])
+    // Off needs no bit: it always works.
+    expect(call('tabs.pluginToggle', { tabId: 't1', key: 'a.speak/read', on: false })).toBe(false)
   })
 
   it('refuses switching on an unavailable or unknown toggle; switching off always works', () => {
@@ -208,7 +227,7 @@ describe('main\'s channels', () => {
 })
 
 describe('the reply sink', () => {
-  const entry = (toggles: TabToggleOn[]) => ({ projectId: A, sessionId: 's-1', toggles })
+  const entry = (toggles: TabToggleOn[], status = 'waiting') => ({ projectId: A, status, sessionId: 's-1', toggles })
 
   it('one delivery per switch that is on with replies; a marker-only switch carries no text', () => {
     const deliver = vi.fn(() => true)
@@ -237,6 +256,15 @@ describe('the reply sink', () => {
     expect(() => sink('t1', { last_assistant_message: 'hi' })).not.toThrow()
     expect(flaky).toHaveBeenCalledTimes(2)
     expect(log.mock.calls[0]![0]).toMatch(/a.one\/read failed: host gone/)
+  })
+})
+
+describe('the reply sink and a dead process', () => {
+  it('a late Stop of a process that already exited delivers nothing', () => {
+    const deliver = vi.fn(() => true)
+    const sink = createReplySink({ entry: () => ({ projectId: A, status: 'ended', toggles: [{ key: 'a.one/read', replies: true }] }), deliver })
+    sink('t1', { last_assistant_message: 'from the old process' })
+    expect(deliver).not.toHaveBeenCalled()
   })
 })
 

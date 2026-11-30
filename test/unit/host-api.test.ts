@@ -44,6 +44,7 @@ import {
 } from '../../src/main/plugins/host-api'
 import { TabGroups } from '../../src/main/tabs/tab-groups'
 import type { PluginPlacement } from '../../src/main/plugins/host-api'
+import { createReplySink } from '../../src/main/sessions/reply-sink'
 import { leavesOf } from '../../src/shared/tab-groups'
 import { newEntry } from '../../src/main/sessions/status-reducer'
 import { RATE_LIMITS_EVENT_INTERVAL_MS, RateLimitsStore } from '../../src/main/sessions/rate-limits-store'
@@ -3946,7 +3947,50 @@ describe('tab toggles (the plugin side)', () => {
   })
 })
 
+describe('tab toggles in server mode', () => {
+  it('setBusy and setUnavailable do nothing (still checked), and no plugin is told a switch is on', async () => {
+    vi.useFakeTimers()
+    deps.server = true
+    const events: { event: string; params: unknown }[] = []
+    const changed = vi.fn()
+    const scope: HostScope = { ...scopeA(), plugins: [{ id: 'a.one', dir: pluginOne, panels: ['board'], tabToggles: [{ id: 'read', replies: true }] }] }
+    const api = new HostApi(deps, scope, (event, params) => events.push({ event, params }))
+    apis.push(api)
+    deps.togglesChanged = changed
+    const call = (method: string, params?: unknown): Promise<unknown> => Promise.resolve().then(() => api.handlers[method]!(params))
+    const tab = tabs.create(A, { kind: 'claude' })
+    // Stored by a hand-edited record or a desktop run before: still nobody's in server mode.
+    tabs.setPluginToggle(A, tab.id, 'a.one/read', true, true)
+    expect(await call('tabToggles.setBusy', { pluginId: 'a.one', tabId: tab.id, toggleId: 'read', busy: true })).toBe(false)
+    expect(await call('tabToggles.setUnavailable', { pluginId: 'a.one', toggleId: 'read', reason: 'No voice' })).toBeNull()
+    expect(api.toggleState()).toEqual({ unavailable: new Map(), busy: [] })
+    expect(changed).not.toHaveBeenCalled()
+    await expect(call('tabToggles.setBusy', { pluginId: 'a.one', tabId: tab.id, toggleId: 'nope', busy: true })).rejects.toThrow(/declares no such tab toggle/)
+    const list = (await call('sessions.list', { pluginId: 'a.one' })) as Record<string, unknown>[]
+    expect('toggles' in list[0]!).toBe(false)
+    await vi.advanceTimersByTimeAsync(SESSIONS_EVENT_INTERVAL_MS)
+    expect(JSON.stringify(events.filter((e) => e.event === 'sessions'))).not.toContain('togglesByPlugin')
+  })
+})
+
 describe('tab toggles across a restore and a restart', () => {
+  it('a late Stop of a process that already exited delivers no reply (the real registry and sink)', async () => {
+    const tab = tabs.create(A, { kind: 'claude' })
+    tabs.setPluginToggle(A, tab.id, 'a.one/read', true, true)
+    const deliver = vi.fn(() => true)
+    const sink = createReplySink({ entry: (id) => registry.get(id), deliver })
+    expect(registry.applyHook(tab.id, 'Stop', { last_assistant_message: 'live' })).toBe(true)
+    sink(tab.id, { last_assistant_message: 'live' })
+    expect(deliver).toHaveBeenCalledTimes(1)
+    const pty = tabsBackend.spawned.find((p) => p.options.env.APP_TAB_ID === tab.id)!
+    pty.exit(1)
+    await vi.waitFor(() => expect(registry.get(tab.id)?.status).toBe('ended'))
+    // The registry still answers "applied" for a tab it has; the reducer left the entry ended.
+    expect(registry.applyHook(tab.id, 'Stop', { last_assistant_message: 'late' })).toBe(true)
+    sink(tab.id, { last_assistant_message: 'late' })
+    expect(deliver).toHaveBeenCalledTimes(1)
+  })
+
   it("the registry's mirror (what delivery reads) has a restored tab's switches, and keeps them across a restart", async () => {
     const tab = tabs.restoreTab(A, { kind: 'claude', toggles: [{ key: 'a.one/read', replies: true }] })
     expect(registry.get(tab.id)?.toggles).toEqual([{ key: 'a.one/read', replies: true }])

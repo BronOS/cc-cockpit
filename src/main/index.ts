@@ -684,8 +684,15 @@ function start(server: boolean): void {
     // The same for its notes and Ask chats (made further down, with the overlay manager).
     notes: { removePlugin: (pluginId) => notesRef.current?.removePlugin(pluginId) },
     asks: { removePlugin: (pluginId) => asksRef.current?.removePlugin(pluginId) },
-    // Its tab switches leave every open tab (`tabs` is defined further down; this only runs on an uninstall).
-    tabToggles: { removePlugin: (pluginId) => tabs.dropPluginToggles(pluginId) },
+    // Its tab switches leave every open tab, every plan still queued for restore and every project record, open or not
+    // (`tabs` and `restorer` are defined further down; this only runs on an uninstall).
+    tabToggles: {
+      removePlugin: (pluginId) => {
+        tabs.dropPluginToggles(pluginId)
+        restorer.dropPluginToggles(pluginId)
+        registry.dropPluginToggles(pluginId)
+      }
+    },
     revocation: (plugin) => marketplace.revocationFor(plugin),
     // A plugin revoked at load is seen before `ready`, when a Notification cannot be shown yet.
     // `coreNotices` is declared further down: this only runs after load() has started, i.e. after it exists.
@@ -2016,7 +2023,12 @@ function start(server: boolean): void {
     // A provider started, reloaded or stopped: the window's slot frames follow (layout-service.ts).
     onSlotsChanged: (projectId) => layouts.refreshSlots(projectId),
     // The same moments for the tab menu's plugin switches (`sendToggleCatalog` is defined below; it runs once a host does).
-    onTogglesChanged: (projectId) => sendToggleCatalog(projectId),
+    // First the tabs drop a switch the running manifest no longer declares as it was turned on (another `replies`, or
+    // the toggle gone): kept, it would come back on by itself when a later update restored the bit or the id.
+    onTogglesChanged: (projectId) => {
+      tabs.setDeclaredToggles(projectId, hosts.declaredToggles(projectId))
+      sendToggleCatalog(projectId)
+    },
     notify: (notice, source, signal) => {
       // Sounds off: not even the folder listing a plugin's system id would cost. The gate reads
       // the setting again at the ring.

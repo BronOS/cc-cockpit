@@ -34,7 +34,7 @@ import { checkSessionName } from '../shared/session-name'
 import { savedSessionEnv } from '../shared/session-options'
 import { tabFlagOf, type TabFlag } from '../shared/tab-flag'
 import { tabRoomOf, type TabRoom } from '../shared/tab-room'
-import { savedTabToggles, splitTabToggleKey, tabToggleRecordFields, type TabToggleOn } from '../shared/tab-toggles'
+import { dropSavedPluginToggles, savedTabToggles, splitTabToggleKey, tabToggleRecordFields, type TabToggleOn } from '../shared/tab-toggles'
 import { checkCommandArgv, checkTabCommandLabel, checkTabCommandLine } from '../shared/tab-commands'
 import { checkPageTabSpec, MAX_PAGE_TABS_PER_PLUGIN, type PageTabSpec } from '../shared/page-tabs'
 import type { TabGroup } from '../shared/tab-groups'
@@ -399,6 +399,25 @@ export class TabRestorer {
     this.pending.delete(projectId)
     this.unrestored.delete(projectId)
     this.generation.set(projectId, (this.generation.get(projectId) ?? 0) + 1)
+  }
+
+  /**
+   * An uninstalled plugin's switches out of every plan still waiting for its window's first attach and every tab that
+   * failed to restore (both are written back to the record later): uninstall reaches TabManager's tabs and the
+   * project records, and these two would otherwise carry the keys past it.
+   */
+  dropPluginToggles(pluginId: string): void {
+    for (const plan of this.pending.values()) {
+      for (const tab of plan.tabs) {
+        if (tab.toggles === undefined) continue
+        const rest = tab.toggles.filter((t) => splitTabToggleKey(t.key)?.pluginId !== pluginId)
+        if (rest.length === 0) delete tab.toggles
+        else tab.toggles = rest
+      }
+    }
+    for (const records of this.unrestored.values()) {
+      for (const record of records) dropSavedPluginToggles(record as unknown as Record<string, unknown>, pluginId)
+    }
   }
 
   hasPending(projectId: string): boolean {

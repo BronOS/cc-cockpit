@@ -15,6 +15,8 @@ export interface ToggleMenuItem {
   key: string
   label: string
   checked: boolean
+  /** The toggle's `replies` as the catalogue said when this was drawn: the click sends it, and main refuses a stale one. */
+  replies: boolean
   /** Why it cannot be switched on (greyed); never set on a checked item, which can always be switched off. */
   disabledReason?: string
 }
@@ -58,6 +60,7 @@ export function toggleMenuSections(tab: TabInfo, catalog: TabToggleCatalog | nul
       key: item.key,
       label: item.title,
       checked,
+      replies: item.replies,
       ...(!checked && item.unavailable !== undefined ? { disabledReason: item.unavailable } : {})
     })
   }

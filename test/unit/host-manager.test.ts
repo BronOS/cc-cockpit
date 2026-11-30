@@ -2815,6 +2815,36 @@ describe('HostManager tab toggles', () => {
     ])
   })
 
+  it('declares what the running plugins declare now; nothing for a project with no host', async () => {
+    const manager = make()
+    await manager.open('p1', 1)
+    await flush()
+    expect(manager.declaredToggles('p1')).toEqual(
+      new Map([
+        ['a.one', [{ id: 'read', replies: true }, { id: 'mark', replies: false }]],
+        ['a.two', []]
+      ])
+    )
+    expect(manager.declaredToggles('nope')).toEqual(new Map())
+  })
+
+  it('a host on its way out gets no reply and no click, and declares nothing', async () => {
+    const manager = make()
+    const base = factory.handlers
+    // The old process never answers its deactivate: it stays stopping until the grace runs out.
+    factory.handlers = () => ({ ...base(), deactivate: () => new Promise(() => {}) })
+    await manager.open('p1', 1)
+    await flush()
+    expect(manager.deliverReply('p1', 't1', 'a.one/read', { text: 'hi', truncated: false })).toBe(true)
+    const restarting = manager.restart('p1')
+    await flush()
+    expect(manager.deliverReply('p1', 't1', 'a.one/read', { text: 'late', truncated: false })).toBe(false)
+    expect(manager.markerClick('p1', 't1', 'a.one/mark')).toBe(false)
+    expect(manager.declaredToggles('p1')).toEqual(new Map())
+    await vi.advanceTimersByTimeAsync(DEACTIVATE_GRACE_MS)
+    await restarting
+  })
+
   it("server mode reaches every plugin's spec as ctx.serverMode", async () => {
     const manager = make(true)
     await manager.open('p1', 1)

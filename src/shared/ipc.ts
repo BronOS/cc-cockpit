@@ -1971,7 +1971,7 @@ export interface IpcInvokeMap {
    * unavailable) before an `on`; an `off` needs only the tab. The desktop page's top frame only (`no`). Answers
    * whether it is on now.
    */
-  'tabs.pluginToggle': { req: { tabId: string; key: string; on: boolean }; res: boolean }
+  'tabs.pluginToggle': { req: { tabId: string; key: string; on: boolean; replies: boolean }; res: boolean }
   /** The menu's catalogue of plugin switches for this window (the event `tabToggles.changed` keeps it current). */
   'tabToggles.list': { req: void; res: TabToggleCatalog }
   /** A click on a switch's marker on a tab: told to the plugin (ctx.tabToggles.onMarkerClick) when the switch is on there. */

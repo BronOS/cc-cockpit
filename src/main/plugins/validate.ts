@@ -278,6 +278,8 @@ function tabToggleErrors(manifest: PluginManifest): string[] {
   for (const t of toggles) {
     const problem = plainTitleProblem(t.title)
     if (problem !== null) errors.push(`tab toggle "${t.id}" title ${problem}`)
+    // The menu item would be an empty line with nothing to say what it turns on.
+    else if (typeof t.title === 'string' && t.title.trim() === '') errors.push(`tab toggle "${t.id}" title must not be blank`)
   }
   return errors
 }

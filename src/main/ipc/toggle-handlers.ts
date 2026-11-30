@@ -38,7 +38,12 @@ export function registerToggleHandlers(router: IpcRouter, deps: ToggleHandlerDep
     const item = deps.catalog(ctx.projectId).items.find((i) => i.key === key)
     if (item === undefined) throw new Error('tabs.pluginToggle: that plugin switch is not available in this window (stale request)')
     if (item.unavailable !== undefined) throw new Error(`tabs.pluginToggle: ${item.unavailable}`)
-    // The replies bit is the manifest's as main read it, never the payload's.
+    // The menu sends the `replies` bit it showed: an update that started (or stopped) reading replies between the
+    // menu's draw and the click must not turn on a switch the person never saw (one that reads every reply of the tab).
+    const shown = fields('tabs.pluginToggle', payload).replies
+    if (typeof shown !== 'boolean') throw new Error('tabs.pluginToggle: replies must be true or false')
+    if (shown !== item.replies) throw new Error('tabs.pluginToggle: that plugin switch changed since the menu showed it (stale request)')
+    // The replies bit stored is the manifest's as main read it (equal to what the menu showed, checked above).
     return deps.setToggle(ctx.projectId, tabId, key, true, item.replies)
   })
   router.handleProject('tabToggles.list', (ctx, _payload, view) => {

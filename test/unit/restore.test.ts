@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { TabInfo } from '../../src/shared/ipc'
 import type { ProjectView, TabRecord } from '../../src/shared/types'
 import { ProjectRegistry } from '../../src/main/projects/registry'
+import { projectFile } from '../../src/main/paths'
 import {
   buildRestorePlan as buildRestorePlanWithIds,
   forgetMissing,
@@ -1311,5 +1312,46 @@ describe('split groups (saved with the tabs, remapped on restore)', () => {
     registry.flushAll()
     const again = new ProjectRegistry({ dataDir, log: () => {} }).get(project.id)!
     expect(again.tabGroups).toEqual([g])
+  })
+})
+
+describe('an uninstall reaches saved switches outside the open tabs', () => {
+  it("strips the plugin's keys from a project record nobody has open", () => {
+    const first = new ProjectRegistry({ dataDir, log: () => {} })
+    const project = first.openPath(projectDir)
+    first.update(project.id, (r) => {
+      r.tabs = [rec({ kind: 'claude', pluginToggles: ['a.one/read', 'b.two/mark'], pluginToggleReplies: ['a.one/read'] })]
+    })
+    first.flushAll()
+    // A later run where that project's window never opened (its folder was missing at launch, say).
+    const later = new ProjectRegistry({ dataDir, log: () => {} })
+    later.dropPluginToggles('a.one')
+    later.flushAll()
+    const saved = (JSON.parse(readFileSync(projectFile(dataDir, project.id), 'utf8')) as { tabs: Record<string, unknown>[] }).tabs
+    expect(saved[0]!.pluginToggles).toEqual(['b.two/mark'])
+    expect(saved[0]).not.toHaveProperty('pluginToggleReplies')
+  })
+
+  it('strips them from a plan still queued for restore and from a tab that failed to restore', async () => {
+    const saved: TabRecord[][] = []
+    const restorer = new TabRestorer({ listTabs: () => [], saveTabs: (_id, r) => saved.push(r), projectPath: () => '/p', log: () => {} })
+    const toggles = [
+      { key: 'a.one/read', replies: true },
+      { key: 'b.two/mark', replies: false }
+    ]
+    restorer.queue('p1', [{ kind: 'claude', toggles }])
+    restorer.dropPluginToggles('a.one')
+    const started: RestoredTab[] = []
+    await restorer.restore('p1', Promise.resolve(), (tab) => void started.push(tab))
+    expect(started[0]?.toggles).toEqual([{ key: 'b.two/mark', replies: false }])
+
+    restorer.queue('p2', [{ kind: 'claude', toggles }])
+    await restorer.restore('p2', Promise.resolve(), () => {
+      throw new Error('out of ptys')
+    })
+    expect(saved.at(-1)?.[0]).toMatchObject({ pluginToggles: ['a.one/read', 'b.two/mark'] })
+    restorer.dropPluginToggles('b.two')
+    restorer.requeue('p2')
+    expect(saved.at(-1)?.[0]).toMatchObject({ pluginToggles: ['a.one/read'], pluginToggleReplies: ['a.one/read'] })
   })
 })

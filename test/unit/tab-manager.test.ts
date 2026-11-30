@@ -1919,6 +1919,31 @@ describe('plugin switches', () => {
     expect(tabs.pluginTogglesOf(A, tab.id)).toEqual([])
   })
 
+  it("drops a switch the running host declares otherwise, for good; a plugin it does not run keeps its switches", () => {
+    const tabs = manager()
+    const tab = tabs.create(A, { kind: 'claude' })
+    const other = tabs.create(B, { kind: 'claude' })
+    tabs.setPluginToggle(A, tab.id, 'a.one/read', true, false)
+    tabs.setPluginToggle(A, tab.id, 'a.one/gone', true, false)
+    tabs.setPluginToggle(A, tab.id, 'a.off/read', true, true)
+    tabs.setPluginToggle(B, other.id, 'a.one/read', true, false)
+    // An update made `read` read replies and dropped `gone`; `a.off` is disabled (not in the map).
+    tabs.setDeclaredToggles(A, new Map([['a.one', [{ id: 'read', replies: true }]]]))
+    expect(tabs.pluginTogglesOf(A, tab.id)).toEqual([{ key: 'a.off/read', replies: true }])
+    // Another project's tab is its own host's business.
+    expect(tabs.pluginTogglesOf(B, other.id)).toEqual([{ key: 'a.one/read', replies: false }])
+    // A later update back to the old bit does not turn it on again: nothing was kept to come back.
+    tabs.setDeclaredToggles(A, new Map([['a.one', [{ id: 'read', replies: false }]]]))
+    expect(tabs.pluginTogglesOf(A, tab.id)).toEqual([{ key: 'a.off/read', replies: true }])
+    // A tab restored while those declarations stand comes back without the stale switch.
+    const restored = tabs.restoreTab(A, { kind: 'claude', toggles: [{ key: 'a.one/read', replies: true }, { key: 'a.off/read', replies: true }] })
+    expect(tabs.pluginTogglesOf(A, restored.id)).toEqual([{ key: 'a.off/read', replies: true }])
+    // No running host (an empty map): nothing is known, so nothing more is dropped.
+    tabs.setDeclaredToggles(A, new Map())
+    const later = tabs.restoreTab(A, { kind: 'claude', toggles: [{ key: 'a.one/read', replies: true }] })
+    expect(tabs.pluginTogglesOf(A, later.id)).toEqual([{ key: 'a.one/read', replies: true }])
+  })
+
   it("refuses a shell tab, a bad key and another project's tab", () => {
     const tabs = manager()
     const shell = tabs.create(A, { kind: 'shell' })
