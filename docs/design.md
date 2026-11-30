@@ -484,8 +484,8 @@ characters, `kinds: ["claude"]`, optional `replies` and `icon`, one of `TAB_TOGG
 Claude tab's menu then has a section per such plugin, its name as the caption and its toggles as checkboxes. The switch is
 the person's alone, like the flag and the room mark: `TabManager.setPluginToggle` is its only writer on an open tab (a new
 tab may start with the person's defaults, *Turn on in new tabs* below), reached only from the
-shell page's `tabs.pluginToggle` (top frame, the owner's desktop page: the three channels `tabs.pluginToggle`,
-`tabToggles.list` and `tabToggles.click` are REMOTE_CLASS and GUEST_CLASS `no`, the `tabToggles.changed` catalogue event is
+shell page's `tabs.pluginToggle` (top frame, the owner's desktop page: the four channels `tabs.pluginToggle`,
+`tabToggles.list`, `tabToggles.click` and `tabToggles.setDefault` are REMOTE_CLASS and GUEST_CLASS `no`, the `tabToggles.changed` catalogue event is
 dropped for guests and never sent in server mode, and `guestTabInfo` strips `pluginToggles`); no host API, hook or `ccc` path
 writes it (grep test). Main switches one on only while the plugin runs in the window and has not called it unavailable;
 off always works. A switch is stored in the tab record as its key `<pluginId>/<toggleId>` with the `replies` bit the

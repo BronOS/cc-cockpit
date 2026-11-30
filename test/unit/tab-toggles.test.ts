@@ -1,4 +1,4 @@
-// Plugin tab toggles (design.md §3 "Plugin tab toggles"): the shared rules, the strip's model, main's three channels, the
+// Plugin tab toggles (design.md §3 "Plugin tab toggles"): the shared rules, the strip's model, main's four channels, the
 // reply sink and the restore plan. The person's switch is main's to check; these pin what a check refuses.
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
