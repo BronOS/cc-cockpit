@@ -713,6 +713,7 @@ describe("a guest view's terminal", () => {
 // terminal to paste into.
 const drop = (await import('../../src/renderer/tabs/terminal-drop')) as {
   onTerminalUpload(fn: (tabId: string, files: readonly unknown[], opts: unknown) => void): () => void
+  setDropTrustForTest(fn: ((e: Event) => boolean) | undefined): void
 }
 type EntrySession = Session & {
   attach(
@@ -823,7 +824,10 @@ describe('the desktop path drop on a terminal', () => {
     Object.assign(container, { contains: (other: unknown) => other === container })
     Object.assign(fakeDocument, { elementFromPoint: () => at })
   }
+  // Node's events are never trusted; the desktop drop takes only trusted ones (terminal-drop.ts).
+  beforeEach(() => drop.setDropTrustForTest(() => true))
   afterEach(() => {
+    drop.setDropTrustForTest(undefined)
     delete (fakeDocument as { elementFromPoint?: unknown }).elementFromPoint
   })
 

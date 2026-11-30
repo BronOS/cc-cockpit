@@ -8,7 +8,7 @@
 // The desktop page's drop (no uploads there): a Claude or shell tab pastes the dropped paths, escaped and
 // refused by the upload paste's rule, through that terminal's own xterm `paste`.
 
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   attachTerminalEntry,
   cancelUnhandledFileDrops,
@@ -26,6 +26,7 @@ import {
   terminalDropMode,
   terminalKeysOff,
   pastesDroppedPaths,
+  setDropTrustForTest,
   type ClipboardLike,
   type DropContainer
 } from '../../src/renderer/tabs/terminal-drop'
@@ -379,6 +380,22 @@ describe('droppedPaths: every file item, folders too; a File with no path left o
 })
 
 describe('attachTerminalEntry with paths: the desktop drop', () => {
+  // Node's events are never trusted (`isTrusted` is unforgeable), and the desktop takes only trusted drops:
+  // these tests stand in for the browser's input, except the one that checks the rule itself.
+  beforeEach(() => setDropTrustForTest(() => true))
+  afterEach(() => setDropTrustForTest(undefined))
+
+  it("takes only the browser's own drop (isTrusted): a page script's synthetic drop of a retained File pastes nothing", () => {
+    setDropTrustForTest(undefined)
+    const { el, order, pasted } = desktop({ 'a.png': '/tmp/a.png' })
+    const drop = event('drop', { dataTransfer: filesDrag([fileItem(fakeFile('a.png'))]) })
+    expect(drop.isTrusted).toBe(false)
+    el.dispatchEvent(drop)
+    expect(drop.defaultPrevented).toBe(true)
+    expect(order).toEqual([])
+    expect(pasted).toEqual([])
+  })
+
   function desktop(where: Record<string, string>) {
     const el = container()
     const order: string[] = []

@@ -263,6 +263,21 @@ export interface PaneEntry {
   paths?: PathDrop
 }
 
+/**
+ * Whether a drop is the browser's own (`isTrusted`), not a script's `dispatchEvent`. The desktop's path drop
+ * takes only those: a synthetic drop carrying an OS-backed File held from an earlier drop would otherwise
+ * type its path as the person's input (external review). Not covered, accepted: core's own top-frame code
+ * holding such a File can ask `pathForFile` at any time; no plugin code runs in the top frame (plugin pages
+ * are sandboxed frames with no bridge), so that would be core itself. Swapped only by unit tests (Node's
+ * events are never trusted).
+ */
+let trustedDrop = (e: Event): boolean => e.isTrusted === true
+
+/** Unit tests: stand in for the browser's input (`undefined` puts `isTrusted` back). */
+export function setDropTrustForTest(fn: ((e: Event) => boolean) | undefined): void {
+  trustedDrop = fn ?? ((e: Event): boolean => e.isTrusted === true)
+}
+
 type DragLike = Event & {
   dataTransfer?: (UploadTransferLike & { types?: ArrayLike<string>; dropEffect?: string }) | null
   relatedTarget?: unknown
@@ -306,6 +321,7 @@ export function attachTerminalEntry(container: DropContainer, entry: TerminalEnt
     e.stopPropagation()
     const paths = entry.paths
     if (paths) {
+      if (!trustedDrop(e)) return
       // Chromium delivers `drop` to the drag's last target, and that pane may since have been replaced (another
       // tab selected in its place, still mounted and hidden) or covered (an overlay opened) while the button was
       // held (external review): the paths would go into a terminal the person no longer sees. So the element
