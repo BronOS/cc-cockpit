@@ -127,6 +127,18 @@ var SLOT_HEIGHT_MIN = 24;
 var SLOT_HEIGHT_MAX = 600;
 var MAX_SLOT_PARAMS_BYTES = 4 * 1024;
 
+// ../../src/shared/session-name.ts
+var CONTROL = /[\u0000-\u001f\u007f-\u009f\u061c\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/;
+var HIDDEN_TEXT = new RegExp(`${CONTROL.source}|(?![\\u200c\\u200d])\\p{Cf}`, "u");
+
+// ../../src/shared/tab-toggles.ts
+var TAB_TOGGLE_ID_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
+var MAX_TAB_TOGGLES = 2;
+var MAX_TAB_TOGGLE_TITLE = 40;
+var TAB_TOGGLE_KINDS = ["claude"];
+var TAB_TOGGLE_ICONS = ["speaker", "dot"];
+var MAX_REPLY_BYTES = 64 * 1024;
+
 // ../../src/shared/manifest.ts
 var PLUGIN_ID_PATTERN = /^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)*\.[a-z][a-z0-9-]*$/;
 var PLUGIN_ID_MAX_LENGTH = 100;
@@ -316,6 +328,23 @@ var MANIFEST_SCHEMA = {
               type: { type: "string", pattern: PAGE_TAB_TYPE_PATTERN.source },
               page: relativePath,
               keys: { type: "array", maxItems: MAX_PAGE_TAB_KEYS, uniqueItems: true, items: { type: "string", minLength: 1, maxLength: 64 } }
+            }
+          }
+        },
+        // Duplicate ids, a plain-text title and `main` are checked in validate.ts. The icon is a core name only: no
+        // plugin file is ever drawn in the shell page.
+        tabToggles: {
+          type: "array",
+          maxItems: MAX_TAB_TOGGLES,
+          items: {
+            type: "object",
+            required: ["id", "title", "kinds"],
+            properties: {
+              id: { type: "string", pattern: TAB_TOGGLE_ID_PATTERN.source },
+              title: { type: "string", minLength: 1, maxLength: MAX_TAB_TOGGLE_TITLE },
+              kinds: { type: "array", minItems: 1, maxItems: TAB_TOGGLE_KINDS.length, uniqueItems: true, items: { enum: [...TAB_TOGGLE_KINDS] } },
+              replies: { type: "boolean" },
+              icon: { enum: [...TAB_TOGGLE_ICONS] }
             }
           }
         }
