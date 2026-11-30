@@ -2030,8 +2030,12 @@ function start(server: boolean): void {
     // First the tabs drop a switch the running manifest no longer declares as it was turned on (another `replies`, or
     // the toggle gone): kept, it would come back on by itself when a later update restored the bit or the id.
     onTogglesChanged: (projectId) => {
-      tabs.setDeclaredToggles(projectId, hosts.declaredToggles(projectId))
-      sendToggleCatalog(projectId)
+      const declared = hosts.declaredToggles(projectId)
+      tabs.setDeclaredToggles(projectId, declared)
+      // The person's defaults for new tabs by the same rule (app-wide: any window's running host may drop one, and
+      // then every window's menu changes; that send includes this window's).
+      if (toggleDefaults.dropUndeclared(declared)) sendToggleCatalogs()
+      else sendToggleCatalog(projectId)
     },
     notify: (notice, source, signal) => {
       // Sounds off: not even the folder listing a plugin's system id would cost. The gate reads

@@ -110,6 +110,21 @@ describe('a plugin switch is flipped only from the shell page', () => {
     expect(count(code, /\bcreateTab\(/)).toBe(2)
   })
 
+  // index.ts cannot be loaded under vitest (Electron), so its two main-side sweeps of the defaults are pinned by text:
+  // the installer's uninstall hook (its own call is covered by the installer's tests) and the declarations hook.
+  it("index.ts sweeps the defaults on uninstall and on a running host's other declaration, beside the switches", () => {
+    const { code } = indexParts()
+    const text = code.join('\n')
+    expect(text).toMatch(
+      /tabToggles: \{\n\s*removePlugin: \(pluginId\) => \{\n\s*tabs\.dropPluginToggles\(pluginId\)\n\s*restorer\.dropPluginToggles\(pluginId\)\n\s*registry\.dropPluginToggles\(pluginId\)\n\s*if \(toggleDefaults\.removePlugin\(pluginId\)\) sendToggleCatalogs\(\)\n/
+    )
+    expect(text).toMatch(
+      /onTogglesChanged: \(projectId\) => \{\n\s*const declared = hosts\.declaredToggles\(projectId\)\n\s*tabs\.setDeclaredToggles\(projectId, declared\)\n\s*if \(toggleDefaults\.dropUndeclared\(declared\)\) sendToggleCatalogs\(\)\n\s*else sendToggleCatalog\(projectId\)/
+    )
+    expect(count(code, /\btoggleDefaults\.removePlugin\(/)).toBe(1)
+    expect(count(code, /\btoggleDefaults\.dropUndeclared\(/)).toBe(1)
+  })
+
   it('no plugin, host, hook, socket, session or CLI code names the writer or the channel', () => {
     const dirs = ['src/main/plugins', 'src/host', 'src/main/socket', 'src/main/sessions', 'src/main/hooks', 'src/main/rooms', 'src/cli', 'src/sdk', 'plugins']
     const files = dirs.flatMap((d) => sources(join(ROOT, d))).filter((p) => !p.includes('node_modules'))

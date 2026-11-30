@@ -215,7 +215,8 @@ Linux; the reply's `last_assistant_message` was read from the real Claude Code 2
   `tabToggleDefaults`) has one writer, `TabToggleDefaults.setTabToggleDefault`, reached only from `tabToggles.setDefault`
   (same guards); it applies only through `TabManager.create`'s `defaultToggles`, passed only by index.ts's `createTab` for
   the router's `from: 'desktop'` (`tabs.create` from a view that is not remote and is the owner's), outside server mode,
-  through the click's gate `switchOnCheck`. Every other open (plugin, Discuss, Ask, guest, browser view, first tab,
+  through the click's gate `switchOnCheck`; a running host's other declaration drops a default for good
+  (`dropUndeclared`, beside `setDeclaredToggles`). Every other open (plugin, Discuss, Ask, guest, browser view, first tab,
   restore) starts off; never add a default to another path (grep test). A stored key counts only while the running manifest declares it with the same `replies`
   bit, and main drops one the running host declares otherwise (`TabManager.setDeclaredToggles` at each catalogue build;
   uninstall also sweeps the restore plans and every project record); the click carries the `replies` bit it showed. Replies go from the hook path through `reply-sink.ts`, which never throws into a hook, to the one plugin per switch.

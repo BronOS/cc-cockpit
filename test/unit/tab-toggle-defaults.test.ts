@@ -112,6 +112,51 @@ describe('the stored defaults', () => {
   })
 })
 
+describe("a running host's declarations", () => {
+  const decl = (entries: Array<[string, Array<{ id: string; replies: boolean }>]>) => new Map(entries)
+
+  it('v1 ticked, v2 another replies bit, v3 back: the default is gone for good, never back on by itself', () => {
+    const f = file()
+    const store = new TabToggleDefaults(f)
+    store.setTabToggleDefault('a.speak/read', true, false)
+    // v1 declares it as ticked: kept.
+    expect(store.dropUndeclared(decl([['a.speak', [{ id: 'read', replies: false }]]]))).toBe(false)
+    expect(store.list()).toEqual([{ key: 'a.speak/read', replies: false }])
+    // v2 makes it read replies: dropped, not merely ignored.
+    expect(store.dropUndeclared(decl([['a.speak', [{ id: 'read', replies: true }]]]))).toBe(true)
+    expect(store.list()).toEqual([])
+    // v3 back to the old bit: nothing was kept, so nothing applies to a new tab.
+    store.dropUndeclared(decl([['a.speak', [{ id: 'read', replies: false }]]]))
+    expect(store.list()).toEqual([])
+    expect(defaultsToApply({ server: false, person: true, kind: 'claude', defaults: store.list(), catalog: catalog() })).toEqual([])
+    expect(f.data).toEqual({})
+  })
+
+  it('drops a toggle the running plugin no longer declares; keeps plugins the host does not run and an empty map', () => {
+    const store = new TabToggleDefaults(
+      file([
+        { key: 'a.speak/read', replies: true },
+        { key: 'a.speak/gone', replies: false },
+        { key: 'b.off/x', replies: false }
+      ])
+    )
+    // No running host: nothing is known, nothing is dropped.
+    expect(store.dropUndeclared(new Map())).toBe(false)
+    // `b.off` is not running there (disabled, another project's): its default stays.
+    expect(store.dropUndeclared(decl([['a.speak', [{ id: 'read', replies: true }]]]))).toBe(true)
+    expect(store.list()).toEqual([
+      { key: 'a.speak/read', replies: true },
+      { key: 'b.off/x', replies: false }
+    ])
+  })
+
+  it('a read-only app.json drops nothing (the creation gate still refuses the stale entry)', () => {
+    const ro = file([{ key: 'a.speak/read', replies: false }], true)
+    expect(new TabToggleDefaults(ro).dropUndeclared(decl([['a.speak', [{ id: 'read', replies: true }]]]))).toBe(false)
+    expect(ro.writes).toBe(0)
+  })
+})
+
 describe('which defaults a new tab starts with', () => {
   const defaults: TabToggleOn[] = [
     { key: 'a.speak/read', replies: true },

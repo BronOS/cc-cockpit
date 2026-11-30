@@ -14,7 +14,8 @@
 // opens with, and every restore and restart start as they did: off, or with their saved switches. Each default passes
 // the click's own gate (switchOnCheck: the plugin live in this window, the toggle not unavailable, the running
 // manifest's `replies` equal to the stored bit); one that fails is skipped for that tab, silently. The page never
-// names the keys: main reads them here at creation.
+// names the keys: main reads them here at creation. A default whose plugin a running host declares otherwise (another
+// `replies`, or the toggle gone) is dropped for good (dropUndeclared), like a stored switch (TabManager.setDeclaredToggles).
 //
 // The file is user-writable, so a read never trusts it: a damaged entry is dropped (a key that is not
 // `<pluginId>/<toggleId>`, a `replies` that is not a boolean), a repeated key counts once, and at most
@@ -105,6 +106,31 @@ export class TabToggleDefaults {
     if (rest.length === list.length) return false
     // Best effort like the other uninstall sweeps: a read-only file keeps the entry, and it never applies to a plugin
     // that is not running anyway (the gate wants it live in the window); a write lost here matters only on a reinstall.
+    if (this.file.readOnly === true) return false
+    this.store(rest)
+    return true
+  }
+
+  /**
+   * A running host's declarations (HostManager.declaredToggles, at every catalogue build of any window, beside
+   * TabManager.setDeclaredToggles): a default naming a plugin that host runs but a toggle it no longer declares, or
+   * declares under another `replies` than it was ticked under, is dropped for good, as the switch itself is. Only
+   * ignoring it kept it stored, and an update back to the old bit or id would have turned a reader on in new tabs with
+   * no tick (v1 ticked, v2 changes the bit, v3 reverts). A plugin missing from the map (not running there: disabled,
+   * starting, another project's) keeps its defaults. Main's own drop, like an uninstall's: it only takes one away.
+   * True when anything went.
+   */
+  dropUndeclared(declared: ReadonlyMap<string, readonly { id: string; replies: boolean }[]>): boolean {
+    if (declared.size === 0) return false
+    const list = this.list()
+    const rest = list.filter((d) => {
+      const split = splitTabToggleKey(d.key)
+      const decls = split === undefined ? undefined : declared.get(split.pluginId)
+      return decls === undefined || decls.some((t) => t.id === split?.toggleId && t.replies === d.replies)
+    })
+    if (rest.length === list.length) return false
+    // Best effort like removePlugin: with app.json read-only the entry stays, and the creation gate still refuses it
+    // while the running declaration differs.
     if (this.file.readOnly === true) return false
     this.store(rest)
     return true

@@ -506,7 +506,10 @@ owner, like `tabs.pluginToggle`); recording needs the toggle in the window's cat
 unavailable one may be ticked: the gate below checks it per tab), removing needs only the key, and an uninstall drops the
 plugin's defaults. No host API, hook or `ccc` path names the writer, the channel or the create option (grep test). The
 desktop page draws the tick from the catalogue's `defaults` (sent on `tabToggles.list` / `tabToggles.changed`, to every
-project window after a change), ticked only while the toggle declares the stored bit.
+project window after a change), ticked only while the toggle declares the stored bit. Like a stored switch, a default
+whose plugin a running host (any window's) declares otherwise (another `replies`, or the toggle gone) is dropped for good
+(`dropUndeclared`, beside `setDeclaredToggles`), so an update back cannot turn it on in new tabs again by itself; a plugin
+that is disabled or not running keeps its defaults.
 A default applies only to a Claude tab the person opens from the desktop page through `tabs.create` (the + button, the
 new-tab menu, a shortcut, split beside): the router passes `from: 'desktop'` for a call from a view that is not remote and
 is the owner's, never from the payload, and main (`createTab`, outside server mode) picks the defaults that pass the

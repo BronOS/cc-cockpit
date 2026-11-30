@@ -25,6 +25,7 @@ import { PluginIndex, type PluginEntry } from '../../src/main/plugins/plugin-ind
 import { PluginSecrets } from '../../src/main/secrets/plugin-secrets'
 import { fakeSecretStore } from '../../src/main/secrets/secret-store'
 import { ThemeService } from '../../src/main/themes/theme-service'
+import { TabToggleDefaults } from '../../src/main/tabs/tab-toggle-defaults'
 
 const FIXTURES = join(__dirname, '..', 'fixtures', 'plugins')
 const GIT_ENV: Record<string, string | undefined> = {
@@ -753,6 +754,20 @@ describe('uninstall', () => {
     await failing.installer.uninstall('test.good')
     expect(onDisk().list()).toEqual([])
     expect(logs.join('\n')).toMatch(/dropping its limits failed: read-only/)
+  })
+
+  it("drops the plugin's tab switches and its \"Turn on in new tabs\" defaults on uninstall, wired as index.ts wires them", async () => {
+    // index.ts's tabToggles.removePlugin also sweeps open tabs, restore plans and records (their own tests); its
+    // defaults call is pinned by text in no-plugin-tab-toggle.test.ts. Here the installer's call reaches the real store.
+    const app = { data: { tabToggleDefaults: [{ key: 'test.good/read', replies: true }, { key: 'test.other/x', replies: false }] } as { tabToggleDefaults?: unknown }, update: (m: (a: { tabToggleDefaults?: unknown }) => void) => m(app.data) }
+    const defaults = new TabToggleDefaults(app)
+    const removed: string[] = []
+    const { installer } = setup({ tabToggles: { removePlugin: (id) => void (removed.push(id), defaults.removePlugin(id)) } })
+    await installer.install(repoUrl, 'v1.0.0')
+    expect(removed).toEqual([])
+    await installer.uninstall('test.good')
+    expect(removed).toEqual(['test.good'])
+    expect(defaults.list()).toEqual([{ key: 'test.other/x', replies: false }])
   })
 
   it('still uninstalls when removing the secrets fails', async () => {
