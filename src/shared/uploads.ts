@@ -298,6 +298,12 @@ export function insideGit(relative: string, real: string, darwin: boolean): bool
 // Cyrillic name): an escape inside it could defeat Claude Code's image detection, and the name stays
 // readable. They escape a tab too, but a tab is a control character, so a path with one never gets
 // here (outside bracketed-paste mode a shell would take it as completion, escaped or not).
+/**
+ * Why a path is never pasted (`pasteText` answered null): main's held upload paste and the desktop's
+ * dropped-path paste (renderer/tabs/terminal-drop.ts) say it in the same words.
+ */
+export const UPLOAD_PASTE_UNSAFE_TEXT = 'the path holds a character that cannot be pasted safely'
+
 const PASTE_ESCAPED = new Set([' ', ...'\\\'"`$&*()[]{};|<>?!#~'])
 
 /**

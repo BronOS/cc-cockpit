@@ -65,6 +65,7 @@ import {
   nameKey,
   numberedUploadName,
   pasteText,
+  UPLOAD_PASTE_UNSAFE_TEXT,
   UPLOAD_BEGINS_MAX,
   UPLOAD_BEGINS_WINDOW_MS,
   UPLOAD_FOLDER_LIST_MAX,
@@ -111,7 +112,6 @@ export const UPLOAD_PASTE_ENDED_TEXT = 'the tab has ended'
 export const UPLOAD_PASTE_NOT_SELECTED_TEXT = 'the tab is not the one selected here'
 export const UPLOAD_PASTE_NOT_WAITING_TEXT = 'Claude is not waiting for input'
 export const UPLOAD_PASTE_PERMISSION_TEXT = 'Claude is asking for a permission'
-export const UPLOAD_PASTE_UNSAFE_TEXT = 'the path holds a character that cannot be pasted safely'
 export const UPLOAD_PASTE_NO_PATH_TEXT = "the path cannot be given from the tab's folder"
 export const UPLOAD_PASTE_NO_INPUT_TEXT = 'the tab takes no input from this view'
 

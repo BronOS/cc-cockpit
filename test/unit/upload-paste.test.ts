@@ -17,7 +17,6 @@ import {
   UPLOAD_PASTE_NOT_SELECTED_TEXT,
   UPLOAD_PASTE_NOT_WAITING_TEXT,
   UPLOAD_PASTE_PERMISSION_TEXT,
-  UPLOAD_PASTE_UNSAFE_TEXT,
   UPLOAD_UNKNOWN_TEXT,
   Uploads,
   type UploadCaller,
@@ -25,7 +24,7 @@ import {
   type UploadPasteTab
 } from '../../src/main/files/uploads'
 import type { TabStatus } from '../../src/shared/ipc'
-import type { UploadBegun, UploadSource } from '../../src/shared/uploads'
+import { UPLOAD_PASTE_UNSAFE_TEXT, type UploadBegun, type UploadSource } from '../../src/shared/uploads'
 
 const WINDOW = 3
 const A: UploadCaller = { deviceId: 'dev-a', windowId: WINDOW }
