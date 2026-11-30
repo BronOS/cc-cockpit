@@ -73,7 +73,9 @@ so a person chooses to install or link it.
   "Read aloud"). Each entry is `id` (`^[a-z][a-z0-9-]{0,31}$`, unique), `title` (1-40 characters of plain text, not blank),
   `kinds` (`["claude"]`, the only kind), optional `replies` (`true`: while the switch is on, the tab's replies reach
   `ctx.sessions.onReply`) and optional `icon` (`speaker` or `dot`, the default: the marker the tab shows while it is on).
-  At most 2 per plugin. Only the person flips one, from the tab menu; a new tab starts with all off, a switch stays on
+  At most 2 per plugin. Only the person flips one, from the tab menu; a new tab starts with all off unless the person
+  ticked "Turn on in new tabs" for that switch (their choice, kept by the cockpit; it applies only to Claude tabs the
+  person opens on the desktop, so a tab your plugin or Claude opens starts off), a switch stays on
   across a restart while the plugin is installed, and an update that changes a toggle's `replies` or drops it turns the
   switch off for good (the person switches it on again; `api` topic, Tab toggles). Desktop window only: never in a browser view, for a guest or in
   server mode.

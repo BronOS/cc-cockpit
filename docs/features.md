@@ -71,7 +71,12 @@ behind it are in [design.md](design.md).
 - Plugin switches in a Claude tab's menu: a plugin can add up to two (Speak's "Read aloud", say). Right-click a Claude
   tab: each such plugin has a section under its name with its switches; tick one to turn it on for that tab. While one is
   on, the tab shows a small marker that pulses while the plugin works on it; click the marker to tell the plugin (stop
-  reading, say). A greyed switch says why it cannot work yet (what is missing). A new tab starts with all off; a switch
+  reading, say). A greyed switch says why it cannot work yet (what is missing). A new tab starts with all off, unless you
+  ticked "Turn on in new tabs" under a switch (in any Claude tab's menu): then each Claude tab you open yourself from the
+  desktop window (the + button, the new-tab menu, a shortcut, Split right / down) starts with that switch on. That choice
+  is yours, kept by the cockpit for every project until you untick it or uninstall the plugin; ticking it does not change
+  the tab whose menu you used, and it is skipped while the switch is greyed. Tabs a plugin or Claude opens (a team's, say),
+  Ask's Continue in a tab, a guest's, a browser view's and the tab a window opens with start with all off. A switch
   stays on across a restart while its plugin is installed. A switch that reads Claude's replies hands that plugin each reply
   of that tab once Claude finishes the turn (up to 64 KiB of text), and nothing from other tabs. Only you flip them, from
   the desktop window; browser views, guests and server mode do not show them.

@@ -209,9 +209,14 @@ Linux; the reply's `last_assistant_message` was read from the real Claude Code 2
   the registry mirrors it for `SessionInfo.flag` (summaries get the colour only). Never give host-api or a plugin a way to
   write it, nor read a flag from a hook or plugin payload: a mark a plugin could set would mean nothing.
 - Plugin tab toggles (`shared/tab-toggles.ts`, design.md §3 "Plugin tab toggles"): the switch is the person's alone like the
-  flag: `TabManager.setPluginToggle` is its only writer, reached only from the shell page's `tabs.pluginToggle` (owner's
-  desktop page; the toggle channels are REMOTE_CLASS and GUEST_CLASS `no`, nothing in server mode), grep-tested; a host
-  only sets busy or unavailable. A stored key counts only while the running manifest declares it with the same `replies`
+  flag: `TabManager.setPluginToggle` is its only writer on an open tab, reached only from the shell page's `tabs.pluginToggle`
+  (owner's desktop page; the toggle channels are REMOTE_CLASS and GUEST_CLASS `no`, nothing in server mode), grep-tested; a host
+  only sets busy or unavailable. The person's "Turn on in new tabs" default (`main/tabs/tab-toggle-defaults.ts`, `app.json` ›
+  `tabToggleDefaults`) has one writer, `TabToggleDefaults.setTabToggleDefault`, reached only from `tabToggles.setDefault`
+  (same guards); it applies only through `TabManager.create`'s `defaultToggles`, passed only by index.ts's `createTab` for
+  the router's `from: 'desktop'` (`tabs.create` from a view that is not remote and is the owner's), outside server mode,
+  through the click's gate `switchOnCheck`. Every other open (plugin, Discuss, Ask, guest, browser view, first tab,
+  restore) starts off; never add a default to another path (grep test). A stored key counts only while the running manifest declares it with the same `replies`
   bit, and main drops one the running host declares otherwise (`TabManager.setDeclaredToggles` at each catalogue build;
   uninstall also sweeps the restore plans and every project record); the click carries the `replies` bit it showed. Replies go from the hook path through `reply-sink.ts`, which never throws into a hook, to the one plugin per switch.
 - Web access (design-web.md, `src/main/web/`, `src/main/views/`, `src/renderer/web/`): a project window has several live views

@@ -482,7 +482,8 @@ queued from the live ones as the window closes (`TabRestorer.requeue`), overlays
 **Plugin tab toggles.** A plugin's manifest may declare up to 2 `contributes.tabToggles` (`id`, a plain `title` of 1-40
 characters, `kinds: ["claude"]`, optional `replies` and `icon`, one of `TAB_TOGGLE_ICONS`; `shared/tab-toggles.ts`). Every
 Claude tab's menu then has a section per such plugin, its name as the caption and its toggles as checkboxes. The switch is
-the person's alone, like the flag and the room mark: `TabManager.setPluginToggle` is its only writer, reached only from the
+the person's alone, like the flag and the room mark: `TabManager.setPluginToggle` is its only writer on an open tab (a new
+tab may start with the person's defaults, *Turn on in new tabs* below), reached only from the
 shell page's `tabs.pluginToggle` (top frame, the owner's desktop page: the three channels `tabs.pluginToggle`,
 `tabToggles.list` and `tabToggles.click` are REMOTE_CLASS and GUEST_CLASS `no`, the `tabToggles.changed` catalogue event is
 dropped for guests and never sent in server mode, and `guestTabInfo` strips `pluginToggles`); no host API, hook or `ccc` path
@@ -495,6 +496,27 @@ plugin it runs but no longer declares the toggle with that same bit (another `re
 good, so an update that makes a toggle start reading replies turns it off, and a later update back cannot turn it on
 again by itself; a plugin that is disabled or not running keeps its switches. The menu sends the `replies` bit it showed
 and main refuses a switch-on when the live declaration differs (the plugin updated between the draw and the click).
+
+*Turn on in new tabs.* Under each switch the menu has a second checkbox, "Turn on in new tabs": the person's own default,
+kept by the cockpit app-wide in `app.json` › `tabToggleDefaults` (`{ key, replies }` entries, read leniently and capped at
+`MAX_SAVED_TAB_TOGGLES`; `main/tabs/tab-toggle-defaults.ts`). Ticking it never changes the switch of the tab whose menu it
+is in. Its one writer, `TabToggleDefaults.setTabToggleDefault`, is reached only from the shell page's
+`tabToggles.setDefault` (REMOTE_CLASS and GUEST_CLASS `no`, refused in server mode, for a remote view and for anyone but the
+owner, like `tabs.pluginToggle`); recording needs the toggle in the window's catalogue under the bit the menu showed (an
+unavailable one may be ticked: the gate below checks it per tab), removing needs only the key, and an uninstall drops the
+plugin's defaults. No host API, hook or `ccc` path names the writer, the channel or the create option (grep test). The
+desktop page draws the tick from the catalogue's `defaults` (sent on `tabToggles.list` / `tabToggles.changed`, to every
+project window after a change), ticked only while the toggle declares the stored bit.
+A default applies only to a Claude tab the person opens from the desktop page through `tabs.create` (the + button, the
+new-tab menu, a shortcut, split beside): the router passes `from: 'desktop'` for a call from a view that is not remote and
+is the owner's, never from the payload, and main (`createTab`, outside server mode) picks the defaults that pass the
+click's own gate (`switchOnCheck`: the plugin live in this window, the toggle not unavailable, the running manifest's
+`replies` equal to the stored bit) and hands them to `TabManager.create` (`defaultToggles`), so the tab is born with them as
+a restored tab is. One that fails the gate is skipped for that tab, silently; the page never names the keys. Every other
+Claude tab starts with all off: a plugin's (`ctx.sessions.open`, rooms, Autopilot), Discuss's New session, Ask's Continue in
+a tab, a guest's, a browser view's, the first tab a window opens with, any in server mode; a restore and a restart keep
+their saved switches. A default is the person's standing consent to that plugin reading the replies of the tabs they open,
+which is why nothing but the person's own open applies it.
 
 While a switch is on the tab shows the toggle's marker (a shell glyph picked by name, never plugin art); the plugin's
 `ctx.tabToggles.setBusy` makes it pulse (only where the switch is on), `setUnavailable(reason)` greys the menu item with a

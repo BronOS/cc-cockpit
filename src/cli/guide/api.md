@@ -498,7 +498,9 @@ with full Node access.
 ## Tab toggles
 
 `ctx.tabToggles` is your side of the switches your manifest's `tabToggles` puts in a Claude tab's menu. You never flip
-one: the person does, from the tab menu. While one is on the tab shows its marker. Desktop window only (never in a
+one: the person does, from the tab menu. The person may also tick "Turn on in new tabs" for a switch: the cockpit then
+turns it on in each Claude tab the person opens on the desktop (never in a tab your plugin or Claude opens, which starts
+off), so a reply can come from a tab whose switch nobody clicked. While one is on the tab shows its marker. Desktop window only (never in a
 browser view, for a guest or in server mode: there `setBusy` and `setUnavailable` do nothing and `toggles` is never set).
 An update that changes a toggle's `replies` or drops it turns its switches off for good. An older app has none: check
 `typeof ctx.tabToggles === 'object'`.

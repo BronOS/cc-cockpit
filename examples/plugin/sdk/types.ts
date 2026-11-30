@@ -1036,8 +1036,9 @@ export interface PluginContext {
   readonly serverMode?: boolean
   /**
    * The switches the app draws in a Claude tab's menu under this plugin's name (manifest `contributes.tabToggles`).
-   * Only the person flips one, from the tab menu, never a plugin; a new tab starts with every one off, and a switch
-   * stays on across a restart. While one is on the tab shows its marker. Desktop window only, never in server mode.
+   * Only the person flips one, from the tab menu, never a plugin; a new tab starts with every one off unless the person
+   * ticked "Turn on in new tabs" for it (applied only to Claude tabs the person opens; a tab a plugin or Claude opens
+   * starts off), and a switch stays on across a restart. While one is on the tab shows its marker. Desktop window only, never in server mode.
    * Absent on an older app: check `ctx.tabToggles` before use.
    */
   readonly tabToggles?: {
