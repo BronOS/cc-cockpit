@@ -385,6 +385,7 @@ export const GUEST_CLASS: { readonly [C in InvokeChannel]: GuestRule<C> } = Obje
   'tabs.pluginToggle': NO,
   'tabToggles.list': NO,
   'tabToggles.click': NO,
+  'tabToggles.setDefault': NO,
   'rooms.deliverHeld': NO,
   'rooms.view': NO,
   'rooms.doc': NO,

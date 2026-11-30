@@ -2,7 +2,9 @@
 // a Claude tab's menu under the plugin's name, and the reply text main hands the plugin while the switch is on there.
 //
 // The switch is the person's alone, like the tab flag (tab-flag.ts) and the room mark (tab-room.ts): main's
-// TabManager.setPluginToggle is its only writer, reached only from the shell page's `tabs.pluginToggle`. A key is
+// TabManager.setPluginToggle is its only writer on an open tab, reached only from the shell page's `tabs.pluginToggle`;
+// a new tab the person opens from the desktop page also starts with the switches they ticked "Turn on in new tabs" for
+// (main's defaults, applied at creation through the same gate, switchOnCheck), and every other tab starts off. A key is
 // `<pluginId>/<toggleId>`, kept in the tab record with the `replies` bit the person switched it on under: a plugin
 // update that turns a switch which never carried text into one that does gets nothing until the person switches it
 // again. Everything here is pure: main, the host and the renderer read the same rules.
@@ -58,10 +60,37 @@ export interface TabToggleItem {
   unavailable?: string
 }
 
-/** The window's catalogue: the items, and the (tab, key) pairs whose marker pulses. */
+/**
+ * The window's catalogue: the items, and the (tab, key) pairs whose marker pulses. `defaults` are the switches the
+ * person ticked "Turn on in new tabs" for (app-wide, `app.json` › `tabToggleDefaults`, main/tabs/tab-toggle-defaults.ts),
+ * each with the `replies` bit it was ticked under; main adds them for the desktop page's menu, absent means none.
+ */
 export interface TabToggleCatalog {
   items: TabToggleItem[]
   busy: Array<{ tabId: string; key: string }>
+  defaults?: TabToggleOn[]
+}
+
+/** Why main will not switch `key` on now (switchOnCheck): the item is gone, unavailable, or shown under another bit. */
+export type SwitchOnCheck =
+  | { ok: true; item: TabToggleItem }
+  | { ok: false; why: 'gone' | 'no-bit' | 'changed' }
+  | { ok: false; why: 'unavailable'; reason: string }
+
+/**
+ * The one gate for switching a toggle on in a tab, the person's click (`tabs.pluginToggle`) and a default applied to a
+ * new tab alike: the toggle is in the window's live catalogue (its plugin runs in this window's host and declares it),
+ * the plugin has not called it unavailable, and `shown` (the bit the menu drew, or the one a default was ticked under)
+ * equals the bit the running manifest declares, so a switch that reads replies is never turned on under a choice made
+ * when it did not. Checked in this order, which the click's error texts follow.
+ */
+export function switchOnCheck(catalog: TabToggleCatalog, key: string, shown: unknown): SwitchOnCheck {
+  const item = catalog.items.find((i) => i.key === key)
+  if (item === undefined) return { ok: false, why: 'gone' }
+  if (item.unavailable !== undefined) return { ok: false, why: 'unavailable', reason: item.unavailable }
+  if (typeof shown !== 'boolean') return { ok: false, why: 'no-bit' }
+  if (shown !== item.replies) return { ok: false, why: 'changed' }
+  return { ok: true, item }
 }
 
 export function tabToggleKey(pluginId: string, toggleId: string): string {

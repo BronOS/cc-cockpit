@@ -124,21 +124,32 @@ describe("the strip's model", () => {
         pluginId: 'a.speak',
         caption: 'Speak',
         items: [
-          { key: 'a.speak/read', label: 'Read aloud', checked: true, replies: true },
+          { key: 'a.speak/read', label: 'Read aloud', checked: true, replies: true, defaultOn: false },
           // On already: it can always be switched off, so not disabled; greyed with the reason.
-          { key: 'a.speak/mark', label: 'Mark', checked: true, replies: false, unavailableReason: 'Install a voice' }
+          { key: 'a.speak/mark', label: 'Mark', checked: true, replies: false, defaultOn: false, unavailableReason: 'Install a voice' }
         ]
       },
-      { pluginId: 'b.other', caption: 'Other', items: [{ key: 'b.other/x', label: 'X', checked: false, replies: false }] }
+      { pluginId: 'b.other', caption: 'Other', items: [{ key: 'b.other/x', label: 'X', checked: false, replies: false, defaultOn: false }] }
     ])
     const off = toggleMenuSections(claudeTab(), catalog())
-    expect(off[0]!.items[1]).toEqual({ key: 'a.speak/mark', label: 'Mark', checked: false, replies: false, disabledReason: 'Install a voice' })
+    expect(off[0]!.items[1]).toEqual({ key: 'a.speak/mark', label: 'Mark', checked: false, replies: false, defaultOn: false, disabledReason: 'Install a voice' })
   })
 
   it('a switch that is on while its toggle is unavailable stays checked and enabled, greyed with the reason', () => {
     const tab = claudeTab({ pluginToggles: [{ key: 'a.speak/mark', replies: false }] })
     const mark = toggleMenuSections(tab, catalog())[0]!.items[1]!
-    expect(mark).toEqual({ key: 'a.speak/mark', label: 'Mark', checked: true, replies: false, unavailableReason: 'Install a voice' })
+    expect(mark).toEqual({ key: 'a.speak/mark', label: 'Mark', checked: true, replies: false, defaultOn: false, unavailableReason: 'Install a voice' })
+  })
+
+  it('"Turn on in new tabs" is ticked only for a default under the bit the toggle declares now, and never touches the switch', () => {
+    const cat = catalog({ defaults: [{ key: 'a.speak/read', replies: true }, { key: 'b.other/x', replies: true }, { key: 'gone.x/y', replies: false }] })
+    const items = toggleMenuSections(claudeTab(), cat).flatMap((s) => s.items)
+    expect(items.map((i) => [i.key, i.defaultOn, i.checked])).toEqual([
+      ['a.speak/read', true, false],
+      ['a.speak/mark', false, false],
+      // Ticked under replies: true, the toggle now declares false: not a default as it stands.
+      ['b.other/x', false, false]
+    ])
   })
 
   it('a switch stored under another replies bit shows off, with no marker', () => {
@@ -180,10 +191,18 @@ describe('main\'s channels', () => {
         if (on) stored.push({ key, replies })
         return on
       }),
-      markerClick: vi.fn(() => true)
+      markerClick: vi.fn(() => true),
+      setDefault: vi.fn((key: string, on: boolean, replies: boolean) => {
+        const at = defaults.findIndex((t) => t.key === key)
+        if (at >= 0) defaults.splice(at, 1)
+        if (on) defaults.push({ key, replies })
+        return on
+      })
     }
     registerToggleHandlers(router, deps)
   }
+  const defaults: TabToggleOn[] = []
+  beforeEach(() => void defaults.splice(0))
 
   it("stores main's replies bit, and refuses a switch-on whose shown bit is stale or missing", () => {
     setup()
@@ -219,15 +238,43 @@ describe('main\'s channels', () => {
   it('refuses a browser view, a guest and server mode on every channel', () => {
     const remote = { viewId: 'v1', who: 'owner', remote: true } as unknown as CallView
     const guest = { viewId: 'v2', who: { guest: 'g' }, remote: true } as unknown as CallView
+    // A desktop-bound view that is somehow not the owner's (fail closed: `who` decides, never `remote` alone).
+    const notOwner = { viewId: 'desktop', who: { guest: 'g' }, remote: false } as unknown as CallView
     setup()
-    for (const view of [remote, guest]) {
+    for (const view of [remote, guest, notOwner]) {
       expect(() => call('tabToggles.list', undefined, view)).toThrow(/only the desktop window/)
       expect(() => call('tabs.pluginToggle', { tabId: 't1', key: 'a.speak/read', on: true }, view)).toThrow(/only the desktop window/)
       expect(() => call('tabToggles.click', { tabId: 't1', key: 'a.speak/read' }, view)).toThrow(/only the desktop window/)
+      expect(() => call('tabToggles.setDefault', { key: 'a.speak/read', on: true, replies: true }, view)).toThrow(/only the desktop window/)
+      expect(() => call('tabToggles.setDefault', { key: 'a.speak/read', on: false }, view)).toThrow(/only the desktop window/)
     }
     setup(true)
     expect(() => call('tabToggles.list', undefined)).toThrow(/only the desktop window/)
     expect(() => call('tabs.pluginToggle', { tabId: 't1', key: 'a.speak/read', on: false })).toThrow(/only the desktop window/)
+    expect(() => call('tabToggles.setDefault', { key: 'a.speak/read', on: true, replies: true })).toThrow(/only the desktop window/)
+    expect(deps.setToggle).not.toHaveBeenCalled()
+    expect(deps.setDefault).not.toHaveBeenCalled()
+  })
+
+  it("records a default with main's bit, refuses an unknown key or a stale or missing bit, and never touches a tab", () => {
+    setup()
+    expect(() => call('tabToggles.setDefault', { key: 'a.speak/read', on: true, replies: false })).toThrow(/changed since the menu showed it/)
+    expect(() => call('tabToggles.setDefault', { key: 'a.speak/read', on: true })).toThrow(/replies must be/)
+    expect(() => call('tabToggles.setDefault', { key: 'gone.plugin/read', on: true, replies: false })).toThrow(/not available/)
+    expect(() => call('tabToggles.setDefault', { key: 'bad key', on: true, replies: false })).toThrow(/key must be/)
+    expect(() => call('tabToggles.setDefault', { key: 'a.speak/read', on: 'yes', replies: true })).toThrow(/on must be/)
+    expect(deps.setDefault).not.toHaveBeenCalled()
+    expect(call('tabToggles.setDefault', { key: 'a.speak/read', on: true, replies: true })).toBe(true)
+    // Unavailable is the plugin's passing state: the default is recorded, and each new tab's gate skips it meanwhile.
+    expect(call('tabToggles.setDefault', { key: 'a.speak/mark', on: true, replies: false })).toBe(true)
+    expect(defaults).toEqual([
+      { key: 'a.speak/read', replies: true },
+      { key: 'a.speak/mark', replies: false }
+    ])
+    // Removing needs only the key, the plugin gone included.
+    expect(call('tabToggles.setDefault', { key: 'gone.plugin/read', on: false })).toBe(false)
+    expect(call('tabToggles.setDefault', { key: 'a.speak/read', on: false })).toBe(false)
+    expect(defaults).toEqual([{ key: 'a.speak/mark', replies: false }])
     expect(deps.setToggle).not.toHaveBeenCalled()
   })
 })

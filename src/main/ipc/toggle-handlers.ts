@@ -1,15 +1,15 @@
 // The tab menu's plugin switches (design.md §3 "Plugin tab toggles", shared/tab-toggles.ts): the person's switch, the
-// menu's catalogue and the marker's click, from a project window's shell page. Apart from router.ts like the room
+// person's "Turn on in new tabs" default, the menu's catalogue and the marker's click, from a project window's shell page. Apart from router.ts like the room
 // strip's channels; wired in index.ts and nowhere else. host-api, hooks and the socket have no path here
 // (no-plugin-tab-toggle.test.ts): a switch a plugin could flip would let it read the replies of any tab.
 //
-// All three are REMOTE_CLASS `no` (the router refuses a browser view, so a guest, before this runs) and refused again
+// All four are REMOTE_CLASS `no` (the router refuses a browser view, so a guest, before this runs) and refused again
 // here for anyone but the owner's desktop page, and in server mode, where nothing is ever delivered (the sound would
 // play on the server). The key the menu sends is what it showed; main checks it again against its own catalogue
 // (the plugin runs in this window's host and declares the toggle), so a request that waited while the plugin went
 // switches nothing on.
 import type { TabToggleCatalog, TabToggleOn } from '../../shared/tab-toggles'
-import { splitTabToggleKey } from '../../shared/tab-toggles'
+import { splitTabToggleKey, switchOnCheck } from '../../shared/tab-toggles'
 import { fields, isOwner, tabIdOf, type CallView, type IpcRouter } from './router'
 
 export interface ToggleHandlerDeps {
@@ -23,6 +23,11 @@ export interface ToggleHandlerDeps {
   setToggle(projectId: string, tabId: string, key: string, on: boolean, replies: boolean): boolean
   /** HostManager.markerClick: the click to the switch's plugin. */
   markerClick(projectId: string, tabId: string, key: string): boolean
+  /**
+   * TabToggleDefaults.setTabToggleDefault: record (`on`) or remove the app-wide "Turn on in new tabs" default for `key`
+   * with main's `replies` bit, then send every project window its catalogue again (the defaults are app-wide).
+   */
+  setDefault(key: string, on: boolean, replies: boolean): boolean
 }
 
 export function registerToggleHandlers(router: IpcRouter, deps: ToggleHandlerDeps): void {
@@ -35,16 +40,31 @@ export function registerToggleHandlers(router: IpcRouter, deps: ToggleHandlerDep
     // Off always works, the plugin gone, off or unavailable included: a switch the person cannot turn off would be
     // worse than one they cannot turn on. Its replies bit does not matter any more.
     if (!on) return deps.setToggle(ctx.projectId, tabId, key, false, false)
-    const item = deps.catalog(ctx.projectId).items.find((i) => i.key === key)
-    if (item === undefined) throw new Error('tabs.pluginToggle: that plugin switch is not available in this window (stale request)')
-    if (item.unavailable !== undefined) throw new Error(`tabs.pluginToggle: ${item.unavailable}`)
     // The menu sends the `replies` bit it showed: an update that started (or stopped) reading replies between the
     // menu's draw and the click must not turn on a switch the person never saw (one that reads every reply of the tab).
-    const shown = fields('tabs.pluginToggle', payload).replies
-    if (typeof shown !== 'boolean') throw new Error('tabs.pluginToggle: replies must be true or false')
-    if (shown !== item.replies) throw new Error('tabs.pluginToggle: that plugin switch changed since the menu showed it (stale request)')
+    // switchOnCheck is the one gate, shared with a default applied to a new tab (tab-toggle-defaults.ts).
+    const check = switchOnCheck(deps.catalog(ctx.projectId), key, fields('tabs.pluginToggle', payload).replies)
+    if (!check.ok) throw new Error(`tabs.pluginToggle: ${refusalText(check)}`)
     // The replies bit stored is the manifest's as main read it (equal to what the menu showed, checked above).
-    return deps.setToggle(ctx.projectId, tabId, key, true, item.replies)
+    return deps.setToggle(ctx.projectId, tabId, key, true, check.item.replies)
+  })
+  // "Turn on in new tabs": the person's app-wide default for a switch, applied by main when the person opens a Claude
+  // tab from the desktop page (index.ts createTab), never to a tab a plugin, Claude, Ask, a guest or a browser opens.
+  // It never changes the switch of the tab whose menu it was ticked in. Removing always works (the plugin gone
+  // included). Recording needs the toggle in this window's catalogue under the bit the menu showed, like a click, but
+  // not that it is available now: unavailable is the plugin's passing state, and the creation gate checks it per tab.
+  router.handleProject('tabToggles.setDefault', (ctx, payload, view) => {
+    desktopOnly(deps.server, 'tabToggles.setDefault', view)
+    const on = fields('tabToggles.setDefault', payload).on
+    if (typeof on !== 'boolean') throw new Error('tabToggles.setDefault: on must be true or false')
+    const key = keyOf('tabToggles.setDefault', payload)
+    if (!on) return deps.setDefault(key, false, false)
+    const item = deps.catalog(ctx.projectId).items.find((i) => i.key === key)
+    if (item === undefined) throw new Error('tabToggles.setDefault: that plugin switch is not available in this window (stale request)')
+    const shown = fields('tabToggles.setDefault', payload).replies
+    if (typeof shown !== 'boolean') throw new Error('tabToggles.setDefault: replies must be true or false')
+    if (shown !== item.replies) throw new Error('tabToggles.setDefault: that plugin switch changed since the menu showed it (stale request)')
+    return deps.setDefault(key, true, item.replies)
   })
   router.handleProject('tabToggles.list', (ctx, _payload, view) => {
     desktopOnly(deps.server, 'tabToggles.list', view)
@@ -60,6 +80,20 @@ export function registerToggleHandlers(router: IpcRouter, deps: ToggleHandlerDep
     if (item === undefined || !on) return false
     return deps.markerClick(ctx.projectId, tabId, key)
   })
+}
+
+/** The click's error text for a refused switch-on (the texts it had before switchOnCheck). */
+function refusalText(check: Exclude<ReturnType<typeof switchOnCheck>, { ok: true }>): string {
+  switch (check.why) {
+    case 'gone':
+      return 'that plugin switch is not available in this window (stale request)'
+    case 'unavailable':
+      return check.reason
+    case 'no-bit':
+      return 'replies must be true or false'
+    case 'changed':
+      return 'that plugin switch changed since the menu showed it (stale request)'
+  }
 }
 
 /** A `<pluginId>/<toggleId>` key from a payload; anything else is refused. */

@@ -1788,8 +1788,17 @@ export interface TabHandlerDeps {
    * `windowId` is the asking window (main's, from the sender): create and restart wait for the
    * login env first and must refuse when that window closed meanwhile. null: a command entry
    * that opens as an overlay, which went on `windowId`'s overlay stack instead of the tab strip.
+   * `from: 'desktop'`: the owner's desktop page asked (the router decided it from the view it bound: not remote, the
+   * owner), so a new Claude tab may start with the person's "Turn on in new tabs" defaults; absent for a browser view
+   * and a guest, whose tabs start with every plugin switch off. Never read from the payload.
    */
-  create(projectId: string, options: TabCreateRequest, windowId: number, guestId?: string): TabInfo | null | Promise<TabInfo | null>
+  create(
+    projectId: string,
+    options: TabCreateRequest,
+    windowId: number,
+    guestId?: string,
+    from?: 'desktop'
+  ): TabInfo | null | Promise<TabInfo | null>
   /** The user entries of the project's [+] menu (TabCommandsService.menu). */
   commands(projectId: string): TabCommandMenu
   close(projectId: string, tabId: string): void
@@ -1928,7 +1937,7 @@ export function registerTabHandlers(router: IpcRouter, tabs: TabHandlerDeps): vo
 
   router.handleProject('tabs.create', async (ctx, payload, view) => {
     const guestAccess = guestCall(view, 'tabs.create')
-    const tab = guestAccess ? await createGuestTab(ctx, payload, view, guestAccess) : await createTab(ctx, payload)
+    const tab = guestAccess ? await createGuestTab(ctx, payload, view, guestAccess) : await createTab(ctx, payload, view)
     if (tab) tabs.others?.(ctx.windowId, view.viewId, { channel: 'tabs.added', payload: tab })
     const guest = tab ? router.guestFilter(ctx, view) : undefined
     return guest && tab ? (guestTab(tab, guest) ?? null) : tab
@@ -1958,7 +1967,7 @@ export function registerTabHandlers(router: IpcRouter, tabs: TabHandlerDeps): vo
       (tabId) => tabs.close(ctx.projectId, tabId)
     )
   }
-  const createTab = (ctx: ProjectContext, payload: unknown): TabInfo | null | Promise<TabInfo | null> => {
+  const createTab = (ctx: ProjectContext, payload: unknown, view: CallView): TabInfo | null | Promise<TabInfo | null> => {
     const p = fields('tabs.create', payload)
     const kind = p.kind
     // Split right / down (create and place in one step): only the shape is checked here; the anchor
@@ -1993,7 +2002,11 @@ export function registerTabHandlers(router: IpcRouter, tabs: TabHandlerDeps): vo
     if (kind === 'shell') {
       return tabs.create(ctx.projectId, { kind, ...(cwd === undefined ? {} : { cwd }), ...withBeside, ...withDock }, ctx.windowId)
     }
-    return tabs.create(ctx.projectId, cwd === undefined ? { kind, ...withBeside } : { kind, cwd, ...withBeside }, ctx.windowId)
+    // The person's own Claude tab on the desktop page may start with their "Turn on in new tabs" switches (main picks
+    // and gates them, index.ts createTab); a browser view's starts off, like every tab main or a plugin opens.
+    const options: TabCreateRequest = cwd === undefined ? { kind, ...withBeside } : { kind, cwd, ...withBeside }
+    if (!view.remote && isOwner(view)) return tabs.create(ctx.projectId, options, ctx.windowId, undefined, 'desktop')
+    return tabs.create(ctx.projectId, options, ctx.windowId)
   }
 
   router.handleProject('tabs.close', (ctx, payload, view) => {

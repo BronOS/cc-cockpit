@@ -225,7 +225,8 @@ export interface TabInfo {
   room?: TabRoom
   /**
    * A Claude tab's plugin switches that are on, each with the `replies` bit it was switched on under
-   * (shared/tab-toggles.ts): set only by the person's `tabs.pluginToggle` from this window, kept for restore. The
+   * (shared/tab-toggles.ts): set only by the person's `tabs.pluginToggle` from this window, or at creation from the
+   * person's "Turn on in new tabs" defaults when the person opened the tab from the desktop page; kept for restore. The
    * desktop page draws a switch from the catalogue (`tabToggles.list`) and this; browser views draw none, and the
    * guest filter strips it.
    */
@@ -1977,6 +1978,13 @@ export interface IpcInvokeMap {
   /** A click on a switch's marker on a tab: told to the plugin (ctx.tabToggles.onMarkerClick) when the switch is on there. */
   'tabToggles.click': { req: { tabId: string; key: string }; res: boolean }
   /**
+   * The person's "Turn on in new tabs" for a switch (main/tabs/tab-toggle-defaults.ts): app-wide, applied by main only
+   * to a Claude tab the person opens from the desktop page. `replies` is the bit the menu showed (checked like
+   * `tabs.pluginToggle`'s); `off` needs only the key. The desktop page's top frame only (`no`). Answers whether it is
+   * a default now; every project window gets `tabToggles.changed` with the new `defaults`.
+   */
+  'tabToggles.setDefault': { req: { key: string; on: boolean; replies?: boolean }; res: boolean }
+  /**
    * The held badge's click: the room pointer through the send gate as the person's own act, or why it did not go in.
    * `overDraft`: the person's "Deliver anyway" after a `draft` answer (the pointer is added to what is in the box).
    * `room`: the membership the badge was drawn for; a tab now in another room (or none) answers `no-room`.
@@ -2589,6 +2597,7 @@ export const INVOKE_CHANNELS = [
   'tabs.pluginToggle',
   'tabToggles.list',
   'tabToggles.click',
+  'tabToggles.setDefault',
   'rooms.deliverHeld',
   'rooms.view',
   'rooms.doc',
@@ -3071,6 +3080,8 @@ export const REMOTE_CLASS: Readonly<Record<InvokeChannel | EventChannel, RemoteC
   'tabs.pluginToggle': 'no',
   'tabToggles.list': 'no',
   'tabToggles.click': 'no',
+  // The person's default for new tabs: written app-wide and applied to the desktop's new tabs, so the desktop's alone.
+  'tabToggles.setDefault': 'no',
   'rooms.deliverHeld': 'adapted',
   // The room view (design-rooms.md §5): reading is allowed to browsers (message text included, the person's record),
   // and so is a changed room's id. Pause, Resume and Remove are the person's acts: from a browser only in server mode,

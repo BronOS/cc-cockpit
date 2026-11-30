@@ -364,6 +364,13 @@ export interface AppSettings {
    */
   pluginLimitsGlobal?: unknown
   /**
+   * The person's "Turn on in new tabs" plugin switches (design.md §3 "Plugin tab toggles"), as `{ key, replies }`
+   * entries: written only from the desktop page's `tabToggles.setDefault`, dropped on uninstall, applied by main to a
+   * Claude tab the person opens from the desktop page. User-writable: read through `readTabToggleDefaults`
+   * (main/tabs/tab-toggle-defaults.ts). Absent = every new tab starts with all switches off.
+   */
+  tabToggleDefaults?: unknown
+  /**
    * The one-time migration to global values ran (main/settings/project-defaults-migration.ts): stored
    * project values equal to their schema default were dropped, so they use the global value.
    */

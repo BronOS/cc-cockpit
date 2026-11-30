@@ -328,6 +328,13 @@ export interface CreateTabOptions {
    * session's own, session-options.ts).
    */
   resumeId?: string
+  /**
+   * The switches a new Claude tab starts with, from the person's "Turn on in new tabs" defaults
+   * (tab-toggle-defaults.ts defaultsToApply, already through the click's gate). Passed ONLY by index.ts's createTab
+   * for the person's own `tabs.create` on the desktop page (no-plugin-tab-toggle.test.ts); every other open starts
+   * off. A Claude tab only, never a guest's or a resume's.
+   */
+  defaultToggles?: readonly TabToggleOn[]
 }
 
 /** A command tab's own copy of its new-tab menu entry (TabCommandsService.resolve). */
@@ -476,8 +483,9 @@ interface Tab {
   /** A restored room member: the session registry's entry is born typed (TabEvent.typed). Never saved. */
   restoredMember?: true
   /**
-   * Kind 'claude' only: the plugin switches the person turned on in the tab (setPluginToggle, the only writer), each
-   * with the `replies` bit of the manifest it was switched on under; saved and restored with the tab.
+   * Kind 'claude' only: the plugin switches the person turned on in the tab (setPluginToggle, the only writer on an
+   * open tab) or that it started with from the person's defaults (create's `defaultToggles`), each with the `replies`
+   * bit of the manifest it was switched on under; saved and restored with the tab.
    */
   toggles?: TabToggleOn[]
   /** Any kind: the view the person last typed in (TabInfo.typedBy); not saved, the views are gone after a restart. */
@@ -685,7 +693,7 @@ export class TabManager {
   }
 
   /** Start a tab. Throws (and creates nothing) for an unknown project, a bad cwd or a failed spawn. */
-  create(projectId: string, { kind, cwd, prompt, model, effort, env, openedByGuest, dock, resumeId }: CreateTabOptions): TabInfo {
+  create(projectId: string, { kind, cwd, prompt, model, effort, env, openedByGuest, dock, resumeId, defaultToggles }: CreateTabOptions): TabInfo {
     // Checked at run time as well: a command tab must come through createCommand, whose caller
     // looked the command up in main's settings, never through a kind someone passed along.
     if (kind !== 'claude' && kind !== 'shell') throw new Error('unknown tab kind')
@@ -700,6 +708,12 @@ export class TabManager {
       if (typeof resumeId !== 'string' || !SESSION_UUID.test(resumeId)) throw new Error('invalid Claude session id')
       if (prompt !== undefined || model !== undefined || effort !== undefined) throw new Error('a resumed tab takes no prompt, model or effort')
     }
+    if (defaultToggles !== undefined && (kind !== 'claude' || openedByGuest !== undefined || resumeId !== undefined)) {
+      throw new Error("only the person's new Claude tab starts with plugin switches on")
+    }
+    // Re-read like a saved tab's (a key once, capped): the caller gated each against the live catalogue.
+    const startToggles =
+      defaultToggles === undefined ? [] : savedTabToggles(defaultToggles.map((t) => t.key), defaultToggles.filter((t) => t.replies).map((t) => t.key))
     // All or nothing, as host-api: a new tab is never started with part of what was asked.
     const checkedEnv = checkSessionEnv(env)
     if (!checkedEnv.ok) throw new Error(checkedEnv.reason)
@@ -710,7 +724,9 @@ export class TabManager {
       ...(checkedEnv.env === undefined || Object.keys(checkedEnv.env).length === 0 ? {} : { env: checkedEnv.env }),
       ...guestTag(openedByGuest),
       ...(dock === undefined ? {} : { dock }),
-      ...(resumeId === undefined ? {} : { resumeId })
+      ...(resumeId === undefined ? {} : { resumeId }),
+      // Before start(), as a restored tab's: the registry's entry is born with them (SessionInfo.toggles, replies).
+      ...(startToggles.length > 0 ? { toggles: startToggles } : {})
     })
     this.changed(projectId)
     return out
@@ -1225,7 +1241,8 @@ export class TabManager {
   /**
    * The person's plugin switch on a Claude tab of `projectId` (design.md §3 "Plugin tab toggles"): `key` is
    * `<pluginId>/<toggleId>`, `replies` the bit of the manifest the person switched it on under (main read it, never
-   * the payload). The ONLY writer, reached from the shell page's `tabs.pluginToggle` alone (toggle-handlers.ts checked
+   * the payload). The ONLY writer on an open tab (a new tab of the person's may start with their defaults, create's
+   * `defaultToggles`), reached from the shell page's `tabs.pluginToggle` alone (toggle-handlers.ts checked
    * the plugin runs here and declares the toggle before an `on`), like setFlag: a switch a plugin, hook or `ccc` could
    * set would let a plugin read the replies of any tab. Throws for a tab of another project and for another kind.
    * Saved with the tab, told to the registry (SessionInfo.toggles) and to every view. Returns whether it is on now.

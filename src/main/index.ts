@@ -209,6 +209,8 @@ import {
   registerPluginLimitsHandlers
 } from './socket/handlers'
 import { appJsonLimitsStorage, PluginLimitsStore } from './plugins/plugin-limits'
+import { defaultsToApply, TabToggleDefaults } from './tabs/tab-toggle-defaults'
+import type { TabToggleCatalog } from '../shared/tab-toggles'
 import { registerWebHandlers, webHandlerDeps } from './socket/web-handlers'
 import { pluginConfigView, setPluginConfig, useGlobalConfig, type PluginConfigDeps } from './settings/plugin-config'
 import { SocketServer, type TokenOwner } from './socket/socket-server'
@@ -685,12 +687,14 @@ function start(server: boolean): void {
     notes: { removePlugin: (pluginId) => notesRef.current?.removePlugin(pluginId) },
     asks: { removePlugin: (pluginId) => asksRef.current?.removePlugin(pluginId) },
     // Its tab switches leave every open tab, every plan still queued for restore and every project record, open or not
-    // (`tabs` and `restorer` are defined further down; this only runs on an uninstall).
+    // (`tabs`, `restorer` and `toggleDefaults` are defined further down; this only runs on an uninstall).
     tabToggles: {
       removePlugin: (pluginId) => {
         tabs.dropPluginToggles(pluginId)
         restorer.dropPluginToggles(pluginId)
         registry.dropPluginToggles(pluginId)
+        // Its "Turn on in new tabs" defaults too (app.json), and every window's menu then.
+        if (toggleDefaults.removePlugin(pluginId)) sendToggleCatalogs()
       }
     },
     revocation: (plugin) => marketplace.revocationFor(plugin),
@@ -2294,6 +2298,10 @@ function start(server: boolean): void {
     storage: appJsonLimitsStorage(registry.app),
     known: (pluginId) => plugins.get(pluginId) !== undefined
   })
+  // The person's "Turn on in new tabs" plugin switches (design.md §3 "Plugin tab toggles", tabs/tab-toggle-defaults.ts):
+  // `app.json` › `tabToggleDefaults`, written only by the desktop page's `tabToggles.setDefault` (registerToggleHandlers
+  // below) and swept on uninstall; read at each of the person's desktop `tabs.create` (createTab below).
+  const toggleDefaults = new TabToggleDefaults(registry.app)
   // Rooms (design-rooms.md, rooms/room-service.ts): messages and shared docs between Claude tabs. The service owns the
   // room registry, the doc store, the delivery and the Stop decision; the tab manager (`tabs`, defined below, reached
   // only once a tab exists) keeps the saved membership and the person's mark. Loaded now, before any window restores
@@ -3982,13 +3990,13 @@ function start(server: boolean): void {
       const keys = new Map(commands.view(projectId).commands.map((c) => [c.id, c.key]))
       return menuWithKeys(tabCommands.menu(projectId), (id) => keys.get(id))
     },
-    create: async (projectId, options, windowId, guestId) => {
+    create: async (projectId, options, windowId, guestId, from) => {
       await spawnReady
       requireWindow(projectId, windowId)
       // Split right / down: created and placed beside the anchor under one snapshot; a refused
       // placement leaves the tab plain (D15), an overlay entry is never placed. A guest's tab (claude or shell
       // only, the router's check) is tagged with the guest (D-21: its cap and its close without asking).
-      return tabGroups.createBeside(projectId, options.beside, () => createTab(projectId, options, windowId, guestId)).tab
+      return tabGroups.createBeside(projectId, options.beside, () => createTab(projectId, options, windowId, guestId, from === 'desktop')).tab
     },
     restart: async (projectId, tabId, windowId) => {
       await spawnReady
@@ -4012,16 +4020,30 @@ function start(server: boolean): void {
   // and the socket handlers reach neither TabManager.setPluginToggle nor the marker (no-plugin-tab-toggle.test.ts).
   registerToggleHandlers(router, {
     server,
-    catalog: (projectId) => hosts.tabToggleCatalog(projectId),
+    catalog: (projectId) => toggleCatalogOf(projectId),
     togglesOf: (projectId, tabId) => tabs.pluginTogglesOf(projectId, tabId),
     setToggle: (projectId, tabId, key, on, replies) => tabs.setPluginToggle(projectId, tabId, key, on, replies),
-    markerClick: (projectId, tabId, key) => hosts.markerClick(projectId, tabId, key)
+    markerClick: (projectId, tabId, key) => hosts.markerClick(projectId, tabId, key),
+    // The person's "Turn on in new tabs" (tab-toggle-defaults.ts, its one writer): app-wide, so every window's menu.
+    setDefault: (key, on, replies) => {
+      const now = toggleDefaults.setTabToggleDefault(key, on, replies)
+      sendToggleCatalogs()
+      return now
+    }
   })
+  /** The window's catalogue with the person's defaults, for the desktop page's menu (its tick). */
+  function toggleCatalogOf(projectId: string): TabToggleCatalog {
+    return { ...hosts.tabToggleCatalog(projectId), defaults: toggleDefaults.list() }
+  }
   // The window's catalogue to its desktop page (REMOTE_CLASS `no` keeps it off browser views, so off guests); never in
   // server mode, where the hidden page is nobody's screen. A function declaration: the host manager calls it earlier.
   function sendToggleCatalog(projectId: string): void {
     if (server) return
-    sendToProject(projectId, 'tabToggles.changed', hosts.tabToggleCatalog(projectId))
+    sendToProject(projectId, 'tabToggles.changed', toggleCatalogOf(projectId))
+  }
+  /** Every project window's catalogue again: the defaults are app-wide (a tick, an uninstall). */
+  function sendToggleCatalogs(): void {
+    for (const w of windows.projectWindows()) sendToggleCatalog(w.projectId)
   }
   // The room view (design-rooms.md §5): every call for a room of the sender's own project (RoomService.personRoom).
   registerRoomViewHandlers(router, {
@@ -4059,8 +4081,13 @@ function start(server: boolean): void {
     rename: (projectId, groupId, name) => tabGroups.rename(projectId, groupId, name),
     area: (projectId, viewId, geometry) => tabGroups.viewArea(projectId, viewId, geometry)
   })
-  /** A tab the person asked for (`tabs.create`), after the login env and the window check. */
-  function createTab(projectId: string, options: TabCreateRequest, windowId: number, openedByGuest?: string): TabInfo | null {
+  /**
+   * A tab the person asked for (`tabs.create`), after the login env and the window check. `person`: the owner's desktop
+   * page asked (the router's `from: 'desktop'`), so a Claude tab starts with the person's "Turn on in new tabs"
+   * switches that pass the click's gate now (tab-toggle-defaults.ts defaultsToApply; never in server mode, never a
+   * guest's). Read here with no await before the create, so the catalogue checked is the one the tab is born under.
+   */
+  function createTab(projectId: string, options: TabCreateRequest, windowId: number, openedByGuest?: string, person = false): TabInfo | null {
     if (options.kind === 'command') {
       // By id, from main's own settings, looked up after the wait: an entry deleted meanwhile
       // is refused rather than run from a stale menu. The entry also says tab or overlay.
@@ -4080,12 +4107,21 @@ function start(server: boolean): void {
         }
       })
     }
+    const defaultToggles = defaultsToApply({
+      server,
+      person,
+      kind: options.kind,
+      ...(openedByGuest !== undefined ? { openedByGuest } : {}),
+      defaults: toggleDefaults.list(),
+      catalog: hosts.tabToggleCatalog(projectId)
+    })
     // `beside` is not TabManager's: TabGroups places the tab once it exists (createBeside).
     return tabs.create(projectId, {
       kind: options.kind,
       ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
       ...(openedByGuest !== undefined ? { openedByGuest } : {}),
-      ...(options.kind === 'shell' && options.dock !== undefined ? { dock: options.dock } : {})
+      ...(options.kind === 'shell' && options.dock !== undefined ? { dock: options.dock } : {}),
+      ...(defaultToggles.length > 0 ? { defaultToggles } : {})
     })
   }
 

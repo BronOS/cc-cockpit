@@ -862,7 +862,8 @@ describe('registerTabHandlers', () => {
       // The tabs before the attach: the ones it restores are announced to the other views.
       ['list', PROJECT_A],
       ['attach', PROJECT_A, 1],
-      ['create', PROJECT_B, { kind: 'claude', cwd: 'sub' }, 2],
+      // The desktop page's own Claude tab: `from: 'desktop'` (main may apply the person's switch defaults).
+      ['create', PROJECT_B, { kind: 'claude', cwd: 'sub' }, 2, undefined, 'desktop'],
       // The closing tab's generation, for the window's other views (TabHandlerDeps.others).
       ['list', PROJECT_A],
       ['close', PROJECT_A, 't1'],
@@ -957,7 +958,26 @@ describe('registerTabHandlers', () => {
   it('never forwards a prompt from the renderer', async () => {
     const { ipc, calls } = tabsSetup()
     await ipc.invoke('tabs.create', 11, [{ kind: 'claude', prompt: '--evil' }])
-    expect(calls).toEqual([['create', PROJECT_A, { kind: 'claude' }, 1]])
+    expect(calls).toEqual([['create', PROJECT_A, { kind: 'claude' }, 1, undefined, 'desktop']])
+  })
+
+  it("marks only the desktop page's own create as the person's (switch defaults); a browser view's and the payload's never", async () => {
+    const { ipc, router, calls } = tabsSetup()
+    const web = webCaller({ kind: 'project', windowId: 1, projectId: PROJECT_A }, 'web:3', 'owner')
+    // Whatever the page says about switches or where it is, main decides from the view it bound.
+    const sneaky = { kind: 'claude', pluginToggles: [{ key: 'a.one/read', replies: true }], defaultToggles: ['a.one/read'], from: 'desktop' }
+    await router.dispatch(web, 'tabs.create', sneaky)
+    await ipc.invoke('tabs.create', 11, [sneaky])
+    await ipc.invoke('tabs.create', 11, [{ kind: 'shell' }])
+    expect(calls).toEqual([
+      ['create', PROJECT_A, { kind: 'claude' }, 1],
+      ['create', PROJECT_A, { kind: 'claude' }, 1, undefined, 'desktop'],
+      // Only a Claude tab has switches: a shell's create carries no mark.
+      ['create', PROJECT_A, { kind: 'shell' }, 1]
+    ])
+    // From a sub-frame of the desktop page (a plugin panel): refused before any create.
+    await expect(ipc.invoke('tabs.create', 11, [{ kind: 'claude' }], { parent: {}, url: APP_PAGE })).rejects.toThrow(/refused/)
+    expect(calls).toHaveLength(3)
   })
 
   it('refuses the picker window and unknown senders', async () => {

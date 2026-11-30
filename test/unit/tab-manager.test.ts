@@ -1966,6 +1966,41 @@ describe('plugin switches', () => {
     expect(tabs.pluginTogglesOf(B, two.id)).toEqual([])
   })
 
+  it("the person's new Claude tab starts with the defaults it is given (index.ts's createTab alone passes them)", () => {
+    const tabs = manager()
+    const tab = tabs.create(A, {
+      kind: 'claude',
+      defaultToggles: [
+        { key: 'a.one/read', replies: true },
+        { key: 'a.one/read', replies: false },
+        { key: 'a.two/mark', replies: false }
+      ]
+    })
+    // Born with them, a key once (the first): the info, main's mirror and the saved record all carry them.
+    expect(tab.pluginToggles).toEqual([
+      { key: 'a.one/read', replies: true },
+      { key: 'a.two/mark', replies: false }
+    ])
+    expect(tabs.pluginTogglesOf(A, tab.id)).toEqual(tab.pluginToggles)
+    // Every other create starts with all switches off, as before.
+    const plain = tabs.create(A, { kind: 'claude' })
+    expect(plain.pluginToggles).toBeUndefined()
+    expect(tabs.pluginTogglesOf(A, plain.id)).toEqual([])
+    const none = tabs.create(A, { kind: 'claude', defaultToggles: [] })
+    expect(none.pluginToggles).toBeUndefined()
+  })
+
+  it('refuses defaults on a shell tab, a guest\'s tab and a resume, creating nothing', () => {
+    const tabs = manager()
+    const d = [{ key: 'a.one/read', replies: true }]
+    expect(() => tabs.create(A, { kind: 'shell', defaultToggles: d })).toThrow(/only the person's new Claude tab/)
+    expect(() => tabs.create(A, { kind: 'claude', openedByGuest: 'g1', defaultToggles: d })).toThrow(/only the person's new Claude tab/)
+    expect(() => tabs.create(A, { kind: 'claude', resumeId: '123e4567-e89b-42d3-a456-426614174000', defaultToggles: d })).toThrow(
+      /only the person's new Claude tab/
+    )
+    expect(tabs.list(A)).toEqual([])
+  })
+
   it('a restored Claude tab comes back with its switches; the record keeps them', () => {
     const tabs = manager()
     const tab = tabs.restoreTab(A, { kind: 'claude', toggles: [{ key: 'a.one/read', replies: true }] })

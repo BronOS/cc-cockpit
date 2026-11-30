@@ -8,6 +8,10 @@
 // counts as on only while the catalogue has its toggle with the same `replies` it was switched on under: a plugin that
 // went, or an update that made a toggle start reading replies, shows it off until the person turns it on again (main
 // delivers by the same rule, reply-sink.ts and host-api.ts). Desktop page only: a browser view never gets the catalogue.
+//
+// Under each switch a second checkbox, "Turn on in new tabs", is the person's app-wide default (the catalogue's
+// `defaults`, main's tab-toggle-defaults.ts): ticked only while a default has the key under the bit the toggle declares
+// now, the rule main applies it by. It never touches the switch of the tab whose menu shows it.
 import type { TabInfo } from '../../shared/ipc'
 import { splitTabToggleKey, type TabToggleCatalog, type TabToggleIcon, type TabToggleItem } from '../../shared/tab-toggles'
 
@@ -24,6 +28,8 @@ export interface ToggleMenuItem {
    * checked and greyed with the reason, and still clickable, so the person can untick it (design.md §3).
    */
   unavailableReason?: string
+  /** "Turn on in new tabs" is ticked for this switch (a default under the toggle's current `replies` bit). */
+  defaultOn: boolean
 }
 
 export interface ToggleMenuSection {
@@ -66,6 +72,7 @@ export function toggleMenuSections(tab: TabInfo, catalog: TabToggleCatalog | nul
       label: item.title,
       checked,
       replies: item.replies,
+      defaultOn: (catalog.defaults ?? []).some((d) => d.key === item.key && d.replies === item.replies),
       ...(item.unavailable === undefined ? {} : checked ? { unavailableReason: item.unavailable } : { disabledReason: item.unavailable })
     })
   }
