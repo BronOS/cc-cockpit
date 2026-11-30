@@ -71,6 +71,10 @@ paths pasted into the prompt; owner and write guests, browser views and the desk
 through the real writer; Firefox and WebKit ran only the spike harness, never the app. Not run: the app on Firefox, Safari and iOS, a real
 Finder drop, a packaged Mac's remote window (native chooser, SSH tunnel, My own tunnel), Claude Code attaching an image from
 the pasted path, clipboard cases (Excel, Word, Copy image), a 1 GiB upload over the internet (the plan's Post-Completion list).
+A drop on a Claude or shell tab in the desktop window pastes the dropped paths instead (no upload: `terminalDropMode` in
+`renderer/tabs/terminal-drop.ts`, xterm's own `paste`, the preload's `pathForFile`, the one use of `webUtils`, pinned by
+`preload-bridge.test.ts`); design-upload.md §13 "Desktop drop". e2e `desktop-drop.spec.ts` (a DevTools drop of real paths)
+has run on macOS only; a real Finder drop is a hand check.
 
 The Terminal panel (the core panel `core/terminal`, bottom zone, closed at first: a strip of shell and command tabs that stay
 put across tabs; `TabRecord.dock: 'panel'`, `tabs.dock`, `tabs.panelSelected`, `main/tabs/dock.ts`, `TerminalPanelBody.tsx`;

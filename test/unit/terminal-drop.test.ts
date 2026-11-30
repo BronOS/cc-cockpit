@@ -5,6 +5,8 @@
 // (highlight, the drop as a click on the pane, the paste stopped before xterm), the shell's default
 // cancel of a `Files` drop nobody took, and the keys-off and paste seams the upload controller reads at
 // the paste. Plain Node: the container is an EventTarget, the events carry their fields by hand.
+// The desktop page's drop (no uploads there): a Claude or shell tab pastes the dropped paths, escaped and
+// refused by the upload paste's rule, through that terminal's own xterm `paste`.
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -12,19 +14,25 @@ import {
   cancelUnhandledFileDrops,
   DROP_TARGET_CLASS,
   droppedFiles,
+  droppedPaths,
+  DROP_REFUSED_NOTICE_ID,
+  dropRefusedNotice,
   onTerminalUpload,
   pastedFiles,
   registerTerminalPane,
   terminalPaneOf,
   terminalPasteMode,
   takesUploads,
+  terminalDropMode,
   terminalKeysOff,
+  pastesDroppedPaths,
   type ClipboardLike,
   type DropContainer
 } from '../../src/renderer/tabs/terminal-drop'
 import { KEYS_OFF_HELD, UploadController, type UploadControllerDeps, type UploadFile } from '../../src/renderer/web/upload-controller'
 import { UploadUi } from '../../src/renderer/notices/upload-model'
-import { pastedName } from '../../src/shared/uploads'
+import { pastedName, UPLOAD_PASTE_UNSAFE_TEXT } from '../../src/shared/uploads'
+import { Terminal } from '@xterm/xterm'
 
 const NOW = new Date(2026, 10, 22, 9, 5, 7)
 
@@ -319,5 +327,182 @@ describe('the paste seams: keys-off and the terminal (design §4.3)', () => {
     await upload()
     expect(calls).toEqual(['uploads.begin', 'uploads.paste'])
     expect(payloads).toEqual([{ uploadId: 'u1', bracketed: true }])
+  })
+})
+
+// ---------------------------------------------------------------------------------------------------
+// The desktop page: a drop pastes the paths (nothing is uploaded or copied).
+
+describe('which terminals take a drop, and how (TerminalView: terminalDropMode)', () => {
+  const mode = (o: Partial<Parameters<typeof terminalDropMode>[0]> = {}) =>
+    terminalDropMode({ kind: 'claude', panel: false, webShell: false, access: 'owner', hiddenPage: false, hasPathForFile: true, ...o })
+
+  it("the desktop page's Claude and shell tabs paste paths; the web shell's upload, as before", () => {
+    for (const kind of ['claude', 'shell'] as const) {
+      expect(pastesDroppedPaths(kind, false, false)).toBe(true)
+      expect(mode({ kind })).toBe('paths')
+      expect(mode({ kind, webShell: true })).toBe('upload')
+      expect(mode({ kind, webShell: true, access: 'write' })).toBe('upload')
+      // The web shell never pastes local paths, even if a bridge grew a pathForFile.
+      expect(pastesDroppedPaths(kind, true, false)).toBe(false)
+      expect(mode({ kind, webShell: true, access: 'read' })).toBeUndefined()
+    }
+  })
+
+  it('command tabs, page tabs, Terminal panel terminals and the hidden page take nothing; no pathForFile, nothing', () => {
+    expect(mode({ kind: 'command' })).toBeUndefined()
+    expect(mode({ kind: 'page' })).toBeUndefined()
+    expect(mode({ kind: 'shell', panel: true })).toBeUndefined()
+    expect(mode({ kind: 'shell', panel: true, webShell: true })).toBeUndefined()
+    expect(mode({ hiddenPage: true })).toBeUndefined()
+    expect(pastesDroppedPaths('claude', false, true)).toBe(false)
+    expect(mode({ hasPathForFile: false })).toBeUndefined()
+  })
+})
+
+describe('droppedPaths: every file item, folders too; a File with no path left out', () => {
+  it('keeps the drop order, takes a folder by its own File, skips string items and empty paths', () => {
+    const a = fakeFile('a.png')
+    const photos = fakeFile('photos', '')
+    const scripted = fakeFile('made.txt', 'text/plain')
+    const where = new Map<unknown, string>([
+      [a, '/Users/me/Desktop/a.png'],
+      [photos, '/Users/me/photos']
+    ])
+    const pathOf = vi.fn((f: unknown) => where.get(f) ?? '')
+    const folder = { kind: 'file', getAsFile: () => photos, webkitGetAsEntry: () => ({ isDirectory: true, name: 'photos' }) }
+    expect(droppedPaths({ items: [fileItem(a), stringItem, folder, fileItem(scripted)] }, pathOf)).toEqual(['/Users/me/Desktop/a.png', '/Users/me/photos'])
+    expect(pathOf).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe('attachTerminalEntry with paths: the desktop drop', () => {
+  function desktop(where: Record<string, string>) {
+    const el = container()
+    const order: string[] = []
+    const pasted: string[] = []
+    const refused: string[] = []
+    const uploads: string[] = []
+    // The upload sink is registered to prove a desktop drop never reaches it (the desktop page never registers one).
+    offs.push(onTerminalUpload((tabId) => void uploads.push(tabId)))
+    const off = attachTerminalEntry(el, {
+      tabId: 'tab-1',
+      select: () => void order.push('select'),
+      paths: {
+        pathOf: (f) => where[(f as { name: string }).name] ?? '',
+        paste: (text) => {
+          order.push('paste')
+          pasted.push(text)
+        },
+        refused: (reason) => void refused.push(reason)
+      }
+    })
+    offs.push(off)
+    return { el, order, pasted, refused, uploads }
+  }
+
+  it('pastes the escaped paths, separated by a space with one trailing space, after selecting the pane; nothing uploads', () => {
+    const { el, order, pasted, refused, uploads } = desktop({ 'Screenshot at 10.png': '/Users/me/Desktop/Screenshot at 10.png', 'b.pdf': "/tmp/it's (1)/b.pdf" })
+    el.dispatchEvent(event('dragover', { dataTransfer: filesDrag() }))
+    expect(el.classes.has(DROP_TARGET_CLASS)).toBe(true)
+    const drop = event('drop', { dataTransfer: filesDrag([fileItem(fakeFile('Screenshot at 10.png')), fileItem(fakeFile('b.pdf'))]) })
+    el.dispatchEvent(drop)
+    expect(drop.defaultPrevented).toBe(true)
+    expect(drop.stopped).toBe(true)
+    expect(order).toEqual(['select', 'paste'])
+    expect(pasted).toEqual(["/Users/me/Desktop/Screenshot\\ at\\ 10.png /tmp/it\\'s\\ \\(1\\)/b.pdf "])
+    expect(refused).toEqual([])
+    expect(uploads).toEqual([])
+    expect(el.classes.size).toBe(0)
+  })
+
+  it('a folder pastes its path (uploads skip folders)', () => {
+    const { el, pasted } = desktop({ photos: '/Users/me/My photos' })
+    const folder = { kind: 'file', getAsFile: () => fakeFile('photos', ''), webkitGetAsEntry: () => ({ isDirectory: true, name: 'photos' }) }
+    el.dispatchEvent(event('drop', { dataTransfer: filesDrag([folder]) }))
+    expect(pasted).toEqual(['/Users/me/My\\ photos '])
+  })
+
+  it('non-ASCII is kept as it is (a Cyrillic name, the U+202F of a macOS screenshot name)', () => {
+    const { el, pasted } = desktop({ 'a.png': '/Users/me/Снимок экрана 10.00.00 AM.png' })
+    el.dispatchEvent(event('drop', { dataTransfer: filesDrag([fileItem(fakeFile('a.png'))]) }))
+    expect(pasted).toEqual(['/Users/me/Снимок\\ экрана\\ 10.00.00 AM.png '])
+  })
+
+  it('a File with no path (made by a script) is ignored: still cancelled, nothing selected or pasted', () => {
+    const { el, order, refused, uploads } = desktop({})
+    const drop = event('drop', { dataTransfer: filesDrag([fileItem(fakeFile('made.png'))]) })
+    el.dispatchEvent(drop)
+    expect(drop.defaultPrevented).toBe(true)
+    expect(order).toEqual([])
+    expect(refused).toEqual([])
+    expect(uploads).toEqual([])
+  })
+
+  it('a path with a control, bidi or invisible character or a lone surrogate pastes nothing, not even the safe ones, and says why', () => {
+    for (const bad of ['/tmp/x\x1b[201~\r/a.png', '/tmp/‮gnp.exe', '/tmp/a​b.png', '/tmp/\ud800.png', '/tmp/tab\there.png']) {
+      const { el, order, pasted, refused } = desktop({ 'ok.png': '/tmp/ok.png', 'bad.png': bad })
+      el.dispatchEvent(event('drop', { dataTransfer: filesDrag([fileItem(fakeFile('ok.png')), fileItem(fakeFile('bad.png'))]) }))
+      expect(pasted, JSON.stringify(bad)).toEqual([])
+      expect(refused).toEqual([UPLOAD_PASTE_UNSAFE_TEXT])
+      // Still a click on the pane: the person dropped there.
+      expect(order).toEqual(['select'])
+      for (const off of offs.splice(0)) off()
+    }
+  })
+
+  it("the refusal's notice: one at a time, kept until dismissed, no Paste path and no Copy", () => {
+    const n = dropRefusedNotice(UPLOAD_PASTE_UNSAFE_TEXT)
+    expect(n).toEqual({ kind: 'result', id: DROP_REFUSED_NOTICE_ID, text: `Not pasted: ${UPLOAD_PASTE_UNSAFE_TEXT}`, sticky: true })
+    expect('held' in n || 'onPaste' in n).toBe(false)
+    const ui = new UploadUi()
+    ui.putNotice(n)
+    ui.putNotice(dropRefusedNotice(UPLOAD_PASTE_UNSAFE_TEXT))
+    expect(ui.get().notices).toHaveLength(1)
+  })
+
+  it("a file paste is left to xterm on the desktop (no uploads there)", () => {
+    const { el, uploads } = desktop({})
+    const paste = event('paste', { clipboardData: clipboard(['Files'], [fakeFile('image.png')]) })
+    el.dispatchEvent(paste)
+    expect(paste.defaultPrevented).toBe(false)
+    expect(paste.stopped).toBe(false)
+    expect(uploads).toEqual([])
+  })
+
+  it('a drag of text is left alone; the removal takes the drop off', () => {
+    const { el, pasted } = desktop({ 'a.png': '/a.png' })
+    const text = event('drop', { dataTransfer: { types: ['text/plain'], items: [] } })
+    el.dispatchEvent(text)
+    expect(text.defaultPrevented).toBe(false)
+    for (const off of offs.splice(0)) off()
+    el.dispatchEvent(event('drop', { dataTransfer: filesDrag([fileItem(fakeFile('a.png'))]) }))
+    expect(pasted).toEqual([])
+  })
+
+  it("through xterm's own paste: wrapped in bracketed-paste markers when the program asked for them, plain otherwise, never an Enter", async () => {
+    // The real xterm, unopened (no DOM): its `paste` normalises newlines, wraps when the mode is on and
+    // hands the text to onData (the terminal's way to `tabs.input`); then it clears its helper textarea,
+    // which an unopened terminal lacks, so a stand-in is set.
+    const run = async (bracketed: boolean): Promise<string[]> => {
+      const term = new Terminal({ allowProposedApi: true })
+      ;(term as unknown as { _core: { textarea: { value: string } } })._core.textarea = { value: '' }
+      const data: string[] = []
+      term.onData((d) => void data.push(d))
+      if (bracketed) await new Promise<void>((r) => term.write('\x1b[?2004h', r))
+      const el = container()
+      offs.push(
+        attachTerminalEntry(el, {
+          tabId: 't',
+          select: () => undefined,
+          paths: { pathOf: () => '/Users/me/a b.png', paste: (text) => term.paste(text), refused: () => undefined }
+        })
+      )
+      el.dispatchEvent(event('drop', { dataTransfer: filesDrag([fileItem(fakeFile('a.png'))]) }))
+      term.dispose()
+      return data
+    }
+    expect(await run(true)).toEqual(['\x1b[200~/Users/me/a\\ b.png \x1b[201~'])
+    expect(await run(false)).toEqual(['/Users/me/a\\ b.png '])
   })
 })

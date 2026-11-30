@@ -12,9 +12,20 @@
 //     session's own-act listener (terminal-session.ts), so the paste still counts as the person's act
 //     there (`stopPropagation` stops the event's way down to xterm's textarea, not the other listeners of
 //     this element), and xterm's own paste never sees it.
-//   - Plugin command tabs, page tabs, the desktop shell and a read guest's view take nothing
-//     (`takesUploads`): their drops fall to the shell's window-level cancel (`cancelUnhandledFileDrops`,
-//     §3.6), their pastes to xterm.
+//   - Plugin command tabs, page tabs and a read guest's view take nothing (`takesUploads`): their drops
+//     fall to the shell's window-level cancel (`cancelUnhandledFileDrops`, §3.6), their pastes to xterm.
+//
+// The desktop page has no uploads (nothing to copy: the file is already on this machine). There a drop on
+// a Claude or shell tab pastes the dropped files' and folders' paths into it, as Terminal.app does
+// (`pastesDroppedPaths`, the entry's `paths`): each path from the preload's `pathForFile` (Electron's
+// `webUtils.getPathForFile`; a page has no other way to it), escaped and refused by the upload paste's own
+// rule (shared/uploads.ts `pasteText`, design-upload.md §4.3), then handed to that tab's xterm `paste`,
+// so it is the person's own input exactly as Cmd+V would be: bracketed when the program asked for it, through
+// `tabs.input` (the tab becomes typed), never an Enter, and no `waiting` gate (nothing comes back later to
+// paste, unlike an upload). The drop counts as a click on the pane, as an upload's does. Its file pastes stay
+// xterm's. Command, page and Terminal panel tabs and server mode's hidden page take nothing; a drop the
+// desktop page takes nowhere does nothing (Electron does not navigate on a drop, and main's `will-navigate`
+// block, create-window.ts, stands behind it), so the desktop installs no window-level cancel.
 //
 // Module-level seams, as upload-request.ts's for panel frames: the upload controller (web/main.tsx, one
 // per page, outside React) registers the sink (`onTerminalUpload`), and TabsPane (inside React, remounted
@@ -26,8 +37,9 @@
 
 import { isFilesDrag, splitTransfer, type UploadTransferLike } from '../../sdk/panel-core'
 import type { TabKind } from '../../shared/types'
-import { pastedName } from '../../shared/uploads'
+import { pastedName, pasteText, UPLOAD_PASTE_UNSAFE_TEXT } from '../../shared/uploads'
 import type { ViewAccess } from '../../shared/views'
+import type { UploadNotice } from '../notices/upload-model'
 import type { UploadFile } from '../web/upload-controller'
 import { folderNamesForNotice } from '../web/upload-request'
 
@@ -37,6 +49,63 @@ export const DROP_TARGET_CLASS = 'terminal-drop-target'
 /** Whether a terminal of `kind` takes drops and file pastes in this view (§4.1): a Claude or shell tab of the web shell, not a read guest's. */
 export function takesUploads(kind: TabKind, webShell: boolean, access: ViewAccess): boolean {
   return webShell && access !== 'read' && (kind === 'claude' || kind === 'shell')
+}
+
+/**
+ * Whether a terminal of `kind` pastes dropped paths in this page: a Claude or shell tab of the desktop page
+ * (not the web shell, which uploads instead, and never server mode's hidden page, where nobody drops).
+ */
+export function pastesDroppedPaths(kind: TabKind, webShell: boolean, hiddenPage: boolean): boolean {
+  return !webShell && !hiddenPage && (kind === 'claude' || kind === 'shell')
+}
+
+/**
+ * A desktop drop's paths in drop order, read now (inside the `drop` event: after it the items are gone).
+ * Every file item, folders included (a terminal app pastes a folder's path too; `splitTransfer` would keep
+ * only its name). Items, not `files`, as `splitTransfer` reads them: a string item has no file. A File with no
+ * path (`pathOf` answers '': made by a script, not dropped from the OS) is left out.
+ */
+export function droppedPaths(transfer: UploadTransferLike, pathOf: (file: unknown) => string): string[] {
+  const paths: string[] = []
+  const items = transfer.items
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]
+    if (!item || item.kind !== 'file') continue
+    const file = item.getAsFile()
+    if (file === null || file === undefined) continue
+    const path = pathOf(file)
+    if (typeof path === 'string' && path !== '') paths.push(path)
+  }
+  return paths
+}
+
+/**
+ * What a drop on a terminal does in this page, TerminalView's one decision: an upload (the web shell's
+ * Claude and shell tabs, not a read view's), the paths pasted (the desktop page's, where the preload has
+ * `pathForFile`), or nothing (command and page tabs, a Terminal panel terminal: `panel`, hidden page).
+ */
+export function terminalDropMode(o: {
+  kind: TabKind
+  /** A Terminal panel terminal (TerminalView's `uploads` false, design-terminal-panel.md §13.17). */
+  panel: boolean
+  webShell: boolean
+  access: ViewAccess
+  hiddenPage: boolean
+  /** The preload's `pathForFile` is there (the desktop page only). */
+  hasPathForFile: boolean
+}): 'upload' | 'paths' | undefined {
+  if (o.panel) return undefined
+  if (takesUploads(o.kind, o.webShell, o.access)) return 'upload'
+  if (o.hasPathForFile && pastesDroppedPaths(o.kind, o.webShell, o.hiddenPage)) return 'paths'
+  return undefined
+}
+
+/** The id of the desktop's refused-drop notice: one at a time, a new refusal replaces it. */
+export const DROP_REFUSED_NOTICE_ID = 'terminal-drop-refused'
+
+/** The notice a refused desktop drop shows (`uploadUi`'s layer, which the desktop page draws too): no Paste path, no Copy. */
+export function dropRefusedNotice(reason: string): UploadNotice {
+  return { kind: 'result', id: DROP_REFUSED_NOTICE_ID, text: `Not pasted: ${reason}`, sticky: true }
 }
 
 /** A `File`, or what the shell needs of one (a fake in tests). */
@@ -161,10 +230,31 @@ export interface DropContainer extends EventTarget {
   contains?(other: unknown): boolean
 }
 
-/** A terminal that takes uploads: its tab, and the click a drop counts as (select the pane, take as a press). */
+/**
+ * The desktop's path drop as the view sets it up: the preload's `pathForFile` and where a refusal is said.
+ * The session adds the paste into its own terminal (`TerminalEntry.paths`).
+ */
+export interface PathDrop {
+  pathOf(file: unknown): string
+  refused(reason: string): void
+}
+
+/**
+ * A terminal that takes drops: its tab, and the click a drop counts as (select the pane, take as a press).
+ * With `paths` (the desktop page) a drop pastes the paths through `paste` (xterm's own, on that terminal)
+ * and a paste is left to xterm; without it a drop or a file paste is an upload.
+ */
 export interface TerminalEntry {
   tabId: string
   select(): void
+  paths?: PathDrop & { paste(text: string): void }
+}
+
+/** What TerminalView hands the session (`TerminalSession.attach`), which adds the paste. */
+export interface PaneEntry {
+  tabId: string
+  select(): void
+  paths?: PathDrop
 }
 
 type DragLike = Event & { dataTransfer?: (UploadTransferLike & { types?: ArrayLike<string>; dropEffect?: string }) | null; relatedTarget?: unknown }
@@ -203,6 +293,19 @@ export function attachTerminalEntry(container: DropContainer, entry: TerminalEnt
     if (!e.dataTransfer || !isFilesDrag(e.dataTransfer.types)) return
     e.preventDefault()
     e.stopPropagation()
+    const paths = entry.paths
+    if (paths) {
+      const dropped = droppedPaths(e.dataTransfer, paths.pathOf)
+      if (dropped.length === 0) return
+      entry.select()
+      // The upload paste's rule (design-upload.md §4.3): a control, bidi or invisible character or a lone
+      // surrogate anywhere in a path and nothing is pasted (an `ESC [201~` in a folder name would end the
+      // bracketed paste early and a later CR would submit the line). Nothing to offer instead: no Copy.
+      const text = pasteText(dropped)
+      if (text === null) paths.refused(UPLOAD_PASTE_UNSAFE_TEXT)
+      else paths.paste(text)
+      return
+    }
     const { files, folders } = droppedFiles(e.dataTransfer)
     if (!handler || (files.length === 0 && folders.length === 0)) return
     entry.select()
@@ -228,7 +331,8 @@ export function attachTerminalEntry(container: DropContainer, entry: TerminalEnt
   container.addEventListener('dragleave', onDragLeave, opts)
   container.addEventListener('drop', onDrop, opts)
   container.addEventListener('dragend', onDragEnd, opts)
-  container.addEventListener('paste', onPaste, opts)
+  // The desktop's file paste stays xterm's (no uploads there).
+  if (!entry.paths) container.addEventListener('paste', onPaste, opts)
   return () => {
     highlight(false)
     listening.abort()

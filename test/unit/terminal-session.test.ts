@@ -715,7 +715,10 @@ const drop = (await import('../../src/renderer/tabs/terminal-drop')) as {
   onTerminalUpload(fn: (tabId: string, files: readonly unknown[], opts: unknown) => void): () => void
 }
 type EntrySession = Session & {
-  attach(container: HTMLElement, entry?: { tabId: string; select(): void }): void
+  attach(
+    container: HTMLElement,
+    entry?: { tabId: string; select(): void; paths?: { pathOf(file: unknown): string; refused(reason: string): void } }
+  ): void
   detach(): void
   pasteMode(): { bracketed: boolean } | undefined
 }
@@ -803,6 +806,48 @@ describe('the uploads entry on a terminal', () => {
     expect(reg.pasteMode('t')).toEqual({ bracketed: false })
     reg.disposeAll()
     expect(reg.pasteMode('t')).toBeUndefined()
+  })
+})
+
+// The desktop page's drop (terminal-drop.ts, the entry's `paths`): the dropped paths go into this terminal
+// through xterm's own `paste`, as the person's Cmd+V would, after the drop's click on the pane.
+describe('the desktop path drop on a terminal', () => {
+  const pathDrop = (name: string): Event =>
+    Object.assign(new Event('drop', { cancelable: true }), {
+      dataTransfer: { types: ['Files'], items: [{ kind: 'file', getAsFile: () => ({ name }) }] }
+    })
+
+  it("pastes through xterm's paste after the pane's select; a file paste stays xterm's", () => {
+    const { s, term, container } = session(false)
+    const t = term as unknown as { pasted: string[] }
+    const order: string[] = []
+    ;(s as unknown as EntrySession).attach(container, {
+      tabId: 't1',
+      select: () => void order.push('select'),
+      paths: { pathOf: (f) => `/Users/me/${(f as { name: string }).name}`, refused: () => void order.push('refused') }
+    })
+    const e = pathDrop('a b.png')
+    container.dispatchEvent(e)
+    expect(e.defaultPrevented).toBe(true)
+    expect(order).toEqual(['select'])
+    expect(t.pasted).toEqual(['/Users/me/a\\ b.png '])
+    const paste = Object.assign(new Event('paste', { cancelable: true }), { clipboardData: { types: ['Files'], files: [{ name: 'i.png' }] } })
+    container.dispatchEvent(paste)
+    expect(paste.defaultPrevented).toBe(false)
+  })
+
+  it('a disposed terminal pastes nothing; a detach takes the drop off', () => {
+    const { s, term, container } = session(false)
+    const t = term as unknown as { pasted: string[] }
+    const es = s as unknown as EntrySession
+    es.attach(container, { tabId: 't1', select: () => undefined, paths: { pathOf: () => '/a.png', refused: () => undefined } })
+    es.detach()
+    container.dispatchEvent(pathDrop('a.png'))
+    expect(t.pasted).toEqual([])
+    es.attach(container, { tabId: 't1', select: () => undefined, paths: { pathOf: () => '/a.png', refused: () => undefined } })
+    s.dispose()
+    container.dispatchEvent(pathDrop('a.png'))
+    expect(t.pasted).toEqual([])
   })
 })
 

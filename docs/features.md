@@ -164,6 +164,13 @@ behind it are in [design.md](design.md).
   server's browsers can.
 - Sending text into a session through a gate (see limitations), with queueing while Claude is busy.
 - Typing in a Claude tab takes it over from plugins: once you type or paste there, plugins can no longer send text into it and their queued texts are dropped (clicks, focus and terminal replies do not count; Discuss with Claude still works).
+- Drop files or folders from Finder or your file manager on a Claude or shell tab in the desktop window and their paths are
+  pasted into it, as Terminal.app does: absolute, backslash-escaped for a shell (an ASCII space and the shell characters;
+  other characters, a screenshot name's narrow space included, stay as they are), separated by a space with one after the
+  last, and no Enter. Nothing is copied. It is your own paste, as Cmd+V would be (the tab counts as typed in, and it works
+  whatever Claude is doing, a permission question included, as your keys do); the drop also selects the pane. A path with
+  a control, bidi or invisible character is not pasted and a notice says why. Command, page and Terminal panel tabs take
+  no drops. In a browser view or a remote server's window a drop on a tab uploads instead (see "Web access" › "Uploads").
 - Zones with movable, collapsible panels (move or hide one from the "…" in its header or a
   right-click on its icon); an overlay stack (terminal, html, url).
 - Panel order: each zone keeps one ordered list of panels, saved per project and applied the same after a restart.
@@ -672,7 +679,8 @@ first and closed; like any panel it can move to the left or right zone or be hid
 
 Limits: one Terminal panel per window, shell and command tabs only. No plugin API and no `ccc` command for it: a plugin
 opens tabs in the main area, though you may move a plugin's command tab into the panel. A window whose tabs are all in
-the panel opens its main area on "No tabs yet". Panel terminals take no file drops or pastes of uploads. In server mode
+the panel opens its main area on "No tabs yet". Panel terminals take no file drops (no upload and, on the desktop, no
+pasted path) and no pastes of uploads. In server mode
 the panel is drawn only in browser views.
 
 ## Web access
@@ -791,7 +799,8 @@ no text (a copy from Excel, Word or Copy image pastes its text as before). A tab
   if the server died or could not delete it). After Cancel or 60 seconds with no bytes, files already placed stay and their paths still paste
   (Paste path works once the link is back).
   Only the owner and write guests upload; a read guest sees no menu item, and main refuses it.
-- *The desktop:* a local project's own window has no upload (the files are on that computer).
+- *The desktop:* a local project's own window has no upload (the files are on that computer): a drop on a tab in the
+  desktop window pastes its path instead (see the tab drop under Features).
 
 **Guests.** Invite another person into one project: a friend or a colleague who watches (**Read-only**) or pairs with
 you (**Write**), from a plain browser or from their own cc-cockpit app. A guest is a web device of its own kind, bound

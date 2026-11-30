@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react'
 import type { TabInfo } from '../../shared/ipc'
-import { isOwnView, isWebShell, viewAccessHint } from '../shell-kind'
+import { uploadUi } from '../notices/upload-model'
+import { isHiddenPage, isOwnView, isWebShell, viewAccessHint } from '../shell-kind'
 import { ExitedBanner } from './ExitedBanner'
-import { takesUploads } from './terminal-drop'
+import { dropRefusedNotice, terminalDropMode, type PaneEntry } from './terminal-drop'
 import type { SessionRegistry } from './terminal-session'
 
 /**
@@ -46,7 +47,28 @@ export function TerminalView(props: {
     // Uploads from this device (design-upload.md §4.1): a Claude or shell tab of the web shell, not a
     // read guest's view (a UI hint: main refuses by the view's role); command and page tabs take nothing.
     // Never on a Terminal panel terminal in v1 (`uploads` false, design-terminal-panel.md §13.17).
-    const entry = uploads && takesUploads(kind, isWebShell(), viewAccessHint()) ? { tabId: tab.id, select: () => select.current?.() } : undefined
+    // On the desktop page the same tabs paste a drop's paths instead (terminal-drop.ts `pastesDroppedPaths`),
+    // only where the preload has `pathForFile` (the web shell's bridge never does); not on a Terminal panel
+    // terminal either, as uploads.
+    const pathForFile = window.cockpit.pathForFile
+    const mode = terminalDropMode({
+      kind,
+      panel: !uploads,
+      webShell: isWebShell(),
+      access: viewAccessHint(),
+      hiddenPage: isHiddenPage(),
+      hasPathForFile: pathForFile !== undefined
+    })
+    const onSelect = (): void => select.current?.()
+    let entry: PaneEntry | undefined
+    if (mode === 'upload') entry = { tabId: tab.id, select: onSelect }
+    else if (mode === 'paths' && pathForFile) {
+      entry = {
+        tabId: tab.id,
+        select: onSelect,
+        paths: { pathOf: (file) => pathForFile(file), refused: (reason) => uploadUi.putNotice(dropRefusedNotice(reason)) }
+      }
+    }
     session.attach(el, entry)
     // Its own pane only: by the time this runs the terminal may be attached elsewhere already (a tab
     // moved between the main area and the Terminal panel), and that attach must stay.

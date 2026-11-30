@@ -17,7 +17,7 @@ import { currentXtermTheme, onXtermTheme } from '../theme/theme-store'
 import { drawAt, type TermSize, usableSize } from './terminal-draw'
 import { loadTerminalFont, sameFont, xtermFontOptions } from './terminal-font'
 import { gateTerminalIo, implicitTakesAllowed, type TerminalIo } from './terminal-access'
-import { attachTerminalEntry, type DropContainer, type TerminalEntry } from './terminal-drop'
+import { attachTerminalEntry, type DropContainer, type PaneEntry } from './terminal-drop'
 
 function openLink(uri: string): void {
   window.cockpit.invoke('app.openExternal', { url: uri }).catch((err: unknown) => {
@@ -423,10 +423,11 @@ export class TerminalSession {
 
   /**
    * Show the terminal in `container`; safe to call again with a new container (a remount). `entry`: this
-   * terminal takes uploads (a Claude or shell tab of the web shell, not a read view: TerminalView decides,
-   * terminal-drop.ts `takesUploads`); a drop then counts as a click on the pane, its select and its take.
+   * terminal takes drops (TerminalView decides): uploads (a Claude or shell tab of the web shell, not a read
+   * view, terminal-drop.ts `takesUploads`), or with `paths` the desktop's dropped paths pasted here
+   * (`pastesDroppedPaths`); a drop then counts as a click on the pane, its select and its take.
    */
-  attach(container: HTMLElement, entry?: TerminalEntry): void {
+  attach(container: HTMLElement, entry?: PaneEntry): void {
     if (this.disposed) return
     this.observer?.disconnect()
     this.removeContainerListeners()
@@ -442,12 +443,14 @@ export class TerminalSession {
     // After the own-act listener (design-upload.md §4.1): a file paste stops on its way to xterm's
     // textarea, but this element's earlier listener has run, so it still counts as the person's act.
     if (entry) {
+      const paths = entry.paths
       this.offEntry = attachTerminalEntry(container as unknown as DropContainer, {
         tabId: entry.tabId,
         select: () => {
           entry.select()
           this.onPointerDown()
-        }
+        },
+        ...(paths ? { paths: { pathOf: paths.pathOf, refused: paths.refused, paste: (text: string) => this.pasteDropped(text) } } : {})
       })
     }
     this.term.textarea?.removeEventListener('focus', this.onTermFocus)
@@ -457,6 +460,19 @@ export class TerminalSession {
     this.observer = new ResizeObserver(() => this.refit())
     this.observer.observe(container)
     this.refit()
+  }
+
+  /**
+   * The desktop's dropped paths (terminal-drop.ts): xterm's own `paste`, exactly as the person's Cmd+V, so it
+   * is their input on this terminal's way (`onData`, `tabs.input`: the tab becomes typed), wrapped in
+   * bracketed-paste markers by xterm when the program asked for them, scrolled to the prompt, never an Enter.
+   * Not main's write as an upload's paths are: nothing here comes back later, so there is no status to
+   * check in the same step (the person's own paste reaches any status, a permission dialog included).
+   */
+  private pasteDropped(text: string): void {
+    if (this.disposed) return
+    this.io.act?.()
+    this.term.paste(text)
   }
 
   private removeContainerListeners(): void {

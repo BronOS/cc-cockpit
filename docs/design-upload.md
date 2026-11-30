@@ -16,7 +16,8 @@ Decisions taken with the owner:
 - **Name clash: ask.** Replace, Keep both (`name (1).ext`) or Cancel; nothing is written before the answer.
 - **Terminal target: "Into the folder I pick".** A terminal drop opens a folder chooser for the project's folders; no
   scratch folder.
-- **Local desktop: remote only**, as Download. The local desktop page gets no drop handling at all.
+- **Local desktop: remote only**, as Download. The local desktop page gets no upload. A drop on its Claude or shell tab
+  pastes the dropped paths instead, nothing copied (§13 "Desktop drop").
 - **Contents: several files, no folders.** 2 GiB per file, the server's free disk checked first.
 - **Approach A: one core flow.** The Files panel page and the terminal both hand `File` objects to the shell, which asks
   main over its own socket; main checks view, role and folder and mints per-file tokens; chunked `fetch` PUTs (adaptive size) to
@@ -31,7 +32,8 @@ Decisions taken with the owner:
 
 **Where:** remote views only: a plain browser (web access, server mode) and the desktop's remote window, which runs the
 same web client. A desktop-hosted project's browser views get it too (as downloads, `design-download.md` §3.4). The
-local desktop page and server mode's hidden page never do (neither is `view.remote`).
+local desktop page and server mode's hidden page never do (neither is `view.remote`); the desktop page's tab drop
+pastes a local path instead (§13 "Desktop drop").
 
 **Who:** the owner and write guests. A read guest's view gets no menu item and no drop target, and main refuses it by role
 whatever the page sends.
@@ -479,8 +481,8 @@ and a browser's Copy image pasted onto a terminal tab.
 
 ## 12. Not in this version
 
-Folders; `ccc upload` (Claude asking the person for a file); uploads on the local desktop (a terminal drop pasting a local
-path, a Files drop copying in); the streamed Browser panel's own file inputs (still cancelled); resuming after the page
+Folders; `ccc upload` (Claude asking the person for a file); uploads on the local desktop (a Files drop copying in; a
+terminal drop there pastes the local path, §13 "Desktop drop"); the streamed Browser panel's own file inputs (still cancelled); resuming after the page
 reloads; uploads from overlays, slots or page tabs; a plugin learning an upload's outcome; keeping the device's mtime;
 outside paths.
 
@@ -692,3 +694,19 @@ window focus failed (none touches uploads); the orchestrator compared clean copi
 tests pass alone on both, `files-menu:226` fails on the base and passes on the branch, so environmental, not regressions. The
 last full run (Task 15) was 383 passed, 4 failed (`editor-split:755` and `:991`, `files-menu:226`, `server-mode:846`); all
 four pass alone and the six did not recur.
+
+**Desktop drop.** The local desktop page still has no uploads, but a drop on its Claude or shell tab pastes the
+dropped files' and folders' paths into that terminal, as Terminal.app does (`renderer/tabs/terminal-drop.ts`, the entry's
+`paths`; `terminalDropMode` is TerminalView's one decision). The path comes from the preload's `pathForFile`
+(`webUtils.getPathForFile`, nothing else of `webUtils`; `preload-bridge.test.ts`), optional on `CockpitApi` so the web
+shell's bridge and the remote window (no preload) never have it; an empty answer (a File not from the OS) is ignored.
+The text is §4.3's `pasteText` (`shared/uploads.ts`) and its refusal (`UPLOAD_PASTE_UNSAFE_TEXT`, now in shared too), shown
+as a sticky notice with no Paste path or Copy. It goes through that tab's xterm `paste`, so it is the person's own input
+like Cmd+V (`tabs.input`, typed, bracketed by xterm when asked, no Enter) with no status gate: nothing comes back later,
+unlike an upload's paths, so there is no step for main to check. Folders paste too. Command, page and Terminal panel tabs
+and the hidden page take nothing; their file pastes stay xterm's. The desktop page installs no window-level cancel: a
+drop nowhere does nothing, as before (Electron does not navigate on a drop, and main's `will-navigate` block stands
+behind it). `desktop-drop.spec.ts` drops real paths through DevTools `Input.dispatchDragEvent` (macOS only so far), so
+`getPathForFile` in the sandboxed preload and the File crossing the bridge did run; a script-made `DataTransfer` has no
+path (`pathForFile` answers ''), which the unit tests cover. A real Finder drop and Claude Code attaching the pasted image
+are hand checks.
