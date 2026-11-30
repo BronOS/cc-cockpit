@@ -652,6 +652,46 @@ iframe:focus-visible {
   border-radius: 999px;
   cursor: pointer;
 }
+/* A plugin switch that is on (tab-toggles.ts): the toggle's glyph, pulsing while the plugin says it works; a click
+   goes to the plugin. Not a flag either. */
+.tab .tab-toggle-marker {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-right: 2px;
+  padding: 0;
+  color: var(--cc-fg-muted);
+  background: none;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.tab .tab-toggle-marker:hover {
+  color: var(--cc-fg);
+  background: var(--cc-hover, color-mix(in srgb, currentColor 12%, transparent));
+}
+.tab .tab-toggle-marker[data-busy] {
+  color: var(--cc-accent);
+  animation: cc-toggle-pulse 1.2s ease-in-out infinite;
+}
+@keyframes cc-toggle-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+/* No motion when the OS asks for less: the accent colour alone says it works. */
+@media (prefers-reduced-motion: reduce) {
+  .tab .tab-toggle-marker[data-busy] {
+    animation: none;
+  }
+}
 .menu-check {
   display: inline-block;
   width: 1.2em;
