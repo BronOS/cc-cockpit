@@ -709,7 +709,9 @@ always; a held drop pastes nothing and the notice says why ("... drop again once
 not by main in the write's step as an upload's paths are: the status can still change between the page's read and
 `tabs.input`, the same lag as the person's own keys. The drop is taken only when it is the browser's own (`isTrusted`)
 and the pane is what `elementFromPoint` finds at the drop point (Chromium delivers `drop` to the drag's last target,
-which may since have been replaced or covered); otherwise it is only cancelled. Folders paste too. Command, page and Terminal panel tabs
+which may since have been replaced or covered); otherwise it is only cancelled. A taken drop selects the pane and moves
+the keyboard focus into its terminal, as a click there does (the keys may have been in the Terminal panel). Folders paste
+too. Command, page and Terminal panel tabs
 and the hidden page take nothing; their file pastes stay xterm's. The desktop page installs no window-level cancel: a
 drop nowhere does nothing, as before (Electron does not navigate on a drop, and main's `will-navigate` block stands
 behind it). `desktop-drop.spec.ts` drops real paths through DevTools `Input.dispatchDragEvent` (macOS only so far), so

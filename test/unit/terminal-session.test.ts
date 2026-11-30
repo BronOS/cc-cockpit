@@ -855,6 +855,41 @@ describe('the desktop path drop on a terminal', () => {
     expect(paste.defaultPrevented).toBe(false)
   })
 
+  it("takes the keyboard into this terminal, as a click on the pane does (the keys may be in the Terminal panel); an upload drop's focus is unchanged", () => {
+    const { s, term, container } = session(false)
+    under(container, container)
+    const focus = vi.spyOn(term as unknown as { focus(): void }, 'focus')
+    const order: string[] = []
+    focus.mockImplementation(() => void order.push('focus'))
+    const t = term as unknown as { pasted: string[]; paste(text: string): void }
+    const paste = t.paste.bind(t)
+    t.paste = (text) => {
+      order.push('paste')
+      paste(text)
+    }
+    const es = s as unknown as EntrySession
+    es.attach(container, { tabId: 't1', select: () => void order.push('select'), paths: { pathOf: () => '/a.png', pasteHold: () => undefined, refused: () => undefined } })
+    container.dispatchEvent(pathDrop('a.png'))
+    // The keys first, so the next Enter goes to the line the paths went into.
+    expect(order).toEqual(['select', 'focus', 'paste'])
+    // A held drop is still a click on the pane: the keys come here too.
+    order.length = 0
+    es.attach(container, { tabId: 't1', select: () => void order.push('select'), paths: { pathOf: () => '/a.png', pasteHold: () => 'held', refused: () => undefined } })
+    container.dispatchEvent(pathDrop('a.png'))
+    expect(order).toEqual(['select', 'focus'])
+    // The web shell's upload drop: the chooser comes next, which takes the keys itself.
+    order.length = 0
+    const off = drop.onTerminalUpload(() => void order.push('upload'))
+    es.attach(container, { tabId: 't1', select: () => void order.push('select') })
+    container.dispatchEvent(
+      Object.assign(new Event('drop', { cancelable: true }), {
+        dataTransfer: { types: ['Files'], items: [{ kind: 'file', getAsFile: () => ({ name: 'a.png', slice: () => new Blob([]) }), webkitGetAsEntry: () => ({ isDirectory: false }) }] }
+      })
+    )
+    off()
+    expect(order).toEqual(['select', 'upload'])
+  })
+
   it('a held drop (a permission question) types nothing and says why through refused', () => {
     const { s, term, container } = session(false)
     under(container, container)

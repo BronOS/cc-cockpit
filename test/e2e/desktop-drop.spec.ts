@@ -29,6 +29,8 @@ test('a drop on a desktop Claude tab pastes the escaped paths of a file and a fo
     const folder = join(device, 'My photos')
     mkdirSync(folder)
     const echoes0 = await echoCount(c)
+    // The keyboard elsewhere first: the drop takes it into the terminal it pasted into, as a click there would.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
     await dropPaths(page, await centreOf(page.locator(MAIN_TERMINAL)), [shot, folder])
     const line = `${escapePath(shot)} ${escapePath(folder)}`
     // In the line, not submitted: the fake echoes a line only on Enter (no Enter came with the paste).
@@ -37,6 +39,7 @@ test('a drop on a desktop Claude tab pastes the escaped paths of a file and a fo
     expect(await echoCount(c)).toBe(echoes0)
     // The person's own input, as Cmd+V: the tab is typed in now (plugins can no longer send into it).
     await expect.poll(async () => (await sessionEntries(c))[0]?.typed).toBe(true)
+    expect(await page.evaluate((sel) => document.activeElement?.closest(sel) !== null, MAIN_TERMINAL)).toBe(true)
     // The person's Enter submits it, exactly once, the line exactly the escaped paths.
     await page.keyboard.press('Enter')
     await expectOneEcho(c, echoes0, line)

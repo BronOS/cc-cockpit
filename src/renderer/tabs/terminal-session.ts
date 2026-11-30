@@ -449,6 +449,11 @@ export class TerminalSession {
         select: () => {
           entry.select()
           this.onPointerDown()
+          // A desktop path drop takes the keyboard here, as a click on the pane would (xterm focuses its textarea
+          // on a press, a drop gives no press): with the keys left in the Terminal panel, the next Enter would
+          // submit the panel's line, not the one the paths went into (external review). Programmatic, so no
+          // second size take. Not for an upload drop: its folder chooser comes next and takes the keys itself.
+          if (paths) this.focus()
         },
         ...(paths
           ? {
