@@ -7,6 +7,7 @@
 // Main checks every name and folder itself (design §2: a panel page can build a `File` nobody picked,
 // §6); the shell uses the same functions only to name a pasted file and to show what main will say.
 
+import type { TabStatus } from './ipc'
 import { HIDDEN_TEXT } from './session-name'
 import { MAX_NAME_NUMBER, numberedName } from './numbered-name'
 
@@ -303,6 +304,24 @@ export function insideGit(relative: string, real: string, darwin: boolean): bool
  * dropped-path paste (renderer/tabs/terminal-drop.ts) say it in the same words.
  */
 export const UPLOAD_PASTE_UNSAFE_TEXT = 'the path holds a character that cannot be pasted safely'
+
+/** The paste's status holds (§4.3), shared by main's upload paste and the desktop's dropped-path paste. */
+export const UPLOAD_PASTE_ENDED_TEXT = 'the tab has ended'
+export const UPLOAD_PASTE_NOT_WAITING_TEXT = 'Claude is not waiting for input'
+export const UPLOAD_PASTE_PERMISSION_TEXT = 'Claude is asking for a permission'
+
+/**
+ * Why a paste into a live Claude tab of `status` is held, or undefined to paste (§4.3). A keystroke could
+ * answer a permission prompt: never then, not even on the person's own act. No status (no session entry
+ * yet) is not "at the prompt". `manual`, the person's own act at that moment (Paste path, a drop on the
+ * desktop), takes any other status, as typing would; the automatic paste only `waiting`. An ended tab is
+ * the caller's check (`UPLOAD_PASTE_ENDED_TEXT`), with the rest of the tab's state.
+ */
+export function claudePasteHold(status: TabStatus | undefined, manual: boolean): string | undefined {
+  if (status === 'needs-permission') return UPLOAD_PASTE_PERMISSION_TEXT
+  if (status === undefined || (!manual && status !== 'waiting')) return UPLOAD_PASTE_NOT_WAITING_TEXT
+  return undefined
+}
 
 const PASTE_ESCAPED = new Set([' ', ...'\\\'"`$&*()[]{};|<>?!#~'])
 

@@ -5,9 +5,29 @@ import {
   dedupeNames,
   insideGit,
   numberedUploadName,
+  claudePasteHold,
   pasteText,
   pastedName,
+  UPLOAD_PASTE_NOT_WAITING_TEXT,
+  UPLOAD_PASTE_PERMISSION_TEXT
 } from '../../src/shared/uploads'
+
+// The status part of the paste rule (design §4.3), one source for main's upload paste and the desktop's
+// dropped-path paste: never during a permission question, never with no status; the automatic paste only at
+// `waiting`, the person's own act (manual: Paste path, a drop) in any other status.
+describe('claudePasteHold', () => {
+  it.each([
+    ['waiting', undefined, undefined],
+    ['idle', UPLOAD_PASTE_NOT_WAITING_TEXT, undefined],
+    ['starting', UPLOAD_PASTE_NOT_WAITING_TEXT, undefined],
+    ['working', UPLOAD_PASTE_NOT_WAITING_TEXT, undefined],
+    ['needs-permission', UPLOAD_PASTE_PERMISSION_TEXT, UPLOAD_PASTE_PERMISSION_TEXT],
+    [undefined, UPLOAD_PASTE_NOT_WAITING_TEXT, UPLOAD_PASTE_NOT_WAITING_TEXT]
+  ] as const)('%s: automatic %s, manual %s', (status, automatic, manual) => {
+    expect(claudePasteHold(status, false)).toBe(automatic)
+    expect(claudePasteHold(status, true)).toBe(manual)
+  })
+})
 
 const refused = (name: unknown): string | undefined => {
   const check = checkUploadName(name)

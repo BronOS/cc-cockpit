@@ -702,8 +702,14 @@ dropped files' and folders' paths into that terminal, as Terminal.app does (`ren
 shell's bridge and the remote window (no preload) never have it; an empty answer (a File not from the OS) is ignored.
 The text is §4.3's `pasteText` (`shared/uploads.ts`) and its refusal (`UPLOAD_PASTE_UNSAFE_TEXT`, now in shared too), shown
 as a sticky notice with no Paste path or Copy. It goes through that tab's xterm `paste`, so it is the person's own input
-like Cmd+V (`tabs.input`, typed, bracketed by xterm when asked, no Enter) with no status gate: nothing comes back later,
-unlike an upload's paths, so there is no step for main to check. Folders paste too. Command, page and Terminal panel tabs
+like Cmd+V (`tabs.input`, typed, bracketed by xterm when asked, no Enter). Its status rule is Paste path's (§4.3,
+`claudePasteHold` with `manual`, now in `shared/uploads.ts` and used by main's paste too), read in the page at the drop:
+a Claude tab takes it in any status but `needs-permission` and `ended` (and not before it has a status), a shell tab
+always; a held drop pastes nothing and the notice says why ("... drop again once it is answered"). Checked in the page,
+not by main in the write's step as an upload's paths are: the status can still change between the page's read and
+`tabs.input`, the same lag as the person's own keys. The drop is taken only when it is the browser's own (`isTrusted`)
+and the pane is what `elementFromPoint` finds at the drop point (Chromium delivers `drop` to the drag's last target,
+which may since have been replaced or covered); otherwise it is only cancelled. Folders paste too. Command, page and Terminal panel tabs
 and the hidden page take nothing; their file pastes stay xterm's. The desktop page installs no window-level cancel: a
 drop nowhere does nothing, as before (Electron does not navigate on a drop, and main's `will-navigate` block stands
 behind it). `desktop-drop.spec.ts` drops real paths through DevTools `Input.dispatchDragEvent` (macOS only so far), so

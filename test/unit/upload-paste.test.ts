@@ -12,11 +12,8 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   UPLOAD_PASTE_AGAIN_TEXT,
-  UPLOAD_PASTE_ENDED_TEXT,
   UPLOAD_PASTE_NO_INPUT_TEXT,
   UPLOAD_PASTE_NOT_SELECTED_TEXT,
-  UPLOAD_PASTE_NOT_WAITING_TEXT,
-  UPLOAD_PASTE_PERMISSION_TEXT,
   UPLOAD_UNKNOWN_TEXT,
   Uploads,
   type UploadCaller,
@@ -24,7 +21,14 @@ import {
   type UploadPasteTab
 } from '../../src/main/files/uploads'
 import type { TabStatus } from '../../src/shared/ipc'
-import { UPLOAD_PASTE_UNSAFE_TEXT, type UploadBegun, type UploadSource } from '../../src/shared/uploads'
+import {
+  UPLOAD_PASTE_ENDED_TEXT,
+  UPLOAD_PASTE_NOT_WAITING_TEXT,
+  UPLOAD_PASTE_PERMISSION_TEXT,
+  UPLOAD_PASTE_UNSAFE_TEXT,
+  type UploadBegun,
+  type UploadSource
+} from '../../src/shared/uploads'
 
 const WINDOW = 3
 const A: UploadCaller = { deviceId: 'dev-a', windowId: WINDOW }

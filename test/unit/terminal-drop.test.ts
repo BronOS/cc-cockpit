@@ -15,6 +15,8 @@ import {
   DROP_TARGET_CLASS,
   droppedFiles,
   droppedPaths,
+  dropPasteHold,
+  DROP_AGAIN_TEXT,
   DROP_REFUSED_NOTICE_ID,
   dropRefusedNotice,
   onTerminalUpload,
@@ -32,7 +34,13 @@ import {
 } from '../../src/renderer/tabs/terminal-drop'
 import { KEYS_OFF_HELD, UploadController, type UploadControllerDeps, type UploadFile } from '../../src/renderer/web/upload-controller'
 import { UploadUi } from '../../src/renderer/notices/upload-model'
-import { pastedName, UPLOAD_PASTE_UNSAFE_TEXT } from '../../src/shared/uploads'
+import {
+  pastedName,
+  UPLOAD_PASTE_ENDED_TEXT,
+  UPLOAD_PASTE_NOT_WAITING_TEXT,
+  UPLOAD_PASTE_PERMISSION_TEXT,
+  UPLOAD_PASTE_UNSAFE_TEXT
+} from '../../src/shared/uploads'
 import { Terminal } from '@xterm/xterm'
 
 const NOW = new Date(2026, 10, 22, 9, 5, 7)
@@ -363,6 +371,19 @@ describe('which terminals take a drop, and how (TerminalView: terminalDropMode)'
   })
 })
 
+describe("dropPasteHold: uploads' Paste path rule (design-upload.md §4.3), the person's own act", () => {
+  it('a Claude tab takes it in any status but needs-permission and ended (and none yet); a shell tab always; an exited tab never', () => {
+    for (const status of ['waiting', 'idle', 'working', 'starting'] as const) expect(dropPasteHold({ kind: 'claude', exited: false, status }), status).toBeUndefined()
+    expect(dropPasteHold({ kind: 'claude', exited: false, status: 'needs-permission' })).toBe(`${UPLOAD_PASTE_PERMISSION_TEXT}${DROP_AGAIN_TEXT}`)
+    expect(dropPasteHold({ kind: 'claude', exited: false, status: 'ended' })).toBe(UPLOAD_PASTE_ENDED_TEXT)
+    // No session entry yet: no status is not "at the prompt" (uploads hold it for Paste path too).
+    expect(dropPasteHold({ kind: 'claude', exited: false })).toBe(UPLOAD_PASTE_NOT_WAITING_TEXT)
+    expect(dropPasteHold({ kind: 'shell', exited: false })).toBeUndefined()
+    expect(dropPasteHold({ kind: 'shell', exited: true })).toBe(UPLOAD_PASTE_ENDED_TEXT)
+    expect(dropPasteHold({ kind: 'claude', exited: true, status: 'waiting' })).toBe(UPLOAD_PASTE_ENDED_TEXT)
+  })
+})
+
 describe('droppedPaths: every file item, folders too; a File with no path left out', () => {
   it('keeps the drop order, takes a folder by its own File, skips string items and empty paths', () => {
     const a = fakeFile('a.png')
@@ -396,7 +417,7 @@ describe('attachTerminalEntry with paths: the desktop drop', () => {
     expect(pasted).toEqual([])
   })
 
-  function desktop(where: Record<string, string>) {
+  function desktop(where: Record<string, string>, hold: () => string | undefined = () => undefined) {
     const el = container()
     const order: string[] = []
     const pasted: string[] = []
@@ -418,6 +439,7 @@ describe('attachTerminalEntry with paths: the desktop drop', () => {
           return under.at
         },
         pathOf: (f) => where[(f as { name: string }).name] ?? '',
+        pasteHold: hold,
         paste: (text) => {
           order.push('paste')
           pasted.push(text)
@@ -428,6 +450,29 @@ describe('attachTerminalEntry with paths: the desktop drop', () => {
     offs.push(off)
     return { el, order, pasted, refused, uploads, under, hits }
   }
+
+  it("a Claude tab asking for a permission takes no drop (a keystroke could answer it): nothing pasted, the notice says why, read at the drop", () => {
+    let status: string | undefined = 'waiting'
+    let asked = 0
+    const { el, order, pasted, refused } = desktop({ 'a.png': '/tmp/a.png' }, () => {
+      asked++
+      return status === 'needs-permission' ? dropPasteHold({ kind: 'claude', exited: false, status: 'needs-permission' }) : undefined
+    })
+    // The dragover is not the moment: Claude may ask while the button is still held.
+    el.dispatchEvent(event('dragover', { dataTransfer: filesDrag() }))
+    expect(asked).toBe(0)
+    status = 'needs-permission'
+    el.dispatchEvent(event('drop', { dataTransfer: filesDrag([fileItem(fakeFile('a.png'))]) }))
+    expect(asked).toBe(1)
+    expect(pasted).toEqual([])
+    expect(refused).toEqual([`${UPLOAD_PASTE_PERMISSION_TEXT}${DROP_AGAIN_TEXT}`])
+    // Still a click on the pane.
+    expect(order).toEqual(['select'])
+    // Answered: the next drop pastes.
+    status = 'working'
+    el.dispatchEvent(event('drop', { dataTransfer: filesDrag([fileItem(fakeFile('a.png'))]) }))
+    expect(pasted).toEqual(['/tmp/a.png '])
+  })
 
   it("checks what is under the drop point at the drop: a pane replaced or covered since the drag entered it takes nothing", () => {
     // Chromium delivers `drop` to the drag's last target, which may since have been hidden (another tab
@@ -547,7 +592,7 @@ describe('attachTerminalEntry with paths: the desktop drop', () => {
         attachTerminalEntry(el, {
           tabId: 't',
           select: () => undefined,
-          paths: { hit: () => el, pathOf: () => '/Users/me/a b.png', paste: (text) => term.paste(text), refused: () => undefined }
+          paths: { hit: () => el, pathOf: () => '/Users/me/a b.png', pasteHold: () => undefined, paste: (text) => term.paste(text), refused: () => undefined }
         })
       )
       el.dispatchEvent(event('drop', { dataTransfer: filesDrag([fileItem(fakeFile('a.png'))]) }))

@@ -288,6 +288,7 @@ export function SplitArea(props: {
                   shown={shown}
                   focused={focused}
                   sessions={sessions}
+                  {...(detail ? { status: detail.status } : {})}
                   onRestart={() => props.onRestart(tab.id)}
                   onClose={() => props.onClose(tab.id)}
                   canWrite={allows.write}

@@ -454,6 +454,7 @@ export class TerminalSession {
           ? {
               paths: {
                 pathOf: paths.pathOf,
+                pasteHold: paths.pasteHold,
                 refused: paths.refused,
                 paste: (text: string) => this.pasteDropped(text),
                 // The document's own answer for the drop point (terminal-drop.ts checks it is this pane).
@@ -477,8 +478,9 @@ export class TerminalSession {
    * The desktop's dropped paths (terminal-drop.ts): xterm's own `paste`, exactly as the person's Cmd+V, so it
    * is their input on this terminal's way (`onData`, `tabs.input`: the tab becomes typed), wrapped in
    * bracketed-paste markers by xterm when the program asked for them, scrolled to the prompt, never an Enter.
-   * Not main's write as an upload's paths are: nothing here comes back later, so there is no status to
-   * check in the same step (the person's own paste reaches any status, a permission dialog included).
+   * Not main's write as an upload's paths are: nothing here comes back later. The status was checked at the
+   * drop, just before (terminal-drop.ts `dropPasteHold`: never during a permission question); what remains
+   * is the session status's own lag behind Claude's screen, as for the person's keys.
    */
   private pasteDropped(text: string): void {
     if (this.disposed) return

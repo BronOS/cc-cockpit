@@ -167,9 +167,10 @@ behind it are in [design.md](design.md).
 - Drop files or folders from Finder or your file manager on a Claude or shell tab in the desktop window and their paths are
   pasted into it, as Terminal.app does: absolute, backslash-escaped for a shell (an ASCII space and the shell characters;
   other characters, a screenshot name's narrow space included, stay as they are), separated by a space with one after the
-  last, and no Enter. Nothing is copied. It is your own paste, as Cmd+V would be (the tab counts as typed in, and it works
-  whatever Claude is doing, a permission question included, as your keys do); the drop also selects the pane. A path with
-  a control, bidi or invisible character is not pasted and a notice says why. Command, page and Terminal panel tabs take
+  last, and no Enter. Nothing is copied. It is your own paste, as Cmd+V would be (the tab counts as typed in), and the
+  drop also selects the pane. While Claude is asking for a permission nothing is pasted (a key could answer it) and a
+  notice says to drop again once it is answered; any other time it goes in. A path with a control, bidi or invisible
+  character is not pasted and a notice says why. Command, page and Terminal panel tabs take
   no drops. In a browser view or a remote server's window a drop on a tab uploads instead (see "Web access" › "Uploads").
 - Zones with movable, collapsible panels (move or hide one from the "…" in its header or a
   right-click on its icon); an overlay stack (terminal, html, url).

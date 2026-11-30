@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react'
-import type { TabInfo } from '../../shared/ipc'
+import type { TabInfo, TabStatus } from '../../shared/ipc'
 import { uploadUi } from '../notices/upload-model'
 import { isHiddenPage, isOwnView, isWebShell, viewAccessHint } from '../shell-kind'
 import { ExitedBanner } from './ExitedBanner'
-import { dropRefusedNotice, terminalDropMode, type PaneEntry } from './terminal-drop'
+import { dropPasteHold, dropRefusedNotice, terminalDropMode, type PaneEntry } from './terminal-drop'
 import type { SessionRegistry } from './terminal-session'
 
 /**
@@ -27,6 +27,8 @@ export function TerminalView(props: {
    * counts as a click there (design-upload.md §4.1).
    */
   onSelect?: () => void
+  /** The tab's Claude status (SessionDetail), read at a desktop drop (terminal-drop.ts `dropPasteHold`). */
+  status?: TabStatus
   /**
    * Takes drops when its kind does (default): uploads from this device in the web shell, the dropped paths
    * pasted on the desktop page; false for a Terminal panel terminal (neither).
@@ -41,6 +43,11 @@ export function TerminalView(props: {
   useEffect(() => {
     select.current = props.onSelect
   }, [props.onSelect])
+  // The tab as of the last render, read at a drop (its status may change while the drag is held).
+  const live = useRef({ exited: props.tab.exit !== undefined, status: props.status })
+  useEffect(() => {
+    live.current = { exited: props.tab.exit !== undefined, status: props.status }
+  }, [props.tab.exit, props.status])
   const kind = tab.kind
 
   useEffect(() => {
@@ -69,7 +76,11 @@ export function TerminalView(props: {
       entry = {
         tabId: tab.id,
         select: onSelect,
-        paths: { pathOf: (file) => pathForFile(file), refused: (reason) => uploadUi.putNotice(dropRefusedNotice(reason)) }
+        paths: {
+          pathOf: (file) => pathForFile(file),
+          pasteHold: () => dropPasteHold({ kind, ...live.current }),
+          refused: (reason) => uploadUi.putNotice(dropRefusedNotice(reason))
+        }
       }
     }
     session.attach(el, entry)

@@ -718,7 +718,11 @@ const drop = (await import('../../src/renderer/tabs/terminal-drop')) as {
 type EntrySession = Session & {
   attach(
     container: HTMLElement,
-    entry?: { tabId: string; select(): void; paths?: { pathOf(file: unknown): string; refused(reason: string): void } }
+    entry?: {
+      tabId: string
+      select(): void
+      paths?: { pathOf(file: unknown): string; pasteHold(): string | undefined; refused(reason: string): void }
+    }
   ): void
   detach(): void
   pasteMode(): { bracketed: boolean } | undefined
@@ -839,7 +843,7 @@ describe('the desktop path drop on a terminal', () => {
     ;(s as unknown as EntrySession).attach(container, {
       tabId: 't1',
       select: () => void order.push('select'),
-      paths: { pathOf: (f) => `/Users/me/${(f as { name: string }).name}`, refused: () => void order.push('refused') }
+      paths: { pathOf: (f) => `/Users/me/${(f as { name: string }).name}`, pasteHold: () => undefined, refused: () => void order.push('refused') }
     })
     const e = pathDrop('a b.png')
     container.dispatchEvent(e)
@@ -851,6 +855,20 @@ describe('the desktop path drop on a terminal', () => {
     expect(paste.defaultPrevented).toBe(false)
   })
 
+  it('a held drop (a permission question) types nothing and says why through refused', () => {
+    const { s, term, container } = session(false)
+    under(container, container)
+    const refused: string[] = []
+    ;(s as unknown as EntrySession).attach(container, {
+      tabId: 't1',
+      select: () => undefined,
+      paths: { pathOf: () => '/a.png', pasteHold: () => 'Claude is asking', refused: (r) => void refused.push(r) }
+    })
+    container.dispatchEvent(pathDrop('a.png'))
+    expect((term as unknown as { pasted: string[] }).pasted).toEqual([])
+    expect(refused).toEqual(['Claude is asking'])
+  })
+
   it("the element under the drop point is the document's: outside this pane (a tab put over it, an overlay), nothing", () => {
     const { s, term, container } = session(false)
     under(container, {})
@@ -859,7 +877,7 @@ describe('the desktop path drop on a terminal', () => {
     ;(s as unknown as EntrySession).attach(container, {
       tabId: 't1',
       select: () => void order.push('select'),
-      paths: { pathOf: () => '/a.png', refused: () => undefined }
+      paths: { pathOf: () => '/a.png', pasteHold: () => undefined, refused: () => undefined }
     })
     container.dispatchEvent(pathDrop('a.png'))
     expect(order).toEqual([])
@@ -871,11 +889,11 @@ describe('the desktop path drop on a terminal', () => {
     under(container, container)
     const t = term as unknown as { pasted: string[] }
     const es = s as unknown as EntrySession
-    es.attach(container, { tabId: 't1', select: () => undefined, paths: { pathOf: () => '/a.png', refused: () => undefined } })
+    es.attach(container, { tabId: 't1', select: () => undefined, paths: { pathOf: () => '/a.png', pasteHold: () => undefined, refused: () => undefined } })
     es.detach()
     container.dispatchEvent(pathDrop('a.png'))
     expect(t.pasted).toEqual([])
-    es.attach(container, { tabId: 't1', select: () => undefined, paths: { pathOf: () => '/a.png', refused: () => undefined } })
+    es.attach(container, { tabId: 't1', select: () => undefined, paths: { pathOf: () => '/a.png', pasteHold: () => undefined, refused: () => undefined } })
     s.dispose()
     container.dispatchEvent(pathDrop('a.png'))
     expect(t.pasted).toEqual([])

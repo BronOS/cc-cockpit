@@ -21,9 +21,11 @@
 // `webUtils.getPathForFile`; a page has no other way to it), escaped and refused by the upload paste's own
 // rule (shared/uploads.ts `pasteText`, design-upload.md §4.3), then handed to that tab's xterm `paste`,
 // so it is the person's own input exactly as Cmd+V would be: bracketed when the program asked for it, through
-// `tabs.input` (the tab becomes typed), never an Enter, and no `waiting` gate (nothing comes back later to
-// paste, unlike an upload). The drop counts as a click on the pane, as an upload's does. Its file pastes stay
-// xterm's. Command, page and Terminal panel tabs and server mode's hidden page take nothing; a drop the
+// `tabs.input` (the tab becomes typed), never an Enter. Its status gate is uploads' Paste path rule, not the
+// automatic paste's `waiting` (the drop is the person's act now, nothing comes back later): never while Claude
+// asks for a permission (`dropPasteHold`, read at the drop). Only the browser's own drop (`isTrusted`), and only
+// when the pane is what lies under the drop point. The drop counts as a click on the pane, as an upload's
+// does. Its file pastes stay xterm's. Command, page and Terminal panel tabs and server mode's hidden page take nothing; a drop the
 // desktop page takes nowhere does nothing (Electron does not navigate on a drop, and main's `will-navigate`
 // block, create-window.ts, stands behind it), so the desktop installs no window-level cancel.
 //
@@ -37,7 +39,15 @@
 
 import { isFilesDrag, splitTransfer, type UploadTransferLike } from '../../sdk/panel-core'
 import type { TabKind } from '../../shared/types'
-import { pastedName, pasteText, UPLOAD_PASTE_UNSAFE_TEXT } from '../../shared/uploads'
+import type { TabStatus } from '../../shared/ipc'
+import {
+  claudePasteHold,
+  pastedName,
+  pasteText,
+  UPLOAD_PASTE_ENDED_TEXT,
+  UPLOAD_PASTE_PERMISSION_TEXT,
+  UPLOAD_PASTE_UNSAFE_TEXT
+} from '../../shared/uploads'
 import type { ViewAccess } from '../../shared/views'
 import type { UploadNotice } from '../notices/upload-model'
 import type { UploadFile } from '../web/upload-controller'
@@ -98,6 +108,23 @@ export function terminalDropMode(o: {
   if (takesUploads(o.kind, o.webShell, o.access)) return 'upload'
   if (o.hasPathForFile && pastesDroppedPaths(o.kind, o.webShell, o.hiddenPage)) return 'paths'
   return undefined
+}
+
+/** Said after a permission hold: the drop is not kept for later, the person drops again. */
+export const DROP_AGAIN_TEXT = '; drop again once it is answered'
+
+/**
+ * Why a desktop drop on this tab is not pasted now, or undefined to paste: uploads' Paste path rule (design-
+ * upload.md §4.3, `claudePasteHold` manual), since a drop is likewise the person's own act at that moment.
+ * A Claude tab takes it in any status but `needs-permission` (a keystroke could answer the question) and
+ * `ended`, and not before it has a status; a shell tab has no status gate; an exited tab takes nothing.
+ * Read at the drop, never at the dragover: Claude may ask while the button is held.
+ */
+export function dropPasteHold(t: { kind: TabKind; exited: boolean; status?: TabStatus }): string | undefined {
+  if (t.exited || t.status === 'ended') return UPLOAD_PASTE_ENDED_TEXT
+  if (t.kind !== 'claude') return undefined
+  const hold = claudePasteHold(t.status, true)
+  return hold === UPLOAD_PASTE_PERMISSION_TEXT ? `${hold}${DROP_AGAIN_TEXT}` : hold
 }
 
 /** The id of the desktop's refused-drop notice: one at a time, a new refusal replaces it. */
@@ -236,6 +263,8 @@ export interface DropContainer extends EventTarget {
  */
 export interface PathDrop {
   pathOf(file: unknown): string
+  /** The tab's hold at the drop (`dropPasteHold` over its live status), undefined to paste. */
+  pasteHold(): string | undefined
   refused(reason: string): void
 }
 
@@ -332,6 +361,12 @@ export function attachTerminalEntry(container: DropContainer, entry: TerminalEnt
       const dropped = droppedPaths(e.dataTransfer, paths.pathOf)
       if (dropped.length === 0) return
       entry.select()
+      // The status at the drop (`dropPasteHold`): during a permission question nothing goes in.
+      const hold = paths.pasteHold()
+      if (hold !== undefined) {
+        paths.refused(hold)
+        return
+      }
       // The upload paste's rule (design-upload.md §4.3): a control, bidi or invisible character or a lone
       // surrogate anywhere in a path and nothing is pasted (an `ESC [201~` in a folder name would end the
       // bracketed paste early and a later CR would submit the line). Nothing to offer instead: no Copy.

@@ -64,7 +64,9 @@ import {
   insideGit,
   nameKey,
   numberedUploadName,
+  claudePasteHold,
   pasteText,
+  UPLOAD_PASTE_ENDED_TEXT,
   UPLOAD_PASTE_UNSAFE_TEXT,
   UPLOAD_BEGINS_MAX,
   UPLOAD_BEGINS_WINDOW_MS,
@@ -108,10 +110,7 @@ export const UPLOAD_IDLE_TEXT = `no bytes for ${UPLOAD_IDLE_MS / 1000} s`
 
 /** The paste's holds (§4.3): fixed words, shown in the held notice beside Paste path. */
 export const UPLOAD_PASTE_AGAIN_TEXT = 'the paths were offered once already: use Paste path'
-export const UPLOAD_PASTE_ENDED_TEXT = 'the tab has ended'
 export const UPLOAD_PASTE_NOT_SELECTED_TEXT = 'the tab is not the one selected here'
-export const UPLOAD_PASTE_NOT_WAITING_TEXT = 'Claude is not waiting for input'
-export const UPLOAD_PASTE_PERMISSION_TEXT = 'Claude is asking for a permission'
 export const UPLOAD_PASTE_NO_PATH_TEXT = "the path cannot be given from the tab's folder"
 export const UPLOAD_PASTE_NO_INPUT_TEXT = 'the tab takes no input from this view'
 
@@ -459,13 +458,10 @@ export class Uploads {
       return this.held(record, manual, UPLOAD_PASTE_ENDED_TEXT, text)
     }
     if (facts.selected !== tabId || facts.bracketed === undefined) return this.held(record, manual, UPLOAD_PASTE_NOT_SELECTED_TEXT, text)
-    if (tab.kind === 'claude') {
-      // A keystroke could answer a permission prompt: never then, not even on the person's click.
-      if (tab.status === 'needs-permission') return this.held(record, manual, UPLOAD_PASTE_PERMISSION_TEXT, text)
-      // No entry is no status, so not at the prompt. Paste path takes any other status (the person's own
-      // click, as typing would be); the automatic paste only `waiting`.
-      if (tab.status === undefined || (!manual && tab.status !== 'waiting')) return this.held(record, manual, UPLOAD_PASTE_NOT_WAITING_TEXT, text)
-    }
+    // The status rule (shared/uploads.ts claudePasteHold, also the desktop drop's): never during a permission
+    // question, never with no status; Paste path takes any other status, the automatic paste only `waiting`.
+    const hold = tab.kind === 'claude' ? claudePasteHold(tab.status, manual) : undefined
+    if (hold !== undefined) return this.held(record, manual, hold, text)
     if (!manual && record.autoPasted) return { held: UPLOAD_PASTE_AGAIN_TEXT, text }
     // Written now, in this step: nothing can change the status between the check above and the input.
     if (!facts.input(tabId, facts.bracketed ? `${PASTE_START}${text}${PASTE_END}` : text)) {
