@@ -2417,6 +2417,12 @@ export interface CockpitApi {
   ): Promise<IpcInvokeMap[C]['res']>
   /** Subscribe to a main -> renderer event; returns the unsubscribe function. */
   on<C extends EventChannel>(channel: C, listener: (payload: IpcEventMap[C]) => void): () => void
+  /**
+   * A dropped `File`'s path on this machine (Electron's `webUtils.getPathForFile`), '' for one that is not
+   * an OS file. The desktop page's preload only: absent in the web shell (its socket bridge), so a drop
+   * there stays an upload. `unknown` in: this file compiles without the DOM lib, and the preload checks it.
+   */
+  pathForFile?(file: unknown): string
 }
 
 /**
