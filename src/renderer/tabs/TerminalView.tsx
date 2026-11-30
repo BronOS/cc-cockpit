@@ -27,7 +27,10 @@ export function TerminalView(props: {
    * counts as a click there (design-upload.md §4.1).
    */
   onSelect?: () => void
-  /** Takes uploads from this device when its kind does (default); false for a Terminal panel terminal. */
+  /**
+   * Takes drops when its kind does (default): uploads from this device in the web shell, the dropped paths
+   * pasted on the desktop page; false for a Terminal panel terminal (neither).
+   */
   uploads?: boolean
 }): React.JSX.Element {
   const { tab, shown, focused, sessions } = props

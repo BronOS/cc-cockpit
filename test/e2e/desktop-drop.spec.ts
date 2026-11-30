@@ -43,6 +43,23 @@ test('a drop on a desktop Claude tab pastes the escaped paths of a file and a fo
     // Nothing was copied into the project.
     expect(readdirSync(projectDir).sort()).toEqual(before)
 
+    // A path with a bidi character is never pasted (design-upload.md §4.3), not even beside a safe one: the
+    // upload notice layer says why, with no Paste path and no Copy, and nothing reaches the line.
+    const reversed = join(device, 'gnp.\u202eexe')
+    writeFileSync(reversed, 'x')
+    const echoes1 = await echoCount(c)
+    const text1 = await c.terminalText()
+    await dropPaths(page, await centreOf(page.locator(MAIN_TERMINAL)), [shot, reversed])
+    const notice = page.getByTestId('upload-result')
+    await expect(notice).toContainText('Not pasted: the path holds a character that cannot be pasted safely')
+    await expect(notice.getByTestId('upload-paste')).toHaveCount(0)
+    await expect(notice.getByTestId('upload-copy')).toHaveCount(0)
+    await page.waitForTimeout(500)
+    expect(await c.terminalText()).toBe(text1)
+    expect(await echoCount(c)).toBe(echoes1)
+    await notice.getByRole('button', { name: 'Dismiss' }).click()
+    await expect(notice).toHaveCount(0)
+
     // A shell tab takes the drop the same way.
     await c.newTab('shell')
     await c.waitForTerminalText('FAKE-SHELL ready')

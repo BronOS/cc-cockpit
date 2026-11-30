@@ -46,7 +46,8 @@ Plugins do not change.
 ## 1. What the survey and review found
 
 Already transport-agnostic:
-- The bridge is two functions, `invoke(channel, payload)` and `on(channel, listener)` (`src/preload/index.ts`), over
+- The bridge is two functions, `invoke(channel, payload)` and `on(channel, listener)` (`src/preload/index.ts`; a third,
+  `pathForFile`, came later for the desktop's terminal drop and is the desktop page's only, never a browser's), over
   the channels allow-listed in `src/shared/ipc.ts` (~111 invoke, 22 event). Payloads are JSON except two
   `Uint8Array`s (`notify.soundData`, `settings.marketplacePreview`).
 - `IpcRouter` (`src/main/ipc/router.ts`) takes `ipcMain` through an interface; handlers get `{ windowId, projectId }`
