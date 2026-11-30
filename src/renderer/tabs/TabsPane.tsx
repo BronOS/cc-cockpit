@@ -1028,6 +1028,11 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
   const pluginToggle = (tabId: string, key: string, on: boolean, replies: boolean): void => {
     if (allows.ownerTools) run(window.cockpit.invoke('tabs.pluginToggle', { tabId, key, on, replies }))
   }
+  // "Turn on in new tabs": the person's app-wide default (main checks the catalogue again; every window's menu gets the
+  // new catalogue). The page never says which switches a new tab starts with: main applies the defaults itself.
+  const pluginToggleDefault = (key: string, on: boolean, replies: boolean): void => {
+    if (allows.ownerTools) run(window.cockpit.invoke('tabToggles.setDefault', { key, on, replies }))
+  }
   const toggleMarker = (tabId: string, key: string): void => {
     if (allows.ownerTools) run(window.cockpit.invoke('tabToggles.click', { tabId, key }))
   }
@@ -2067,6 +2072,7 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
           onDeliverHeld={deliverHeld}
           toggles={toggleCatalog}
           onPluginToggle={pluginToggle}
+          onPluginToggleDefault={pluginToggleDefault}
           onToggleMarker={toggleMarker}
           onOpenRoom={openRoom}
           onMenuClosed={refocusAfterMenu}

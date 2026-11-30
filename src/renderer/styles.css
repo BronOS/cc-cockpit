@@ -696,6 +696,13 @@ iframe:focus-visible {
   display: inline-block;
   width: 1.2em;
 }
+/* A plugin switch's "Turn on in new tabs" (tab menu): under its switch, indented and in
+   a quieter colour, its check under the switch's label: a setting of the line above, not a switch of its own. */
+.menu .menu-sub {
+  padding-left: calc(18px + 1.2em);
+  font-size: var(--cc-text-xs);
+  color: var(--cc-fg-muted);
+}
 .tab-close {
   flex: none;
   display: inline-flex;

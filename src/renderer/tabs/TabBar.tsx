@@ -203,6 +203,8 @@ export function TabBar(props: {
   toggles: TabToggleCatalog | null
   /** The person flips a plugin switch in the tab menu (main stores it; the tab comes back as `tabs.added`). */
   onPluginToggle: (tabId: string, key: string, on: boolean, replies: boolean) => void
+  /** The person ticks or unticks "Turn on in new tabs" for a switch (main stores it; the catalogue comes back). */
+  onPluginToggleDefault: (key: string, on: boolean, replies: boolean) => void
   /** A click on a switch's marker: main hands it to the plugin. */
   onToggleMarker: (tabId: string, key: string) => void
   /**
@@ -982,24 +984,41 @@ export function TabBar(props: {
                 {section.caption}
               </div>
               {section.items.map((item) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  role="menuitemcheckbox"
-                  aria-checked={item.checked}
-                  aria-label={`${item.label} (${section.caption})`}
-                  disabled={item.disabledReason !== undefined}
-                  {...(item.disabledReason !== undefined ? { title: item.disabledReason, 'aria-description': item.disabledReason } : {})}
-                  {...(item.unavailableReason !== undefined
-                    ? { title: item.unavailableReason, 'aria-description': item.unavailableReason, 'data-unavailable': 'true' }
-                    : {})}
-                  onClick={() => props.onPluginToggle(menu.tabId, item.key, !item.checked, item.replies)}
-                >
-                  <span className="menu-check" aria-hidden="true">
-                    {item.checked ? '✓' : ''}
-                  </span>
-                  {item.label}
-                </button>
+                <Fragment key={item.key}>
+                  <button
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={item.checked}
+                    aria-label={`${item.label} (${section.caption})`}
+                    disabled={item.disabledReason !== undefined}
+                    {...(item.disabledReason !== undefined ? { title: item.disabledReason, 'aria-description': item.disabledReason } : {})}
+                    {...(item.unavailableReason !== undefined
+                      ? { title: item.unavailableReason, 'aria-description': item.unavailableReason, 'data-unavailable': 'true' }
+                      : {})}
+                    onClick={() => props.onPluginToggle(menu.tabId, item.key, !item.checked, item.replies)}
+                  >
+                    <span className="menu-check" aria-hidden="true">
+                      {item.checked ? '✓' : ''}
+                    </span>
+                    {item.label}
+                  </button>
+                  {/* The person's default for new tabs (app-wide): never this tab's switch. Its accessible name quotes
+                      the switch so it never contains the switch item's own name. Always clickable: main gates it per
+                      new tab (unavailable then means that tab starts without it). */}
+                  <button
+                    type="button"
+                    role="menuitemcheckbox"
+                    className="menu-sub"
+                    aria-checked={item.defaultOn}
+                    aria-label={`Turn "${item.label}" on in new tabs (${section.caption})`}
+                    onClick={() => props.onPluginToggleDefault(item.key, !item.defaultOn, item.replies)}
+                  >
+                    <span className="menu-check" aria-hidden="true">
+                      {item.defaultOn ? '✓' : ''}
+                    </span>
+                    Turn on in new tabs
+                  </button>
+                </Fragment>
               ))}
             </Fragment>
           ))}
