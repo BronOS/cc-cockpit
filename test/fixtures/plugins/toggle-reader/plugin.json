@@ -43,6 +43,10 @@
       {
         "id": "tryWrite",
         "title": "Toggle reader: look for any way a plugin could flip a switch"
+      },
+      {
+        "id": "openTab",
+        "title": "Toggle reader: open a Claude tab with ctx.sessions.open"
       }
     ]
   }

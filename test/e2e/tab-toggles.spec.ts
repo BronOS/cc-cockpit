@@ -17,6 +17,7 @@ interface Seen {
   clicks: { tabId: string; toggleId: string }[]
   serverMode?: boolean
   writers?: string[]
+  opened?: string
 }
 
 function seenOf(c: Cockpit): () => Seen {
@@ -38,6 +39,8 @@ async function openMenu(page: Page, index = 0): Promise<void> {
 }
 
 const item = (page: Page, title: string) => page.getByRole('menuitemcheckbox', { name: `${title} (Toggle reader)` })
+// "Turn on in new tabs" under a switch: its name quotes the switch, so it never matches `item` above.
+const newTabsItem = (page: Page, title: string) => page.getByRole('menuitemcheckbox', { name: `Turn "${title}" on in new tabs (Toggle reader)` })
 
 test('the person switches a toggle on from the tab menu; replies reach the plugin only while it is on', async ({ cockpit: c }) => {
   const { page } = c
@@ -126,4 +129,57 @@ test('a switch stays on across a relaunch, and its replies still arrive', async 
   } finally {
     await second.close()
   }
+})
+
+test('"Turn on in new tabs": the next Claude tab the person opens starts with the switch on; a plugin\'s tab starts off', async ({ cockpit: c }) => {
+  const { page } = c
+  await withReader(c)
+  await c.newTab('claude')
+  await c.waitForTerminalText('FAKE-CLAUDE banner')
+  const seen = seenOf(c)
+  const markers = page.locator('.tab-toggle-marker')
+
+  // Ticking the default never changes the tab whose menu it was ticked in.
+  await openMenu(page)
+  await expect(newTabsItem(page, 'Read replies')).toHaveAttribute('aria-checked', 'false')
+  await newTabsItem(page, 'Read replies').click()
+  await expect(markers).toHaveCount(0)
+  await openMenu(page)
+  await expect(newTabsItem(page, 'Read replies')).toHaveAttribute('aria-checked', 'true')
+  await expect(item(page, 'Read replies')).toHaveAttribute('aria-checked', 'false')
+  await expect(newTabsItem(page, 'Mark only')).toHaveAttribute('aria-checked', 'false')
+  await page.keyboard.press('Escape')
+
+  // The + button's new Claude tab is born with it: the marker, and a reply reaches the plugin.
+  await c.newTab('claude')
+  await expect(page.getByRole('tab')).toHaveCount(2)
+  await expect(markers).toHaveCount(1)
+  await c.waitForTerminalText('FAKE-CLAUDE banner')
+  await c.typeLine('/stop from a default')
+  await expect.poll(() => seen().replies.map((r) => r.text)).toEqual(['from a default'])
+  expect(seen().replies[0]).toMatchObject({ toggle: 'read', truncated: false })
+
+  // A Claude tab the plugin opens (ctx.sessions.open) starts with every switch off.
+  await c.hook('runPluginCommand', c.projectDir, 'test.togglereader/openTab')
+  await expect.poll(() => seen().opened).toBeTruthy()
+  await expect(page.getByRole('tab')).toHaveCount(3)
+  await expect.poll(() => (seen().toggles.at(-1) ?? []).length).toBe(3)
+  expect(
+    seen()
+      .toggles.at(-1)!
+      .map((t) => t.join(','))
+      .sort()
+  ).toEqual(['', '', 'read'])
+  await expect(markers).toHaveCount(1)
+
+  // Unticked: the next new tab starts off again.
+  await openMenu(page)
+  await newTabsItem(page, 'Read replies').click()
+  await openMenu(page)
+  await expect(newTabsItem(page, 'Read replies')).toHaveAttribute('aria-checked', 'false')
+  await page.keyboard.press('Escape')
+  await c.newTab('claude')
+  await expect(page.getByRole('tab')).toHaveCount(4)
+  await c.waitForTerminalText('FAKE-CLAUDE banner')
+  await expect(markers).toHaveCount(1)
 })

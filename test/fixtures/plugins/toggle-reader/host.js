@@ -32,6 +32,12 @@ exports.activate = (ctx) => {
   })
   ctx.commands.register('unavailable', () => ctx.tabToggles.setUnavailable('mark', 'Needs a voice first'))
   ctx.commands.register('available', () => ctx.tabToggles.setUnavailable('mark', null))
+  // A Claude tab the plugin opens: it starts with every switch off, whatever the person ticked for new tabs.
+  ctx.commands.register('openTab', async () => {
+    const opened = await ctx.sessions.open({})
+    seen.opened = opened.tabId
+    save()
+  })
   ctx.commands.register('tryWrite', () => {
     const writers = []
     for (const key of Object.keys(ctx.tabToggles)) if (!['setBusy', 'setUnavailable', 'onMarkerClick'].includes(key)) writers.push(`ctx.tabToggles.${key}`)
