@@ -2745,7 +2745,7 @@ describe('HostManager tab toggles', () => {
         return (p as { plugins: { id: string }[] }).plugins.map((x) => ({ id: x.id, state: 'active' }))
       }
     })
-    return new HostManager({
+    const made: HostManager = new HostManager({
       factory,
       ...(server !== undefined ? { server } : {}),
       plugins: async () => enabled,
@@ -2757,13 +2757,19 @@ describe('HostManager tab toggles', () => {
       pluginAppDataDir: (pluginId) => `/data/plugin-data/_app/${pluginId}`,
       settings: () => ({ ok: true, project: {}, app: {} }),
       commands: { add: () => {}, remove: () => {}, clear: () => {} },
-      onTogglesChanged: (projectId) => void changed.push(projectId),
+      onTogglesChanged: (projectId) => {
+        changed.push(projectId)
+        declaredAt.push(made.declaredToggles(projectId))
+      },
       log: () => {}
     })
+    return made
   }
+  let declaredAt: Map<string, { id: string; replies: boolean }[]>[]
   beforeEach(() => {
     vi.useFakeTimers()
     changed = []
+    declaredAt = []
     enabled = [plugin('a.one', { name: 'One', tabToggles: [read, mark] }), plugin('a.two', { name: 'Two' })]
   })
   afterEach(() => vi.useRealTimers())
@@ -2812,6 +2818,24 @@ describe('HostManager tab toggles', () => {
     expect(hostEvents.filter(([e]) => e === 'sessions.reply' || e === 'tabToggles.click')).toEqual([
       ['sessions.reply', { pluginId: 'a.one', tabId: 't1', toggle: 'read', text: 'hi', truncated: false, sessionId: 's' }],
       ['tabToggles.click', { pluginId: 'a.one', tabId: 't1', toggleId: 'mark' }]
+    ])
+  })
+
+  it('an in-place reload is told to the window once the plugin is no longer marked reloading, with its new declaration', async () => {
+    const manager = make()
+    const base = factory.handlers
+    factory.handlers = () => ({ ...base(), 'plugin.reload': (p) => ({ id: (p as { plugin: { id: string } }).plugin.id, state: 'active' }) })
+    await manager.open('p1', 1)
+    await flush()
+    declaredAt = []
+    // The dev copy now declares `read` without replies.
+    enabled = [plugin('a.one', { name: 'One', tabToggles: [{ ...read, replies: false }, mark] }), plugin('a.two', { name: 'Two' })]
+    await manager.devReload('a.one')
+    await flush()
+    expect(factory.spawned).toHaveLength(1)
+    expect(declaredAt.at(-1)?.get('a.one')).toEqual([
+      { id: 'read', replies: false },
+      { id: 'mark', replies: false }
     ])
   })
 

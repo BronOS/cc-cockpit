@@ -1401,6 +1401,9 @@ export class HostManager {
       await this.reloadSpec(rec, id, next, projectDir, proc)
     } finally {
       rec.reloading.delete(id)
+      // Again now that the mark is gone: the ready signal inside reloadSpec ran while it was set, so declaredToggles
+      // skipped this plugin then, and a switch its reloaded manifest declares otherwise would be kept.
+      this.togglesChanged(rec)
     }
   }
 
@@ -1532,6 +1535,12 @@ export class HostManager {
     } catch (err) {
       this.log(`plugin host ${rec.projectId}: ${errorText(err)}`)
     }
+    this.togglesChanged(rec)
+  }
+
+  /** The window's tab toggles may have changed: drop what no longer matches, resend the menu's catalogue. */
+  private togglesChanged(rec: HostRecord): void {
+    if (rec.closed || this.hosts.get(rec.projectId) !== rec) return
     try {
       this.deps.onTogglesChanged?.(rec.projectId)
     } catch (err) {

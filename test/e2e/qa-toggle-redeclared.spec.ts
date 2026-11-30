@@ -10,7 +10,7 @@ import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { HostStatus } from '../../src/main/plugins/host-manager'
-import { expect, test, type Cockpit } from './fixtures'
+import { expect, test } from './fixtures'
 
 const FIXTURE = join(__dirname, '..', 'fixtures', 'plugins', 'toggle-reader')
 
