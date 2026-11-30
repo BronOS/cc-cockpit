@@ -20,7 +20,10 @@ const PLUGINS: Array<[string, string]> = [
   ['bronos.speak', process.env.QA_SPEAK_DIR || join(homedir(), 'Projects', 'cc-cockpit-speak')],
   ['bronos.inbox', join(homedir(), 'Projects', 'cc-cockpit', '.claude', 'worktrees', 'r005', 'inbox')],
   ['qa.feed', join(homedir(), 'Projects', 'cc-cockpit', '.claude', 'worktrees', 'r005', 'qa', 'qa-feed')],
-  ['qa.cal', join(homedir(), 'Projects', 'cc-cockpit', '.claude', 'worktrees', 'r005', 'qa', 'qa-cal')]
+  ['qa.cal', join(homedir(), 'Projects', 'cc-cockpit', '.claude', 'worktrees', 'r005', 'qa', 'qa-cal')],
+  // Autopilot only when asked (round 2, D16): its global rules folder must point at a test folder before it is
+  // enabled (plugin-settings.json below), never the person's ~/.config/cc-cockpit-autopilot.
+  ...(process.env.QA_AUTOPILOT_DIR ? [['bronos.autopilot', process.env.QA_AUTOPILOT_DIR] as [string, string]] : [])
 ]
 
 test.skip(!ROOT, 'QA harness: set QA_ROOT')
@@ -33,7 +36,17 @@ test('QA real-app harness', async () => {
     for (const d of ['data', 'home', 'project', 'project2', 'cmd', 'out']) mkdirSync(join(root, d), { recursive: true })
     writeFileSync(
       join(root, 'data', 'app.json'),
-      JSON.stringify({ schemaVersion: 1, claudeTabOnOpen: false, confirmTabClose: false, zoneAutoHide: false, webAccess: { enabled: false } })
+      JSON.stringify({
+        schemaVersion: 1,
+        claudeTabOnOpen: false,
+        confirmTabClose: false,
+        zoneAutoHide: false,
+        webAccess: { enabled: false },
+        // `<root>/plugin-settings.json`: app-level plugin settings in place before any plugin is enabled.
+        ...(existsSync(join(root, 'plugin-settings.json'))
+          ? { pluginSettings: JSON.parse(readFileSync(join(root, 'plugin-settings.json'), 'utf8')) as unknown }
+          : {})
+      })
     )
   }
   const { cockpit: c, close } = await launchCockpit({
