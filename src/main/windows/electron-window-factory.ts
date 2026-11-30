@@ -43,7 +43,12 @@ export class ElectronWindowFactory implements WindowFactory {
       title: project.name,
       minWidth: MIN_WINDOW_WIDTH,
       minHeight: MIN_WINDOW_HEIGHT
-    }, this.openLink, { server: this.server, ...(this.isOverlayPage ? { isOverlayPage: this.isOverlayPage } : {}) })
+    }, this.openLink, {
+      server: this.server,
+      // The terminal drop's path lookup: the desktop's project window only (createWindow drops it under `server`).
+      pathForFile: true,
+      ...(this.isOverlayPage ? { isOverlayPage: this.isOverlayPage } : {})
+    })
     // Not in server mode: maximize() shows a hidden window. The manager passes no bounds there (it
     // never reads or writes them for the hidden page), so this only keeps a later change from showing it.
     if ((maximized || fullScreen) && !this.server) {

@@ -2410,6 +2410,13 @@ export type Req<C extends InvokeChannel> = IpcInvokeMap[C]['req']
 export type Res<C extends InvokeChannel> = IpcInvokeMap[C]['res']
 
 /** The whole API the preload exposes as `window.cockpit`. Nothing else crosses the bridge. */
+/**
+ * The argument main gives only the desktop's own project window (createWindow's `pathForFile`, never server
+ * mode's hidden page or the picker, which load the same preload): with it the preload exposes `pathForFile`.
+ * Decided by main at the window's creation, read by the preload from `process.argv` before the page runs.
+ */
+export const PATH_FOR_FILE_SWITCH = '--cc-path-for-file'
+
 export interface CockpitApi {
   invoke<C extends InvokeChannel>(
     channel: C,
@@ -2419,8 +2426,8 @@ export interface CockpitApi {
   on<C extends EventChannel>(channel: C, listener: (payload: IpcEventMap[C]) => void): () => void
   /**
    * A dropped `File`'s path on this machine (Electron's `webUtils.getPathForFile`), '' for one that is not
-   * an OS file. The desktop page's preload only: absent in the web shell (its socket bridge), so a drop
-   * there stays an upload. `unknown` in: this file compiles without the DOM lib, and the preload checks it.
+   * an OS file. The desktop's project window only (PATH_FOR_FILE_SWITCH): absent in the web shell (its
+   * socket bridge), so a drop there stays an upload, and on server mode's hidden page and the picker. `unknown` in: this file compiles without the DOM lib, and the preload checks it.
    */
   pathForFile?(file: unknown): string
 }

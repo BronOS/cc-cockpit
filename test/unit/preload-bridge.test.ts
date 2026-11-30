@@ -17,7 +17,21 @@ vi.mock('electron', () => ({
   webUtils: { getPathForFile: (file: unknown) => getPathForFile(file) }
 }))
 
-await import('../../src/preload/index')
+const { PATH_FOR_FILE_SWITCH } = await import('../../src/shared/ipc')
+
+/** The preload run afresh with `argv` (main's `additionalArguments` land there): what it exposed. */
+async function load(argv: string[]): Promise<Record<string, unknown>> {
+  for (const key of Object.keys(exposed)) delete exposed[key]
+  const saved = process.argv
+  process.argv = argv
+  try {
+    vi.resetModules()
+    await import('../../src/preload/index')
+  } finally {
+    process.argv = saved
+  }
+  return { ...exposed }
+}
 
 const ROOT = join(__dirname, '..', '..')
 const PRELOAD = ['src', 'preload', 'index.ts'].join(sep)
@@ -36,13 +50,20 @@ const codeLines = (text: string): string[] => text.split('\n').filter((t) => !/^
 afterEach(() => getPathForFile.mockReset())
 
 describe('the preload bridge', () => {
-  it('exposes only `cockpit`, with exactly invoke, on and pathForFile', () => {
-    expect(Object.keys(exposed)).toEqual(['cockpit'])
-    expect(Object.keys(exposed['cockpit'] as object).sort()).toEqual(['invoke', 'on', 'pathForFile'])
+  it("exposes only `cockpit`: invoke, on and, in the desktop's project window only, pathForFile", async () => {
+    const desktop = await load(['electron', PATH_FOR_FILE_SWITCH])
+    expect(Object.keys(desktop)).toEqual(['cockpit'])
+    expect(Object.keys(desktop['cockpit'] as object).sort()).toEqual(['invoke', 'on', 'pathForFile'])
+    // Server mode's hidden page and the picker load the same preload without the switch.
+    const hidden = await load(['electron'])
+    expect(Object.keys(hidden)).toEqual(['cockpit'])
+    expect(Object.keys(hidden['cockpit'] as object).sort()).toEqual(['invoke', 'on'])
+    // Only the exact switch: a look-alike argument is not it.
+    expect(Object.keys((await load(['electron', `${PATH_FOR_FILE_SWITCH}=0`]))['cockpit'] as object).sort()).toEqual(['invoke', 'on'])
   })
 
-  it("pathForFile: Electron's answer for an OS file, '' for a File not from the OS, a throw or a non-string; never throws", () => {
-    const pathForFile = (exposed['cockpit'] as { pathForFile(file: unknown): string }).pathForFile
+  it("pathForFile: Electron's answer for an OS file, '' for a File not from the OS, a throw or a non-string; never throws", async () => {
+    const pathForFile = ((await load(['electron', PATH_FOR_FILE_SWITCH]))['cockpit'] as { pathForFile(file: unknown): string }).pathForFile
     const file = { name: 'a.png' }
     getPathForFile.mockReturnValueOnce('/Users/me/a.png')
     expect(pathForFile(file)).toBe('/Users/me/a.png')

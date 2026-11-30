@@ -75,6 +75,7 @@ vi.mock('electron', () => ({
 }))
 
 const { createWindow } = await import('../../src/main/windows/create-window')
+const { PATH_FOR_FILE_SWITCH } = await import('../../src/shared/ipc')
 const { ElectronWindowFactory } = await import('../../src/main/windows/electron-window-factory')
 
 const project = { id: 'p1', name: 'proj', path: '/tmp/proj' } as unknown as ProjectView
@@ -166,5 +167,33 @@ describe('ElectronWindowFactory', () => {
     win.emit('ready-to-show')
     expect(win.calls).toEqual([])
     expect(prefs(win).backgroundThrottling).toBe(false)
+  })
+})
+
+// The preload's `pathForFile` (a dropped File's path, for the desktop's terminal drop) is switched on by an
+// argument only the desktop's own project window gets: never server mode's hidden page (it loads the same
+// preload), never the picker, and a caller's own webPreferences cannot add it.
+describe('pathForFile switch', () => {
+  const args = (win: FakeWindow): unknown => prefs(win).additionalArguments
+
+  it("the desktop's project window gets it", () => {
+    new ElectronWindowFactory(openLink).createProjectWindow(project, undefined, callbacks, look)
+    expect(args(only())).toEqual([PATH_FOR_FILE_SWITCH])
+  })
+
+  it("server mode's hidden page and the picker never do", () => {
+    new ElectronWindowFactory(openLink, true).createProjectWindow(project, undefined, callbacks, look)
+    expect(args(only())).toEqual([])
+    state.windows.length = 0
+    new ElectronWindowFactory(openLink).createPickerWindow({ onClosed: () => {} })
+    expect(args(only())).toEqual([])
+  })
+
+  it("a caller's webPreferences cannot add it; createWindow with server ignores the option", () => {
+    createWindow({ webPreferences: { additionalArguments: [PATH_FOR_FILE_SWITCH] } }, openLink)
+    expect(args(only())).toEqual([])
+    state.windows.length = 0
+    createWindow({}, openLink, { server: true, pathForFile: true })
+    expect(args(only())).toEqual([])
   })
 })

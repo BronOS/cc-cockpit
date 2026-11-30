@@ -1,8 +1,8 @@
 // Preload bridge. The renderer is sandboxed with contextIsolation, so this is the only way it
-// reaches main, and it exposes exactly three functions: `invoke` (request/response), `on`
-// (main -> renderer events) and `pathForFile` (a dropped File's path, below). No `ipcRenderer`, no
-// Node, no generic send: everything a renderer can ask for is a handler main registered through
-// src/main/ipc/router.ts, which checks who is asking.
+// reaches main, and it exposes exactly two functions: `invoke` (request/response) and `on`
+// (main -> renderer events), plus `pathForFile` (a dropped File's path, below) in the desktop's
+// project window only. No `ipcRenderer`, no Node, no generic send: everything a renderer can ask
+// for is a handler main registered through src/main/ipc/router.ts, which checks who is asking.
 //
 // Only the channels declared in src/shared/ipc.ts pass. The router's sender check stays the
 // authority, but without this list any `ipcMain.handle` or `webContents.send` channel added
@@ -13,6 +13,7 @@ import {
   INVOKE_CHANNELS,
   PANEL_PORT_CHANNEL,
   PANEL_PORT_MESSAGE,
+  PATH_FOR_FILE_SWITCH,
   type CockpitApi
 } from '../shared/ipc'
 
@@ -40,16 +41,21 @@ const api: CockpitApi = {
     return () => {
       ipcRenderer.removeListener(channel, wrapped)
     }
-  },
-  // A file dropped from Finder on a Claude or shell tab pastes its path (renderer/tabs/terminal-drop.ts):
-  // Chromium no longer gives a page `File.path`, and Electron's documented way back is
-  // `webUtils.getPathForFile` behind the bridge. Only this one call of `webUtils`, a File in and a string
-  // out; it reads nothing and opens nothing, and the page could only ever hold a File the person picked or
-  // dropped. The page is untrusted: anything that is not an OS file (a script-made File, a non-File)
-  // answers '' (Electron's own answer for a File not backed by a file, or a throw), never an exception
-  // through the bridge. Only the desktop page has it: the web shell's `window.cockpit` is its socket
-  // bridge (web/main.tsx) and the remote window has no preload (no-remote-preload.test.ts).
-  pathForFile: (file) => {
+  }
+}
+
+// A file dropped from Finder on a Claude or shell tab pastes its path (renderer/tabs/terminal-drop.ts):
+// Chromium no longer gives a page `File.path`, and Electron's documented way back is
+// `webUtils.getPathForFile` behind the bridge. Only this one call of `webUtils`, a File in and a string
+// out; it reads nothing and opens nothing, and the page could only ever hold a File the person picked or
+// dropped. The page is untrusted: anything that is not an OS file (a script-made File, a non-File)
+// answers '' (Electron's own answer for a File not backed by a file, or a throw), never an exception
+// through the bridge. Only the desktop page has it: the web shell's `window.cockpit` is its socket
+// bridge (web/main.tsx) and the remote window has no preload (no-remote-preload.test.ts). Server mode's
+// hidden page and the picker load this preload too: main gives the switch to the desktop's project window
+// alone (create-window.ts), so there the bridge has no `pathForFile` at all (external review).
+if (process.argv.includes(PATH_FOR_FILE_SWITCH)) {
+  api.pathForFile = (file) => {
     try {
       const path: unknown = webUtils.getPathForFile(file as Parameters<typeof webUtils.getPathForFile>[0])
       return typeof path === 'string' ? path : ''

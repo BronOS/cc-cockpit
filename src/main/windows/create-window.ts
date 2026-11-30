@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { BrowserWindow, nativeTheme, type BrowserWindowConstructorOptions } from 'electron'
 import type { RendererLocation } from '../ipc/router'
+import { PATH_FOR_FILE_SWITCH } from '../../shared/ipc'
 import { BUILTIN_THEMES } from '../themes/theme-service'
 import { sameOrigin } from './frame-origin'
 import { windowOpenHandler } from './mail-frame-links'
@@ -36,11 +37,16 @@ export type OverlayPageLookup = (windowId: number, url: string) => boolean
  * and a shown window would appear on the Mac's screen. Its page gets `backgroundThrottling: false`, so
  * its timers (`tabs.screenAsk`, the mirror's asks) keep their periods while nothing is on screen
  * (§9.15: a never-shown window's page read `visible` anyway; the flag is the guard).
+ *
+ * `pathForFile` (the desktop's project window only, ElectronWindowFactory): the preload exposes
+ * `pathForFile` (`webUtils.getPathForFile`, the terminal drop's path) through PATH_FOR_FILE_SWITCH. Never
+ * under `server`: the hidden page loads the same preload, nobody drops on it, and a path lookup there would
+ * serve no one (external review). Set after the caller's spread, so no caller's webPreferences adds it.
  */
 export function createWindow(
   options: BrowserWindowConstructorOptions,
   openLink: WindowLinkOpener,
-  { server = false, isOverlayPage }: { server?: boolean; isOverlayPage?: OverlayPageLookup } = {}
+  { server = false, isOverlayPage, pathForFile = false }: { server?: boolean; isOverlayPage?: OverlayPageLookup; pathForFile?: boolean } = {}
 ): BrowserWindow {
   const win = new BrowserWindow({
     width: 1280,
@@ -69,6 +75,7 @@ export function createWindow(
       allowRunningInsecureContent: false,
       webviewTag: false,
       experimentalFeatures: false,
+      additionalArguments: pathForFile && !server ? [PATH_FOR_FILE_SWITCH] : [],
       // After the caller's spread, so no caller turns it back on for the hidden page.
       ...(server ? { backgroundThrottling: false } : {})
     }
