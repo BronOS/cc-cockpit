@@ -517,7 +517,7 @@ test('drawer: open() from the page opens it on the tab named, else on the curren
   d.open('ask')
   assert.equal(d.selected(), 'ask')
   d.open('nope')
-  assert.equal(d.selected(), 'ask', 'an unknown tab keeps the current one')
+  assert.equal(d.selected(), 'notes', 'an unknown tab: the one the person last chose (here the page\'s pick)')
   assert.deepEqual(changes, [[true, false], [false, false], [true, false]])
   // Opening from code posts nothing (the remembered tab is the person's click only).
   assert.equal(callsOf(panel, 'post').length, 0)
@@ -737,4 +737,32 @@ test('a click on a note flashes its text; destroy takes the document\'s highligh
   plain.panel.pushNotes({ global: '', notes: [{ id: 'n1', quote, anchor, text: 't', rev: 1, author: { access: 'owner' } }], rev: 1 })
   assert.ok(plain.notes.el.textContent.includes('«Thanks»'))
   assert.equal(kit.focusNote(plain.rendered, 'n1'), true, 'it still scrolls to the text')
+})
+
+
+test('drawer: the Ask button reopens it on the tab the person last chose, not on the one Ask about this selected', async () => {
+  const m = await mountMail()
+  m.drawer.open()
+  button(m.drawer.el, 'Notes').click()
+  m.drawer.close()
+  select(m, ...FIRST)
+  button(m.menu.el, 'Ask about this').click()
+  assert.equal(m.drawer.selected(), 'ask')
+  m.drawer.toggle()
+  assert.equal(m.drawer.isOpen(), false)
+  m.drawer.toggle()
+  assert.equal(m.drawer.isOpen(), true)
+  assert.equal(m.drawer.selected(), 'notes', 'the person chose Notes')
+})
+
+test('"already noted" without a rendered document compares the start and the end', async () => {
+  const doc = new FakeDocument()
+  const panel = fakePanel()
+  const notes = kit.mountNotes(doc.body, { doc, panel, canWrite: true })
+  await flush()
+  const anchor = { prefix: '', suffix: '', occurrence: 0, length: 6, at: 0 }
+  panel.pushNotes({ global: '', notes: [{ id: 'n1', quote: 'Thanks', anchor, text: '', rev: 1, author: { access: 'owner' } }], rev: 1 })
+  assert.equal(notes.hasNoteAt({ start: 0, end: 6, quote: 'Thanks' }), true)
+  // The same start and quote, a longer selection (its quote kept short): another note.
+  assert.equal(notes.hasNoteAt({ start: 0, end: 9, quote: 'Thanks' }), false)
 })
