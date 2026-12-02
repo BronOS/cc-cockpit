@@ -131,7 +131,7 @@ test('page-started Discuss preselect: the active Claude tab by default, New sess
   // A Claude tab, selected: the popover's default start.
   await c.newTab('claude')
   await expect.poll(async () => (await c.hook<Array<{ tabId: string }>>('sessions', c.projectDir)).length, { timeout: 15_000 }).toBe(1)
-  const [{ tabId }] = await c.hook<Array<{ tabId: string }>>('sessions', c.projectDir)
+  const tabId = (await c.hook<Array<{ tabId: string }>>('sessions', c.projectDir))[0]!.tabId
   await openDoc(c)
   const frame = await liveCopy(page)
   const popover = popoverOf(page)
