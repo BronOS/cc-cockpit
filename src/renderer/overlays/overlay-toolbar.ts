@@ -78,6 +78,20 @@ export function toolbarLayout(
   return { start: shown(start), labelled: shown(labelled), icons: shown(icons), menu: all.filter((e) => folded.has(e)) }
 }
 
+/**
+ * Which dividers the header draws: one before the icons when anything sits before them (start buttons, Discuss, the
+ * labelled ones, "…"), and one before a right-hand ✕ when the header has any button or Discuss at all. Both were first
+ * keyed on what sits right of the spacer only, which dropped them for an overlay with start buttons alone (no divider
+ * before ✕) or with start and icon buttons and nothing else (none before the icons).
+ */
+export function toolbarDividers(layout: ToolbarLayout, discuss: boolean): { beforeIcons: boolean; beforeClose: boolean } {
+  const beforeIconsAny = layout.start.length > 0 || discuss || layout.labelled.length > 0 || layout.menu.length > 0
+  return {
+    beforeIcons: layout.icons.length > 0 && beforeIconsAny,
+    beforeClose: beforeIconsAny || layout.icons.length > 0
+  }
+}
+
 /** A button that takes no click: busy (it shows a spinner) or disabled. */
 export function inert(button: OverlayButtonInfo): boolean {
   return button.busy === true || button.disabled === true

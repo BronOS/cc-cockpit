@@ -5,6 +5,7 @@ import {
   inert,
   orderTypeButtons,
   stillLoadingTimer,
+  toolbarDividers,
   toolbarLayout,
   urlViewBounds
 } from '../../src/renderer/overlays/overlay-toolbar'
@@ -23,6 +24,33 @@ describe('orderTypeButtons', () => {
   it('orders two plugins of the same title by id, and keeps a plugin together even when its buttons were apart', () => {
     const list = [...typed('b.two', 'Same', 'b1'), ...typed('a.one', 'Same', 'a1'), ...typed('b.two', 'Same', 'b2')]
     expect(orderTypeButtons(list).map((b) => b.id)).toEqual(['a1', 'b1', 'b2'])
+  })
+})
+
+describe('toolbarDividers', () => {
+  const start = (...ids: string[]): OverlayButtonInfo[] => ids.map((id) => ({ id, label: id, slot: 'start' as const }))
+  const icon = (...ids: string[]): OverlayButtonInfo[] => ids.map((id) => ({ id, label: id, icon: 'check' as const, slot: 'icon' as const }))
+
+  it('start buttons alone: a divider before ✕, none before icons (there are none)', () => {
+    expect(toolbarDividers(toolbarLayout(start('s1'), undefined), false)).toEqual({ beforeIcons: false, beforeClose: true })
+  })
+
+  it('start and icon buttons and nothing else: a divider before the icons and before ✕', () => {
+    expect(toolbarDividers(toolbarLayout([...start('s1'), ...icon('i1')], undefined), false)).toEqual({ beforeIcons: true, beforeClose: true })
+  })
+
+  it('icons alone: no divider before them, one before ✕', () => {
+    expect(toolbarDividers(toolbarLayout(icon('i1'), undefined), false)).toEqual({ beforeIcons: false, beforeClose: true })
+  })
+
+  it('Discuss, labelled or "…" before icons: a divider before them', () => {
+    expect(toolbarDividers(toolbarLayout(icon('i1'), undefined), true).beforeIcons).toBe(true)
+    expect(toolbarDividers(toolbarLayout([...opener('ask'), ...icon('i1')], undefined), false).beforeIcons).toBe(true)
+  })
+
+  it('nothing but the title: no divider; Discuss alone: one before ✕', () => {
+    expect(toolbarDividers(toolbarLayout(undefined, undefined), false)).toEqual({ beforeIcons: false, beforeClose: false })
+    expect(toolbarDividers(toolbarLayout(undefined, undefined), true)).toEqual({ beforeIcons: false, beforeClose: true })
   })
 })
 
