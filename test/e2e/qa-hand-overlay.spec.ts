@@ -91,24 +91,22 @@ test('qa hand overlay', async () => {
     await step('wes clicks Note', () => frame(wes.page).getByRole('button', { name: 'Note', exact: true }).click({ timeout: 5_000 }))
     await wes.page.waitForTimeout(500)
     await step('shot 03-wes-compose', () => shot(wes.page, '03-wes-compose'))
-    await step('wes types the note', async () => {
-      const box = frame(wes.page).locator('textarea').first()
-      await box.fill('Is this the dog from QA-1?')
-      await box.press('Enter')
-    })
-    await step('wes saves (button)', () => frame(wes.page).getByRole('button', { name: /^(Add|Save|Add note)$/ }).first().click({ timeout: 3_000 }))
+    await step('wes types the note', () => frame(wes.page).locator('.cc-kit-notebox textarea').fill('Is this the dog from QA-1?'))
+    await step('wes adds it (button)', () => frame(wes.page).locator('.cc-kit-notebox').getByRole('button', { name: 'Add' }).click({ timeout: 3_000 }))
     await c.page.waitForTimeout(1_500)
     for (const [n, p] of screens) await step(`shot 04-${n}`, () => shot(p, `04-after-wes-note-${n}`))
-    await step('desk sees wes note', () => frame(c.page).locator('body').innerText().then((t) => t.includes('dog from QA-1') && t.match(/guest Wes/) !== null))
+    await step('desk sees wes note', () => frame(c.page).locator('body').textContent().then((t) => (t ?? '').includes('dog from QA-1') && /guest Wes/.test(t ?? '')))
 
     await step('rae selects "quick brown"', () => selectIn(frame(rae.page), 'quick brown'))
     await rae.page.waitForTimeout(500)
     await step('shot 05-rae-selection', () => shot(rae.page, '05-rae-selection'))
     await step('rae selection menu buttons', async () => (await frame(rae.page).locator('button').allTextContents()).map((s) => s.trim()).filter(Boolean))
 
-    await step('desk opens Ask tab', () => frame(c.page).getByRole('tab', { name: 'Ask' }).click({ timeout: 5_000 }))
+    // The drawer (closed at open) opens from the header's Ask button, outside the page.
+    await step('desk opens the drawer', () => c.page.getByRole('button', { name: 'Ask', exact: true }).click({ timeout: 5_000 }))
+    await step('desk Ask tab', () => frame(c.page).getByRole('tab', { name: 'Ask' }).click({ timeout: 5_000 }))
     await step('desk asks', async () => {
-      const box = frame(c.page).locator('textarea, input[type=text]').last()
+      const box = frame(c.page).getByPlaceholder('Ask about this…')
       await box.fill('What is this about?')
       await box.press('Enter')
     })
@@ -116,8 +114,9 @@ test('qa hand overlay', async () => {
     for (const [n, p] of screens) await step(`shot 06-${n}`, () => shot(p, `06-after-owner-ask-${n}`))
 
     await step('wes Ask tab + ask', async () => {
+      await wes.page.getByRole('button', { name: 'Ask', exact: true }).click({ timeout: 5_000 })
       await frame(wes.page).getByRole('tab', { name: 'Ask' }).click({ timeout: 5_000 })
-      const box = frame(wes.page).locator('textarea, input[type=text]').last()
+      const box = frame(wes.page).getByPlaceholder('Ask about this…')
       await box.fill('Guest question')
       await box.press('Enter')
     })
@@ -125,6 +124,8 @@ test('qa hand overlay', async () => {
     await step('shot 07-wes-ask', () => shot(wes.page, '07-wes-ask'))
     await step('claude runs', async () => c.claudeRuns().filter((a) => a[0] === '-p').map((a) => a.filter((x) => x.startsWith('--')).join(' ')))
 
+    // Under 700 px the drawer covers the page: close it first.
+    await step('desk closes the drawer', () => frame(c.page).getByRole('button', { name: 'Close', exact: true }).click({ timeout: 5_000 }))
     await step('desk clicks page Discuss', () => frame(c.page).getByRole('button', { name: /Discuss/ }).first().click({ timeout: 5_000 }))
     await c.page.waitForTimeout(600)
     await step('shot 08-desk-discuss-popover', () => shot(c.page, '08-desk-discuss-popover'))
