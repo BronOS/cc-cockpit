@@ -1949,6 +1949,32 @@ describe('toolbar clicks and type buttons (design-next §3.3)', () => {
     for (const l of host.lists) expect(ids).not.toContain(l.key)
   })
 
+  it('passes a button\'s slot through to the renderer, for the opener\'s and the type buttons', async () => {
+    const host = fakeHost()
+    host.answer = [
+      { pluginId: 'p.mail', id: 'read', label: 'Mark read', icon: 'check', slot: 'icon' },
+      { pluginId: 'p.mail', id: 'mail', label: 'The mail', slot: 'start' }
+    ]
+    const m = typed(host)
+    void m.open(
+      W1,
+      { ...fileSpec, buttons: [{ id: 'more', label: 'More', icon: 'icons/more.svg', slot: 'icon' }, { id: 'ask', label: 'Ask' }] },
+      'plugin p.rev',
+      undefined,
+      undefined,
+      'p.rev'
+    )
+    await settle()
+    expect(m.infos(W1)[0]!.buttons).toEqual([
+      { id: 'more', label: 'More', iconSrc: 'cc-plugin://p.rev/icons/more.svg', slot: 'icon' },
+      { id: 'ask', label: 'Ask' }
+    ])
+    expect(m.infos(W1)[0]!.typeButtons).toEqual([
+      { id: 'read', label: 'Mark read', icon: 'check', slot: 'icon', pluginId: 'p.mail', pluginTitle: 'Gmail' },
+      { id: 'mail', label: 'The mail', slot: 'start', pluginId: 'p.mail', pluginTitle: 'Gmail' }
+    ])
+  })
+
   it('a type click runs on the host with the info, shows busy until it settles, then asks again', async () => {
     const host = fakeHost()
     host.answer = [{ pluginId: 'p.mail', id: 'read', label: 'Mark read' }]

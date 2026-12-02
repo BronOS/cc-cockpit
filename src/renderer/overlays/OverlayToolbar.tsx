@@ -1,7 +1,8 @@
-// The overlay's toolbar (design-next §3.2): one row of title · the opener's buttons · a divider ·
-// the buttons other plugins registered for the overlay's type (plugin-title order) · Discuss with
-// Claude · a divider · ✕ (that divider only when the ✕ is on the right), the ✕ before or after the title by the tabs' close-side setting. More than six
-// buttons fold into a "…" menu (overlay-toolbar.ts decides which). Everything is React text from
+// The overlay's toolbar (design-next §3.2, design.md §4 "Overlay toolbar"): one row of title · the `start` buttons ·
+// a spacer · Discuss with Claude · the buttons with no slot · a divider · the `icon` buttons, icon only · a divider · ✕
+// (that divider only when the ✕ is on the right), the ✕ before or after the title by the tabs' close-side setting. In
+// each group the opener's buttons come before other plugins' type buttons (plugin-title order), except the icons,
+// where they end the row next to ✕. More than six buttons fold into a "…" menu (overlay-toolbar.ts decides which). Everything is React text from
 // main's clean copy (overlay-manager.ts), every control a real button, so Tab reaches each one;
 // there are no chords for them, and Esc keeps its meaning (it pops the overlay; with the "…" menu
 // open it closes the menu only). A url overlay's native view is hidden while the menu is open
@@ -27,33 +28,44 @@ function OverlayClose(props: { onClose: () => void }): React.JSX.Element {
 }
 
 /** A core icon by name, or a plugin's `.svg` as a mask; one that fails to load shows nothing (the label is there). */
-function ButtonIcon(props: { button: OverlayButtonInfo }): React.JSX.Element | null {
+function ButtonIcon(props: { button: OverlayButtonInfo; failed?: string | undefined; onFail: (src: string) => void }): React.JSX.Element | null {
   const { button } = props
-  const [failed, setFailed] = useState<string | undefined>(undefined)
   if (button.icon) {
     const Glyph = GLYPHS[button.icon]
     if (Glyph) return <Glyph size={14} />
   }
-  if (button.iconSrc && failed !== button.iconSrc) {
-    return <MaskIcon src={button.iconSrc} onFail={setFailed} className="overlay-button-img" />
+  if (button.iconSrc && props.failed !== button.iconSrc) {
+    return <MaskIcon src={button.iconSrc} onFail={props.onFail} className="overlay-button-img" />
   }
   return null
+}
+
+/** Whether ButtonIcon draws something for this button (a core glyph, or a plugin `.svg` not known to have failed). */
+function drawsIcon(button: OverlayButtonInfo, failed: string | undefined): boolean {
+  if (button.icon && GLYPHS[button.icon]) return true
+  return button.iconSrc !== undefined && failed !== button.iconSrc
 }
 
 function entryKey(entry: ToolbarEntry): string {
   return entry.source === 'opener' ? `opener/${entry.button.id}` : `type/${entry.pluginId}/${entry.button.id}`
 }
 
-function ToolbarButton(props: { entry: ToolbarEntry; onClick: (entry: ToolbarEntry) => void }): React.JSX.Element {
+function ToolbarButton(props: { entry: ToolbarEntry; iconOnly?: boolean; onClick: (entry: ToolbarEntry) => void }): React.JSX.Element {
   const { entry } = props
   const { button } = entry
+  const [failed, setFailed] = useState<string | undefined>(undefined)
+  // Icon only while there is an icon to draw: one whose .svg failed to load (or that main dropped, a CLI opener's)
+  // shows its label instead of an empty square.
+  const iconOnly = props.iconOnly === true && drawsIcon(button, failed)
   return (
     <button
       type="button"
-      className={`cc-btn overlay-button${button.primary ? ' cc-primary' : ''}`}
+      className={`cc-btn overlay-button${iconOnly ? ' cc-icon overlay-button-icon' : ''}${button.primary ? ' cc-primary' : ''}`}
       title={button.label}
+      aria-label={iconOnly ? button.label : undefined}
       data-source={entry.source}
       data-button-id={button.id}
+      data-slot={button.slot}
       // A busy button looks enabled (it shows a spinner) but takes no click, like a panel header
       // action: `disabled` would drop it from the tab order mid-run.
       aria-busy={button.busy ? true : undefined}
@@ -63,10 +75,20 @@ function ToolbarButton(props: { entry: ToolbarEntry; onClick: (entry: ToolbarEnt
         if (!inert(button)) props.onClick(entry)
       }}
     >
-      {button.busy ? <span className="cc-spinner overlay-button-spinner" aria-hidden="true" /> : <ButtonIcon button={button} />}
-      <span className="overlay-button-label">{button.label}</span>
+      {button.busy ? (
+        <span className="cc-spinner overlay-button-spinner" aria-hidden="true" />
+      ) : (
+        <ButtonIcon button={button} failed={failed} onFail={setFailed} />
+      )}
+      {!iconOnly && <span className="overlay-button-label">{button.label}</span>}
     </button>
   )
+}
+
+/** A menu item's icon, with its own failed state (a plugin .svg that fails shows nothing; the label is there). */
+function MenuItemIcon(props: { button: OverlayButtonInfo }): React.JSX.Element | null {
+  const [failed, setFailed] = useState<string | undefined>(undefined)
+  return <ButtonIcon button={props.button} failed={failed} onFail={setFailed} />
 }
 
 /** "…" and the buttons that did not fit in the row. */
@@ -154,7 +176,7 @@ function MoreMenu(props: {
                 props.onClick(entry)
               }}
             >
-              {entry.button.busy ? <span className="cc-spinner overlay-button-spinner" aria-hidden="true" /> : <ButtonIcon button={entry.button} />}
+              {entry.button.busy ? <span className="cc-spinner overlay-button-spinner" aria-hidden="true" /> : <MenuItemIcon button={entry.button} />}
               {entry.button.label}
             </button>
           ))}
@@ -170,45 +192,51 @@ export function OverlayToolbar(props: {
   onClose: () => void
   /** A click on a button that takes clicks (not busy, not disabled). */
   onButton: (entry: ToolbarEntry) => void
-  /** Discuss with Claude, drawn just before the ✕ when present. */
+  /** Discuss with Claude, drawn after the spacer, before the labelled buttons, when present. */
   discuss?: React.ReactNode
   /** The "…" menu opened or closed (closed also when it goes while open). */
   onMenuOpenChange?: (open: boolean) => void
 }): React.JSX.Element {
   const { overlay, closeSide } = props
   const layout = toolbarLayout(overlay.buttons, overlay.typeButtons)
-  const opener = layout.row.slice(0, layout.openerCount)
-  const typed = layout.row.slice(layout.openerCount)
+  const button = (entry: ToolbarEntry, iconOnly?: boolean): React.JSX.Element => (
+    <ToolbarButton key={entryKey(entry)} entry={entry} iconOnly={iconOnly} onClick={props.onButton} />
+  )
+  // What sits right of the spacer, before the icons: the icon group's divider needs something to divide from.
+  const actions = Boolean(props.discuss) || layout.labelled.length > 0 || layout.menu.length > 0
   return (
-    // Moved in the DOM (not CSS order) so the focus order matches what the eye sees.
+    // Moved in the DOM (not CSS order) so the focus order matches what the eye sees. Left to right (design.md §4
+    // "Overlay toolbar"): title, start buttons, spacer, Discuss, labelled buttons, "…", divider, icon buttons, ✕.
     <header className="overlay-header" data-close-side={closeSide}>
       {closeSide === 'left' && <OverlayClose onClose={props.onClose} />}
       <span className="overlay-title" title={overlay.title}>
         {overlay.title}
       </span>
-      {opener.length > 0 && (
-        <div className="overlay-buttons" data-group="opener">
-          {opener.map((entry) => (
-            <ToolbarButton key={entryKey(entry)} entry={entry} onClick={props.onButton} />
-          ))}
+      {layout.start.length > 0 && (
+        <div className="overlay-buttons" data-group="start">
+          {layout.start.map((entry) => button(entry))}
         </div>
       )}
-      {opener.length > 0 && (typed.length > 0 || layout.menu.length > 0) && (
-        <span className="overlay-divider" role="separator" aria-orientation="vertical" />
-      )}
-      {typed.length > 0 && (
-        <div className="overlay-buttons" data-group="type">
-          {typed.map((entry) => (
-            <ToolbarButton key={entryKey(entry)} entry={entry} onClick={props.onButton} />
-          ))}
+      <span className="overlay-spacer" aria-hidden="true" />
+      {props.discuss}
+      {layout.labelled.length > 0 && (
+        <div className="overlay-buttons" data-group="labelled">
+          {layout.labelled.map((entry) => button(entry))}
         </div>
       )}
       {layout.menu.length > 0 && (
         <MoreMenu entries={layout.menu} onClick={props.onButton} onOpenChange={props.onMenuOpenChange} />
       )}
-      {props.discuss}
-      {/* The actions are one group, the ✕ apart from them: a divider between, when there are any. */}
-      {closeSide === 'right' && (layout.row.length > 0 || layout.menu.length > 0 || props.discuss) && (
+      {layout.icons.length > 0 && actions && (
+        <span className="overlay-divider" data-before="icons" role="separator" aria-orientation="vertical" />
+      )}
+      {layout.icons.length > 0 && (
+        <div className="overlay-buttons" data-group="icons">
+          {layout.icons.map((entry) => button(entry, true))}
+        </div>
+      )}
+      {/* The actions are one group, the ✕ apart from them: a divider between, when there are any right of the spacer. */}
+      {closeSide === 'right' && (actions || layout.icons.length > 0) && (
         <span className="overlay-divider" data-before="close" role="separator" aria-orientation="vertical" />
       )}
       {closeSide === 'right' && <OverlayClose onClose={props.onClose} />}

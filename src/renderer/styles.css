@@ -2437,8 +2437,9 @@ body.shell-dragging .page-tab-frame {
 .overlay-header[data-close-side='left'] {
   padding: 0 14px 0 6px;
 }
+/* Only as wide as its text (it still ellipses), so the start buttons sit right after it; the spacer takes the rest. */
 .overlay-title {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2464,7 +2465,12 @@ body.shell-dragging .page-tab-frame {
   background: color-mix(in srgb, var(--cc-fg) 7%, transparent);
   color: var(--cc-fg);
 }
-/* The toolbar's buttons (OverlayToolbar.tsx): the opener's, a divider, the type buttons, "…". */
+/* Between the start buttons and Discuss: pushes Discuss, the labelled buttons and the icons to the right edge. */
+.overlay-spacer {
+  flex: 1 1 0;
+  min-width: 0;
+}
+/* The toolbar's button groups (OverlayToolbar.tsx): start, labelled, icons; "…" after the labelled ones. */
 .overlay-buttons {
   flex: none;
   display: flex;
@@ -2474,6 +2480,11 @@ body.shell-dragging .page-tab-frame {
 .overlay-button {
   --cc-control-h: 26px;
   max-width: 180px;
+}
+/* An icon-only button (slot 'icon'): the square of .cc-icon at the header's control height, the label as its tooltip. */
+.overlay-button.overlay-button-icon {
+  width: var(--cc-control-h);
+  padding: 0;
 }
 .overlay-button-label {
   overflow: hidden;

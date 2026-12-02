@@ -1,8 +1,10 @@
+// The overlay spec's buttons and extras (shared/overlay-buttons.ts). A button's `slot` (design.md §4 "Overlay toolbar"):
+// 'start' and 'icon' (with an icon) kept, anything else refused with a message naming the button.
 // The `notes` extra of an overlay spec (shared/design.md §3, 00 contract): parseOverlayExtras accepts a key on a
 // plugin page's html overlay of a perView opener and refuses everything else, the whole open with it (fail closed:
 // never an overlay opened without the notes its page expects).
 import { describe, expect, it } from 'vitest'
-import { parseOverlayExtras } from '../../src/shared/overlay-buttons'
+import { parseOverlayButtons, parseOverlayExtras } from '../../src/shared/overlay-buttons'
 import { isNotesKey, MAX_NOTES_KEY } from '../../src/shared/notes-limits'
 
 const file = (notes: unknown): Record<string, unknown> => ({ kind: 'html', file: 'doc.html', notes })
@@ -35,5 +37,47 @@ describe('overlay spec notes', () => {
     expect(isNotesKey('ok-key/1')).toBe(true)
     expect(isNotesKey('a'.repeat(MAX_NOTES_KEY))).toBe(true)
     for (const v of ['', 'a'.repeat(MAX_NOTES_KEY + 1), 'a b', 3, null, undefined, {}]) expect(isNotesKey(v)).toBe(false)
+  })
+})
+
+describe('overlay button slot', () => {
+  it('keeps slot "start" (with or without an icon) and slot "icon" with an icon, core name or .svg', () => {
+    expect(parseOverlayButtons([{ id: 'issue', label: 'Issue WEB-1', slot: 'start' }])).toEqual([{ id: 'issue', label: 'Issue WEB-1', slot: 'start' }])
+    expect(parseOverlayButtons([{ id: 's', label: 'S', icon: 'check', slot: 'start' }])[0]).toEqual({ id: 's', label: 'S', icon: 'check', slot: 'start' })
+    expect(parseOverlayButtons([{ id: 'read', label: 'Mark read', icon: 'check', slot: 'icon' }])[0]).toEqual({
+      id: 'read',
+      label: 'Mark read',
+      icon: 'check',
+      slot: 'icon'
+    })
+    expect(parseOverlayButtons([{ id: 'more', label: 'More', icon: 'icons/more.svg', slot: 'icon' }])[0]?.slot).toBe('icon')
+  })
+
+  it('leaves slot out when absent (the labelled group)', () => {
+    expect(parseOverlayButtons([{ id: 'ask', label: 'Ask' }])[0]).toEqual({ id: 'ask', label: 'Ask' })
+  })
+
+  it('refuses slot "icon" without an icon', () => {
+    expect(() => parseOverlayButtons([{ id: 'read', label: 'Mark read', slot: 'icon' }])).toThrow(
+      'overlay: buttons: button "read": slot "icon" needs an icon'
+    )
+  })
+
+  it('refuses any other value and a non-string, naming the button', () => {
+    for (const slot of ['end', 'Icon', '', 'label', 1, true, null, {}, ['icon']]) {
+      expect(() => parseOverlayButtons([{ id: 'b', label: 'B', icon: 'check', slot }])).toThrow(
+        'overlay: buttons: button "b": slot must be "start" or "icon"'
+      )
+    }
+  })
+
+  it('checks the spec\'s buttons through parseOverlayExtras too (the one validator for opener and type buttons)', () => {
+    expect(parseOverlayExtras({ kind: 'url', url: 'https://x.test', buttons: [{ id: 'o', label: 'O', icon: 'open-external', slot: 'icon' }] }, 'url').buttons).toEqual([
+      { id: 'o', label: 'O', icon: 'open-external', slot: 'icon' }
+    ])
+    expect(() => parseOverlayExtras({ kind: 'url', url: 'https://x.test', buttons: [{ id: 'o', label: 'O', slot: 'side' }] }, 'url')).toThrow(/slot must be/)
+    expect(() => parseOverlayButtons([{ id: 't', label: 'T', slot: 'icon' }], 'overlay.buttons(inbox-item)')).toThrow(
+      'overlay: overlay.buttons(inbox-item): button "t": slot "icon" needs an icon'
+    )
   })
 })

@@ -275,6 +275,12 @@ export interface OverlayButton {
   label: string
   /** A core icon name (as for `PanelHeaderAction`) or a plugin-relative `.svg` path. */
   icon?: string
+  /**
+   * Where the header draws it. The header reads: title, `'start'` buttons (labelled), Discuss with Claude, the buttons
+   * with no slot (labelled), a divider, `'icon'` buttons (icon only, the label as tooltip and accessible name; needs
+   * `icon`), ✕. An older app ignores it and shows the label in its own order.
+   */
+  slot?: 'start' | 'icon'
   primary?: boolean
   disabled?: boolean
   /** Shown as under way; clicks are ignored. */
