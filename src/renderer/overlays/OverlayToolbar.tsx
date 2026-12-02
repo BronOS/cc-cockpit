@@ -17,7 +17,7 @@ import { registerHandlers } from '../commands/keybindings'
 import { CloseGlyph, MoreGlyph } from '../window-icons'
 import { MaskIcon } from '../zones/IconStrip'
 import { GLYPHS } from '../zones/PanelHeaderBar'
-import { inert, stillLoadingTimer, toolbarLayout, type ToolbarEntry } from './overlay-toolbar'
+import { inert, stillLoadingTimer, toolbarDividers, toolbarLayout, type ToolbarEntry } from './overlay-toolbar'
 
 function OverlayClose(props: { onClose: () => void }): React.JSX.Element {
   return (
@@ -202,8 +202,7 @@ export function OverlayToolbar(props: {
   const button = (entry: ToolbarEntry, iconOnly?: boolean): React.JSX.Element => (
     <ToolbarButton key={entryKey(entry)} entry={entry} iconOnly={iconOnly} onClick={props.onButton} />
   )
-  // What sits right of the spacer, before the icons: the icon group's divider needs something to divide from.
-  const actions = Boolean(props.discuss) || layout.labelled.length > 0 || layout.menu.length > 0
+  const dividers = toolbarDividers(layout, Boolean(props.discuss))
   return (
     // Moved in the DOM (not CSS order) so the focus order matches what the eye sees. Left to right (design.md §4
     // "Overlay toolbar"): title, start buttons, spacer, Discuss, labelled buttons, "…", divider, icon buttons, ✕.
@@ -227,7 +226,7 @@ export function OverlayToolbar(props: {
       {layout.menu.length > 0 && (
         <MoreMenu entries={layout.menu} onClick={props.onButton} onOpenChange={props.onMenuOpenChange} />
       )}
-      {layout.icons.length > 0 && actions && (
+      {dividers.beforeIcons && (
         <span className="overlay-divider" data-before="icons" role="separator" aria-orientation="vertical" />
       )}
       {layout.icons.length > 0 && (
@@ -235,8 +234,8 @@ export function OverlayToolbar(props: {
           {layout.icons.map((entry) => button(entry, true))}
         </div>
       )}
-      {/* The actions are one group, the ✕ apart from them: a divider between, when there are any right of the spacer. */}
-      {closeSide === 'right' && (actions || layout.icons.length > 0) && (
+      {/* The actions are one group, the ✕ apart from them: a divider between, when there are any. */}
+      {closeSide === 'right' && dividers.beforeClose && (
         <span className="overlay-divider" data-before="close" role="separator" aria-orientation="vertical" />
       )}
       {closeSide === 'right' && <OverlayClose onClose={props.onClose} />}
