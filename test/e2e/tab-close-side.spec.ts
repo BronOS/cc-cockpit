@@ -81,7 +81,8 @@ test('the close button moves to the left in every window, live, still closes, an
     await expect(header).toBeVisible()
     expect(await header.evaluate((h) => [...h.children].map((e) => e.className))).toEqual([
       'overlay-close',
-      'overlay-title'
+      'overlay-title',
+      'overlay-spacer'
     ])
     await header.getByRole('button', { name: 'Close overlay' }).click()
     await expect(page.locator('.overlay')).toHaveCount(0)

@@ -106,6 +106,16 @@ function setUpParts() {
     features.push('discuss')
     $('discuss').hidden = false
     $('discuss').addEventListener('click', () => ccPanel.overlay.discuss())
+    // The popover on New session (a selection's Discuss), and an option the app refuses.
+    $('discuss-new').hidden = false
+    $('discuss-new').addEventListener('click', () => ccPanel.overlay.discuss({ preselect: 'new' }))
+    $('discuss-bad').hidden = false
+    $('discuss-bad').addEventListener('click', () => {
+      ccPanel.overlay.discuss({ preselect: 'tab' }).then(
+        () => ($('discuss-result').textContent = 'opened'),
+        (err) => ($('discuss-result').textContent = 'refused: ' + err.message)
+      )
+    })
   }
   $('features').textContent = features.join(' ')
 }

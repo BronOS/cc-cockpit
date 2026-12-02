@@ -9,7 +9,8 @@
       { "id": "manual", "title": "Overlay toolbar: manual page" },
       { "id": "release", "title": "Overlay toolbar: release the manual page" },
       { "id": "opener", "title": "Overlay toolbar: opener buttons" },
-      { "id": "thing", "title": "Overlay toolbar: typed thing" }
+      { "id": "thing", "title": "Overlay toolbar: typed thing" },
+      { "id": "slots", "title": "Overlay toolbar: buttons in every header slot" }
     ]
   }
 }

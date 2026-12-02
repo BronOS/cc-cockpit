@@ -102,6 +102,83 @@ test('type buttons from another plugin: busy, then refreshed; close: true dismis
   await expect.poll(() => notes(cockpit)).toContain(`thing ${JSON.stringify({ kind: 'dismissed' })}`)
 })
 
+/** The header's children in DOM order, as tokens: a button group lists its button ids. */
+const headerParts = (header: ReturnType<Cockpit['page']['locator']>): Promise<string[]> =>
+  header.evaluate((h) =>
+    [...h.children].map((e) => {
+      const el = e as HTMLElement
+      if (el.classList.contains('overlay-buttons')) {
+        const ids = [...el.querySelectorAll('[data-button-id]')].map((b) => (b as HTMLElement).dataset.buttonId)
+        return `${el.dataset.group}:${ids.join(',')}`
+      }
+      if (el.classList.contains('overlay-divider')) return `divider:${el.dataset.before ?? ''}`
+      return el.className.split(' ')[0]!
+    })
+  )
+
+test('header slots: start after the title, Discuss, labelled, a divider, icons icon-only, close; both close sides', async ({ cockpit }) => {
+  const { page } = cockpit
+  await enable(cockpit, [TOOLBAR, 'overlay-toolbar'], [TYPEBUTTONS, 'overlay-type-buttons'])
+  await run(cockpit, 'slots')
+
+  const header = page.locator('.overlay[data-kind="html"] .overlay-header')
+  await expect(header.locator('[data-button-id="read"]')).toBeVisible({ timeout: 15_000 })
+  // The opener's labelled Ask before the type plugin's Done; in the icons the type button first, the opener's last.
+  expect(await headerParts(header)).toEqual([
+    'overlay-title',
+    'start:mail',
+    'overlay-spacer',
+    'overlay-discuss',
+    'labelled:ask,done',
+    'divider:icons',
+    'icons:read,open,more',
+    'divider:close',
+    'overlay-close'
+  ])
+  // Drawn in that order too, and the start button sits by the title, Discuss far from it.
+  const x = async (sel: string): Promise<number> => (await header.locator(sel).first().boundingBox())!.x
+  expect(await x('.overlay-title')).toBeLessThan(await x('[data-button-id="mail"]'))
+  expect(await x('[data-button-id="mail"]')).toBeLessThan(await x('.overlay-discuss'))
+  expect(await x('.overlay-discuss')).toBeLessThan(await x('[data-button-id="ask"]'))
+  expect(await x('[data-button-id="done"]')).toBeLessThan(await x('[data-button-id="read"]'))
+  expect(await x('[data-button-id="more"]')).toBeLessThan(await x('.overlay-close'))
+
+  // Icon only: the label is the tooltip and the accessible name, no visible text.
+  const read = header.getByRole('button', { name: 'Mark read' })
+  await expect(read).toHaveAttribute('title', 'Mark read')
+  await expect(read).toHaveText('')
+  await expect(header.getByRole('button', { name: 'Open in browser' })).toHaveText('')
+  // An icon that cannot draw (the .svg is missing) shows its label instead of an empty square.
+  await expect(header.locator('[data-button-id="more"]')).toHaveText('More actions')
+  // Labelled ones show their text.
+  await expect(header.locator('[data-button-id="mail"]')).toHaveText('The mail')
+  await expect(header.locator('[data-button-id="ask"]')).toHaveText('Ask')
+
+  // Clicks reach the opener and the type plugin wherever the button sits.
+  await read.click()
+  await header.getByRole('button', { name: 'Open in browser' }).click()
+  await header.getByRole('button', { name: 'The mail' }).click()
+  await expect.poll(() => notes(cockpit)).toEqual(expect.arrayContaining(['slot read clicked', 'slot open clicked', 'slot mail clicked']))
+
+  // The close side on the left: ✕ first, the rest in the same order, no divider before an absent ✕.
+  // (Settings' own channel, as its combobox sends it; the dialog over the overlay is tab-close-side.spec.ts's.)
+  await page.evaluate(() =>
+    (window as unknown as { cockpit: { invoke: (c: string, p: unknown) => Promise<unknown> } }).cockpit.invoke('settings.tabCloseSideSet', { value: 'left' })
+  )
+  await expect
+    .poll(() => headerParts(header))
+    .toEqual([
+      'overlay-close',
+      'overlay-title',
+      'start:mail',
+      'overlay-spacer',
+      'overlay-discuss',
+      'labelled:ask,done',
+      'divider:icons',
+      'icons:read,open,more'
+    ])
+})
+
 const mainPart = (c: Cockpit) => c.page.locator('.overlay .overlay-discuss').getByRole('button', { name: 'Discuss in a new Claude session' })
 const menuPart = (c: Cockpit) => c.page.locator('.overlay .overlay-discuss').getByRole('button', { name: 'Discuss in an existing session' })
 const menu = (c: Cockpit) => c.page.getByRole('dialog', { name: 'Discuss in an existing session' })
