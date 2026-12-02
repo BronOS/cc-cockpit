@@ -1,17 +1,21 @@
 /* global document, ccKit */
-// Every kit component on one page (task 06's demo): the renderer with a selection menu and note marks, the notes
-// list and the note for Claude, the Original frame, the Discuss button, side tabs (Details · Ask) with the Ask chat,
-// and the error state. The host's makePage sends the state; nothing here posts without a click.
+// Every kit component on one page (task 06's demo): the renderer with a selection menu (Ask about this, Note, Discuss)
+// and note highlights, the Original frame, the Discuss button, the drawer (Ask · Notes, the note for Claude at the
+// foot of Notes) and the error state. The host's makePage sends the state, and its header Ask button opens this view's
+// drawer (page.drawer). A read copy gets no header buttons, so it has its own Notes toggle. Nothing here posts without
+// a click.
 const main = document.getElementById('main')
 const side = document.getElementById('side')
 let mounted = []
+let drawer = null
 const reset = () => {
   for (const m of mounted) m.destroy()
   mounted = []
+  drawer = null
   main.replaceChildren()
   side.replaceChildren()
 }
-let init = { access: 'read', tab: 'details', features: ccKit.features() }
+let init = { access: 'read', tab: 'notes', features: ccKit.features() }
 
 ccKit.connect({
   init(info) {
@@ -25,28 +29,45 @@ ccKit.connect({
     reset()
     mounted.push(ccKit.mountError(main, { message: f.message, retry: f.retry }))
   },
+  drawer(d) {
+    if (!drawer) return
+    if (d.toggle && drawer.isOpen()) drawer.close()
+    else drawer.open(d.tab)
+  },
   state(s) {
     reset()
     const canWrite = init.access !== 'read'
+    if (!canWrite) {
+      const toggle = document.createElement('button')
+      toggle.type = 'button'
+      toggle.className = 'notes-toggle'
+      toggle.appendChild(document.createTextNode('Notes'))
+      toggle.addEventListener('click', () => drawer && (drawer.isOpen() ? drawer.close() : drawer.open('notes')))
+      main.appendChild(toggle)
+    }
     const doc = ccKit.renderDocument(main, { html: s.html })
     mounted.push(doc)
     mounted.push(ccKit.mountDiscussButton(main))
-    const notes = ccKit.mountNotes(main, { canWrite, rendered: doc })
-    mounted.push(notes, ccKit.mountGlobalNote(main, { canWrite }))
     if (s.original) mounted.push(ccKit.mountOriginal(main, { html: s.original, title: 'Original' }))
 
-    const details = document.createElement('div')
-    details.appendChild(document.createTextNode('Details: DEMO-1, Done.'))
+    const notesPane = document.createElement('div')
+    const notes = ccKit.mountNotes(notesPane, {
+      canWrite,
+      rendered: doc,
+      onCount: (n) => drawer && drawer.setLabel('notes', n ? `Notes ${n}` : 'Notes'),
+    })
+    mounted.push(notes, ccKit.mountGlobalNote(notesPane, { canWrite }))
     const askPane = document.createElement('div')
-    const ask = ccKit.mountAsk(askPane, { about: s.about, canContinue: init.access === 'owner' && init.features.ask })
+    const ask = canWrite ? ccKit.mountAsk(askPane, { about: s.about, canContinue: init.access === 'owner' && init.features.ask }) : { el: null, destroy() {} }
     mounted.push(ask)
-    const tabs = [{ id: 'details', label: 'Details', panel: details }]
+    const tabs = []
     if (ask.el) tabs.push({ id: 'ask', label: 'Ask', panel: askPane })
-    mounted.push(ccKit.mountSideTabs(side, { tabs, selected: init.tab }))
+    tabs.push({ id: 'notes', label: 'Notes', panel: notesPane })
+    drawer = ccKit.mountSideTabs(side, { tabs, selected: init.tab, drawer: true })
+    mounted.push(drawer)
+    const count = notes.state() ? notes.state().notes.length : 0
+    if (count) drawer.setLabel('notes', `Notes ${count}`)
 
-    const actions = []
-    if (canWrite && notes.el) actions.push({ id: 'note', label: 'Note', run: (sel) => notes.compose(sel) })
-    if (ask.el) actions.push({ id: 'ask', label: 'Ask about this', run: (sel) => (ask.setQuote(sel.text), ask.focus()) })
-    if (actions.length) mounted.push(ccKit.mountSelectionMenu(doc, { actions }))
+    mounted.push(ccKit.mountSelectionMenu(doc, { canWrite, ask, notes, drawer }))
   },
 })

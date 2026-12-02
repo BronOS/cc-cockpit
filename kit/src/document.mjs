@@ -1,6 +1,6 @@
 // The renderer: a document's HTML (or plain text) drawn through the allow-list sanitizer (sanitize.mjs: an inert
 // parse, a walk into plain data, fresh elements; never innerHTML), plus what a page needs around it: text offsets,
-// the selection as a note anchor, pictures that arrive later, notes marked in place, and links that only ask the
+// the selection as a note anchor, pictures that arrive later, notes highlighted in place, and links that only ask the
 // host (postLink on a click).
 import { ALLOWED_CLASSES, MAIL_CLASSES, TAG_CLASSES, isImageDataUrl, render, sanitizeTree } from './sanitize.mjs'
 import { locate, makeAnchor } from './anchor.mjs'
@@ -152,67 +152,104 @@ export function renderDocument(target, input, opts = {}) {
     setAsset,
     destroy() {
       for (const off of offs.splice(0)) off()
+      clearNoteHighlights(rendered)
       if (root.parentNode) root.parentNode.removeChild(root)
     },
   }
   return rendered
 }
 
-/** Unwraps the kit's note marks (their text stays where it was). */
-function unmark(root) {
-  for (const e of [...elementsOf(root)]) {
-    if (e === root || e.getAttribute('data-note') === null || String(e.nodeName).toLowerCase() !== 'mark') continue
-    const parent = e.parentNode
-    while (e.firstChild) parent.insertBefore(e.firstChild, e)
-    parent.removeChild(e)
-  }
-  if (typeof root.normalize === 'function') root.normalize()
+// Notes are drawn with CSS custom highlights, never by wrapping text in elements: a re-wrap on every notes push
+// (another view's note) rebuilt the text nodes under the person's live selection, which dropped it and the selection
+// menu with it. A highlight changes no DOM, and one note may span several elements. The registry is the page's, one
+// per document, shared by every rendered document of the page (a mail and its aside): each rendered document owns
+// only its own ranges in it and takes them out again on destroy().
+const HIGHLIGHT = 'cc-kit-note'
+const FLASH = 'cc-kit-note-flash'
+const FLASH_MS = 1200
+
+/** rendered -> Map of note id -> Range: what this document added to the shared highlight. */
+const drawn = new WeakMap()
+
+/** The page's highlight registry and Highlight class, or null when the browser has none (notes are then listed only). */
+function highlights(doc) {
+  const view = (doc && doc.defaultView) || globalThis
+  const css = view && view.CSS
+  const Highlight = view && view.Highlight
+  if (!css || !css.highlights || typeof Highlight !== 'function') return null
+  return { registry: css.highlights, Highlight }
 }
 
-/** Wraps text [start, end) of root in marks of note `id` (one per text node it crosses). */
-function wrap(root, start, end, id) {
-  const doc = root.ownerDocument
-  let count = 0
-  for (const t of [...textNodesOf(root)]) {
-    const len = t.nodeValue.length
-    const from = Math.max(start, count)
-    const to = Math.min(end, count + len)
-    count += len
-    if (from >= to) continue
-    let part = t
-    if (from - (count - len) > 0) part = part.splitText(from - (count - len))
-    if (to - from < part.nodeValue.length) part.splitText(to - from)
-    const mark = h(doc, 'mark', { class: 'cc-kit-note', 'data-note': id })
-    part.parentNode.insertBefore(mark, part)
-    mark.appendChild(part)
+/** The shared highlight named `name` (made and registered on first use). */
+function shared(hl, name) {
+  let one = hl.registry.get(name)
+  if (!one) {
+    one = new hl.Highlight()
+    hl.registry.set(name, one)
+  }
+  return one
+}
+
+/** Takes this document's ranges out of the shared highlight (destroy, or before a new draw). */
+export function clearNoteHighlights(rendered) {
+  const mine = drawn.get(rendered)
+  if (!mine) return
+  drawn.delete(rendered)
+  const hl = highlights(rendered.root.ownerDocument)
+  if (!hl) return
+  const one = hl.registry.get(HIGHLIGHT)
+  const flash = hl.registry.get(FLASH)
+  for (const range of mine.values()) {
+    if (one) one.delete(range)
+    if (flash && flash.has(range)) hl.registry.delete(FLASH)
   }
 }
 
-/** Marks every note it can find in the document; the map says where each is (null: its quote is gone). */
+/** Highlights every note it can find in the document; the map says where each is (null: its quote is gone). */
 export function markNotes(rendered, notes) {
-  const root = rendered.root
-  unmark(root)
+  clearNoteHighlights(rendered)
   const where = new Map()
   const full = rendered.text()
   for (const note of Array.isArray(notes) ? notes : []) {
     if (!note || typeof note.id !== 'string') continue
-    const at = locate(full, note)
-    where.set(note.id, at)
+    where.set(note.id, locate(full, note))
   }
-  for (const [id, at] of where) if (at) wrap(root, at.start, at.end, id)
+  // The ranges are kept even with no highlight support: focusNote still scrolls to the text.
+  const mine = new Map()
+  for (const [id, at] of where) {
+    if (!at) continue
+    const range = rendered.rangeOf(at.start, at.end)
+    if (range) mine.set(id, range)
+  }
+  drawn.set(rendered, mine)
+  const hl = highlights(rendered.root.ownerDocument)
+  if (hl && mine.size) {
+    const one = shared(hl, HIGHLIGHT)
+    for (const range of mine.values()) one.add(range)
+  }
   return where
 }
 
-/** Scrolls note `id`'s first mark into view and flashes it; false when it has none. */
+/** Scrolls note `id`'s text into view and flashes it; false when it is not highlighted in this document. */
 export function focusNote(rendered, id) {
-  for (const e of elementsOf(rendered.root)) {
-    if (e.getAttribute('data-note') !== id) continue
-    if (typeof e.scrollIntoView === 'function') e.scrollIntoView({ block: 'center' })
-    toggleClass(e, 'cc-kit-flash', true)
-    setTimeout(() => toggleClass(e, 'cc-kit-flash', false), 1200)
-    return true
+  const mine = drawn.get(rendered)
+  const range = mine && mine.get(id)
+  if (!range) return false
+  // A Range has no scrollIntoView: its first element does.
+  let target = range.startContainer
+  while (target && target.nodeType !== 1) target = target.parentNode
+  if (target && typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'center' })
+  const hl = highlights(rendered.root.ownerDocument)
+  if (hl) {
+    const flash = new hl.Highlight(range)
+    flash.priority = 1 // over the note's own highlight
+    hl.registry.set(FLASH, flash)
+    setTimeout(() => {
+      // Only this flash: a later click's flash stays its full time.
+      if (hl.registry.get(FLASH) === flash) hl.registry.delete(FLASH)
+    }, FLASH_MS)
   }
-  return false
+  return true
 }
 
 export { ALLOWED_CLASSES, MAIL_CLASSES, TAG_CLASSES }

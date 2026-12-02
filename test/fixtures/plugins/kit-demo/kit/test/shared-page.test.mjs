@@ -364,3 +364,50 @@ test('perView mode ignores hello: a copy is greeted on its connect only', async 
   await tick()
   assert.equal(handle.sent('c-owner').filter((m) => m.type === 'cc-kit.init').length, 1)
 })
+
+
+test("drawer(from) tells only the clicking view's copies, with the tab checked; holder mode tells the holder", async () => {
+  const handle = fakeHandle()
+  const page = makePage(handle, { ctx: fakeCtx(), tabs: { ids: ['ask', 'notes'], first: 'ask' } })
+  handle.connect(OWNER)
+  handle.connect({ ...OWNER, copy: 'c-owner-2' }) // the same view's second copy (a reload's overlap)
+  handle.connect(WRITER)
+  await tick()
+  const drawerPosts = (copy) => handle.sent(copy).filter((m) => m.type === 'cc-kit.drawer')
+  // The button's from: view and access, no copy.
+  assert.equal(page.drawer({ view: OWNER.view, access: 'owner' }, { toggle: true }), true)
+  assert.deepEqual(drawerPosts('c-owner'), [{ type: 'cc-kit.drawer', toggle: true }])
+  assert.deepEqual(drawerPosts('c-owner-2'), [{ type: 'cc-kit.drawer', toggle: true }])
+  assert.deepEqual(drawerPosts('c-write'), [], "another screen's drawer stays as it is")
+  page.drawer({ view: WRITER.view, access: 'write' }, { tab: 'notes' })
+  page.drawer({ view: WRITER.view, access: 'write' }, { tab: '<b>' })
+  assert.deepEqual(drawerPosts('c-write'), [
+    { type: 'cc-kit.drawer', toggle: false, tab: 'notes' },
+    { type: 'cc-kit.drawer', toggle: false },
+  ])
+  assert.equal(page.drawer({ view: 'web:9', access: 'owner' }), false, 'no copy of that view')
+  assert.equal(page.drawer(null), false)
+  // toView, which drawer is built on: any message, the clicking view only.
+  assert.equal(page.toView({ view: WRITER.view, access: 'write' }, { type: 'menu' }), true)
+  assert.deepEqual(handle.sent('c-write').at(-1), { type: 'menu' })
+  assert.notDeepEqual(handle.sent('c-owner').at(-1), { type: 'menu' })
+
+  // An older app: the one page, once it said hello.
+  const old = fakeHandle()
+  delete old.onConnect
+  delete old.onDisconnect
+  const holder = makePage(old, { ctx: fakeCtx() })
+  assert.equal(holder.drawer({ view: '' }, { toggle: true }), false, 'not greeted yet')
+  old.message({ type: 'cc-kit.hello' }, undefined)
+  await tick()
+  assert.equal(holder.drawer(undefined, { toggle: true }), true)
+  assert.deepEqual(old.posts.at(-1).message, { type: 'cc-kit.drawer', toggle: true })
+})
+
+test('a read guest with no Details tab starts on Notes (it has no Ask)', async () => {
+  const handle = fakeHandle()
+  makePage(handle, { ctx: fakeCtx(), tabs: { ids: ['ask', 'notes'], first: 'ask' } })
+  handle.connect(READER)
+  await tick()
+  assert.equal(handle.sent('c-read')[0].tab, 'notes')
+})

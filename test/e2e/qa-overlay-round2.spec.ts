@@ -3,7 +3,7 @@
 // is not remounted, S-11 a browser view's copy keeps notes after its socket reconnects, S-6/F3 Continue in a tab only
 // for the owner and only once a session exists.
 import { join } from 'node:path'
-import type { FrameLocator, Page } from '@playwright/test'
+import type { FrameLocator, Locator, Page } from '@playwright/test'
 import type { HostStatus } from '../../src/main/plugins/host-manager'
 import type { CockpitApi } from '../../src/shared/ipc'
 import { expect, launchCockpit, test, type Cockpit } from './fixtures'
@@ -48,6 +48,8 @@ async function ownerBrowser(web: WebAccessOn): Promise<WebBrowser> {
 }
 const notesDoc = (p: Page): FrameLocator => p.frameLocator('iframe[title="Overlay notes"]')
 const kitDoc = (p: Page): FrameLocator => p.frameLocator('iframe[title="Kit demo"]')
+/** The kit demo's Ask button in the overlay header (the shell's, outside the page): it opens that view's drawer. */
+const headerAsk = (p: Page): Locator => p.getByRole('button', { name: 'Ask', exact: true })
 type Pick = { model: string; effort: string; models: string[]; efforts: string[] }
 const pickIn = (frame: FrameLocator, req: Record<string, unknown>): Promise<Pick> =>
   frame.locator('body').evaluate((_b, r) => (window as unknown as { ccPanel: { ask: { pick(x: unknown): Promise<Pick> } } }).ccPanel.ask.pick(r), req)
@@ -129,13 +131,16 @@ test("S-10: an open note edit survives another view's add; saved, everyone sees 
         }
       }, phrase)
       await frame.getByRole('button', { name: 'Note', exact: true }).click()
-      const box = frame.locator('textarea').first()
-      await box.fill(text)
-      await frame.getByRole('button', { name: 'Save' }).first().click()
+      // The note box under the selection (the kit's selection menu), not the list.
+      const box = frame.locator('.cc-kit-notebox')
+      await box.locator('textarea').fill(text)
+      await box.getByRole('button', { name: 'Add' }).click()
     }
     await addVia(desk, 'lazy dog', 'first text')
     await expect(view.locator('body')).toContainText('first text', { timeout: 10_000 })
-    // The desktop opens Edit and types, unsaved.
+    // The desktop opens Edit and types, unsaved: the list is in the drawer (the header's Ask button, then Notes).
+    await headerAsk(c.page).click()
+    await desk.getByRole('tab', { name: /^Notes/ }).click()
     await desk.getByRole('button', { name: 'Edit' }).first().click()
     // The edit box is the textarea holding the note's text (the Ask box is another textarea).
     await expect.poll(() => desk.locator('textarea').evaluateAll((els) => els.findIndex((e) => (e as HTMLTextAreaElement).value === 'first text'))).toBeGreaterThanOrEqual(0)
@@ -255,7 +260,9 @@ test('S-6/F3: Continue in a tab shows for the owner only once a session exists, 
     const guest = kitDoc(wes.page)
     await expect(desk.locator('body')).toContainText('DEMO-1', { timeout: 20_000 })
     await expect(guest.locator('body')).toContainText('DEMO-1', { timeout: 20_000 })
-    await desk.getByRole('tab', { name: 'Ask' }).click()
+    // The drawer opens on Ask from the header's Ask button (closed at open).
+    await headerAsk(c.page).click()
+    await expect(desk.getByRole('tab', { name: 'Ask' })).toHaveAttribute('aria-selected', 'true')
     const cont = (f: FrameLocator) => f.getByRole('button', { name: 'Continue in a tab' })
     await expect(cont(desk)).toHaveCount(0)
     const ask = async (f: FrameLocator, q: string): Promise<void> => {
@@ -265,7 +272,7 @@ test('S-6/F3: Continue in a tab shows for the owner only once a session exists, 
     }
     await ask(desk, 'owner question')
     await expect(cont(desk)).toBeVisible({ timeout: 20_000 })
-    await guest.getByRole('tab', { name: 'Ask' }).click().catch(() => undefined)
+    await headerAsk(wes.page).click()
     await ask(guest, 'guest question')
     await expect(guest.locator('body')).toContainText('FAKE-ANSWER', { timeout: 20_000 })
     await expect(cont(guest)).toHaveCount(0)

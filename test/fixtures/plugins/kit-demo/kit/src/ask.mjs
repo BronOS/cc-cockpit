@@ -41,6 +41,9 @@ export function renderMarkdown(text, doc = globalThis.document) {
 
 const PHASES = { starting: 'Starting…', thinking: 'Thinking…', ready: 'Ready' }
 
+/** The app's longest Ask quote (shared/ask.ts): a longer selection is cut here, else the SDK refuses the question. */
+export const ASK_QUOTE_MAX = 10000
+
 /** The Ask push types (shared/overlay-envelope.ts AskPush), each heard with ccPanel.ask.on(type, fn). */
 const ASK_PUSHES = ['history', 'state', 'delta', 'tool', 'answer', 'end']
 
@@ -278,6 +281,7 @@ export function mountAsk(container, opts = {}) {
 
   function setQuote(text) {
     quote = typeof text === 'string' && text.trim() ? text : null
+    if (quote && quote.length > ASK_QUOTE_MAX) quote = `${quote.slice(0, ASK_QUOTE_MAX - 1)}…`
     setText(quoteText, quote ? `«${quote.length > 200 ? `${quote.slice(0, 199)}…` : quote}»` : '')
     show(quoteBox, !!quote)
   }

@@ -13,13 +13,15 @@ const TEXT = 'DEMO-1: The quick brown fox. Done. The quick brown fox jumps over 
 
 exports.activate = (ctx) => {
   const open = (failing) => {
-    const handle = ctx.overlay.start({ kind: 'html', file: 'demo.html', title: 'Kit demo', notes: { key: 'demo:DEMO-1' } })
+    // The Ask button opens the clicking view's drawer (a read view gets no header buttons: its page has a Notes toggle).
+    const handle = ctx.overlay.start({ kind: 'html', file: 'demo.html', title: 'Kit demo', notes: { key: 'demo:DEMO-1' }, buttons: [{ id: 'ask', label: 'Ask' }] })
     const page = makePage(handle, {
       ctx,
       // A guest never gets the original's raw HTML (an example of a projection).
       project: (state, from) => (from.access === 'owner' ? state : { ...state, original: null }),
-      tabs: { ids: ['details', 'ask'], first: 'ask' },
+      tabs: { ids: ['ask', 'notes'], first: 'ask' },
     })
+    handle.onButton('ask', (from) => page.drawer(from, { toggle: true }))
     handle.onDiscuss(() => ({ text: TEXT }))
     if (typeof handle.onAsk === 'function') handle.onAsk(() => ({ text: TEXT }))
     const fill = () => page.set({ html: DOC_HTML, original: ORIGINAL_HTML, about: 'About: DEMO-1' }, { document: DOC_HTML })

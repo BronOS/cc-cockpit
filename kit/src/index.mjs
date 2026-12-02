@@ -7,7 +7,7 @@ export { QUOTE_MAX, CONTEXT, TAIL_MAX, makeAnchor, locate, tailOf } from './anch
 export { upsertNote, removeNote } from './note-ops.mjs'
 export { mountSelectionMenu } from './selection-menu.mjs'
 export { mountNotes, mountGlobalNote, authorLabel } from './notes.mjs'
-export { mountAsk, renderMarkdown } from './ask.mjs'
+export { mountAsk, renderMarkdown, ASK_QUOTE_MAX } from './ask.mjs'
 export { markdownTree } from './chat-markdown.mjs'
 export { mountSideTabs } from './side-tabs.mjs'
 export { mountOriginal } from './original-frame.mjs'
