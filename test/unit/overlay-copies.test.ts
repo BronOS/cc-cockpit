@@ -645,6 +645,17 @@ describe('envelopeCallOf: the invoke a page request becomes', () => {
     expect(envelopeCallOf('o1', 'c1', { op: 'discuss.open', args: {} })).toEqual({ discuss: true })
   })
 
+  it('discuss.open takes {} or { preselect: "new" } and refuses any other argument', () => {
+    expect(envelopeCallOf('o1', 'c1', { op: 'discuss.open', args: { preselect: 'new' } })).toEqual({ discuss: true, preselect: 'new' })
+    // An explicit undefined (a page spreading its own options) is no preselect.
+    expect(envelopeCallOf('o1', 'c1', { op: 'discuss.open', args: { preselect: undefined } })).toEqual({ discuss: true })
+    for (const preselect of ['tab', 'New', '', 1, true, null, {}, ['new']]) {
+      expect(envelopeCallOf('o1', 'c1', { op: 'discuss.open', args: { preselect } })).toEqual({ error: 'discuss.open: preselect must be "new"' })
+    }
+    expect(envelopeCallOf('o1', 'c1', { op: 'discuss.open', args: { tabId: 'x' } })).toEqual({ error: 'discuss.open: the only option is preselect' })
+    expect(envelopeCallOf('o1', 'c1', { op: 'discuss.open', args: { preselect: 'new', send: true } })).toHaveProperty('error')
+  })
+
   it('refuses a field of the wrong type (fail closed: no invoke)', () => {
     expect(envelopeCallOf('o1', 'c1', { op: 'notes.change', args: { id: 3, text: 't' } })).toHaveProperty('error')
     expect(envelopeCallOf('o1', 'c1', { op: 'notes.setGlobal', args: {} })).toHaveProperty('error')

@@ -5,6 +5,7 @@ import {
   pageDiscussRefusal,
   pagePopoverKey,
   PagePopoverArm,
+  pageStartTab,
   popoverTakesFocus,
   type PageDiscussState
 } from '../../src/renderer/overlays/page-discuss-model'
@@ -125,5 +126,17 @@ describe('the page-opened popover', () => {
     expect(pagePopoverKey('Spacebar')).toBe('block')
     expect(pagePopoverKey('ArrowDown')).toBe('pass')
     expect(pagePopoverKey('Escape')).toBe('pass')
+  })
+})
+
+describe('pageStartTab', () => {
+  it('starts on the preselected tab (the opener\'s or the active Claude tab) when the page asked nothing', () => {
+    expect(pageStartTab({ kind: 'tab', tabId: 't1' }, undefined)).toBe('t1')
+    expect(pageStartTab({ kind: 'new' }, undefined)).toBeUndefined()
+  })
+
+  it('starts on New session when the page asked { preselect: "new" }, whatever tab is preselected', () => {
+    expect(pageStartTab({ kind: 'tab', tabId: 't1' }, 'new')).toBeUndefined()
+    expect(pageStartTab({ kind: 'new' }, 'new')).toBeUndefined()
   })
 })

@@ -87,7 +87,8 @@ export interface EnvelopeArgs {
   /** Per field: a name sets it, null goes back to the default, absent leaves it; both absent reads (review S-8). */
   'ask.pick': { model?: string | null; effort?: string | null }
   'ask.continue': Record<string, never>
-  'discuss.open': Record<string, never>
+  /** `preselect: 'new'`: the popover starts on New session (else the opener's or the active Claude tab). */
+  'discuss.open': { preselect?: 'new' }
 }
 
 /** Each op's `value` in an `ok: true` answer. */

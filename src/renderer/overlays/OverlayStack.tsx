@@ -125,7 +125,7 @@ export function OverlayStack(props: {
    * Page-started Discuss (spec-review S6): the overlay whose page asked last and a number that changes on each
    * request the gate let through (DiscussButton opens its popover in page mode on a new number).
    */
-  const [pageDiscuss, setPageDiscuss] = useState<{ overlayId: string; n: number } | undefined>(undefined)
+  const [pageDiscuss, setPageDiscuss] = useState<{ overlayId: string; n: number; preselect?: 'new' } | undefined>(undefined)
   /** Which page requests open the popover (the top overlay only, with Discuss, a cooldown and a rate). */
   const [discussGate] = useState(() => new PageDiscussGate())
   const [terms] = useState(() => new SessionRegistry(overlayIo))
@@ -200,7 +200,7 @@ export function OverlayStack(props: {
    * else the refusal the page is answered with. The asking copy's overlay is named by the shell's own record (the
    * frame that holds the port), and only the top overlay's counts.
    */
-  const pageDiscussRequest = (overlayId: string): string | null => {
+  const pageDiscussRequest = (overlayId: string, options: { preselect?: 'new' }): string | null => {
     const now = discussNow.current
     const overlay = now.stack.find((o) => o.id === overlayId)
     const verdict = discussGate.request(overlayId, {
@@ -214,7 +214,8 @@ export function OverlayStack(props: {
       console.warn(`page Discuss request ignored: ${verdict}`)
       return pageDiscussRefusal(verdict)
     }
-    setPageDiscuss((prev) => ({ overlayId, n: (prev?.n ?? 0) + 1 }))
+    // A request while the popover is open came back as 'already-open' above: it changes nothing, its preselect neither.
+    setPageDiscuss((prev) => ({ overlayId, n: (prev?.n ?? 0) + 1, ...(options.preselect ? { preselect: options.preselect } : {}) }))
     return null
   }
   const topKind = top?.kind
@@ -302,7 +303,9 @@ export function OverlayStack(props: {
                     onOpenChange={(open) =>
                       setDiscussOpenFor((cur) => (open ? overlay.id : cur === overlay.id ? undefined : cur))
                     }
-                    {...(pageDiscuss?.overlayId === overlay.id ? { pageRequest: pageDiscuss.n } : {})}
+                    {...(pageDiscuss?.overlayId === overlay.id
+                      ? { pageRequest: pageDiscuss.n, ...(pageDiscuss.preselect ? { pagePreselect: pageDiscuss.preselect } : {}) }
+                      : {})}
                     onPageCancel={() => discussGate.cancelled(overlay.id)}
                   />
                 )
@@ -349,7 +352,7 @@ export function OverlayStack(props: {
                     onCopyState={(state) => setCopyStates((prev) => ({ ...prev, [overlay.id]: state }))}
                     onHidden={() => setHiddenHere((prev) => new Set(prev).add(overlay.id))}
                     {...(overlay.perView === true ? { intro: overlayIntroOf(overlay, viewAccessHint()) } : {})}
-                    onDiscussRequest={() => pageDiscussRequest(overlay.id)}
+                    onDiscussRequest={(options) => pageDiscussRequest(overlay.id, options)}
                   />
                 </OverlayParts>
               )}

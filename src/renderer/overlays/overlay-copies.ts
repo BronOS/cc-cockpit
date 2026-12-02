@@ -137,6 +137,9 @@ export type EnvelopeChannel =
   | 'overlays.ask.pick'
   | 'overlays.ask.continue'
 
+/** A page's `discuss.open`: core's popover, on New session when `preselect` says so. */
+export type PageDiscussCall = { discuss: true; preselect?: 'new' }
+
 /** One invoke of main for a page request: the channel and its request, built here from checked fields only. */
 export type EnvelopeCall = { [C in EnvelopeChannel]: { channel: C; req: IpcInvokeMap[C]['req'] } }[EnvelopeChannel]
 
@@ -144,9 +147,14 @@ export type EnvelopeCall = { [C in EnvelopeChannel]: { channel: C; req: IpcInvok
  * The invoke a page's request becomes (shared/overlay-envelope.ts EnvelopeArgs), or the reason it is refused. The
  * overlay and the copy are the shell's own record, never the page's: the request is built field by field, so a page's
  * `overlayId`, `copy` or any other extra in `args` goes nowhere. Types only are checked here; main checks the caps.
- * `discuss.open` is the shell's own (the popover), never an invoke: undefined channel, `{ discuss: true }`.
+ * `discuss.open` is the shell's own (the popover), never an invoke: undefined channel, `{ discuss: true }`, with
+ * `preselect: 'new'` when the page asked for it; args of `{}` or `{ preselect: 'new' }` only, anything else refused.
  */
-export function envelopeCallOf(overlayId: string, copy: string, envelope: Pick<PageEnvelope, 'op' | 'args'>): EnvelopeCall | { discuss: true } | { error: string } {
+export function envelopeCallOf(
+  overlayId: string,
+  copy: string,
+  envelope: Pick<PageEnvelope, 'op' | 'args'>
+): EnvelopeCall | PageDiscussCall | { error: string } {
   const a = envelope.args
   const str = (k: string): string | undefined => (typeof a[k] === 'string' ? (a[k] as string) : undefined)
   const optStr = (k: string): string | undefined | false => (a[k] === undefined ? undefined : typeof a[k] === 'string' ? (a[k] as string) : false)
@@ -196,8 +204,14 @@ export function envelopeCallOf(overlayId: string, copy: string, envelope: Pick<P
     }
     case 'ask.continue':
       return { channel: 'overlays.ask.continue', req: at }
-    case 'discuss.open':
-      return { discuss: true }
+    case 'discuss.open': {
+      // Exactly one optional key: an unknown one is a page built for another release's popover, refused rather
+      // than opened on a preselection it did not ask for.
+      if (Object.keys(a).some((k) => k !== 'preselect')) return bad('the only option is preselect')
+      if (a.preselect === undefined) return { discuss: true }
+      if (a.preselect !== 'new') return bad('preselect must be "new"')
+      return { discuss: true, preselect: 'new' }
+    }
   }
 }
 

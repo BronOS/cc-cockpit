@@ -8,7 +8,8 @@
 // here, nothing sent. No "remember last choice": the main part always means a new session.
 //
 // A page-opened popover (`mode: 'page'`, spec-review S6, page-discuss-model.ts): the overlay's own page asked for it
-// (`ccPanel.overlay.discuss()`), so it lists New session first and then the Claude tabs, takes no focus (the page
+// (`ccPanel.overlay.discuss()`), so it lists New session first and then the Claude tabs (starting on the opener's or the
+// active Claude tab, or on New session when the page asked `{ preselect: 'new' }`), takes no focus (the page
 // keeps the keyboard), blocks Enter and Space inside, and arms Send only after about a second of being seen
 // (PagePopoverArm); a press begun before that does not count. Closing it without a send is a cancel
 // (`onPageCancel`: the cooldown).
@@ -23,7 +24,7 @@ import { registerHandlers } from '../commands/keybindings'
 import { StatusDot } from '../status/StatusDot'
 import { statusText } from '../status/strip-order'
 import { discussReadiness, discussRowMeta, existingMenuTitle, orderDiscussTabs, type DiscussTab } from './discuss-tabs'
-import { pagePopoverKey, PagePopoverArm, popoverTakesFocus, type DiscussPopoverMode } from './page-discuss-model'
+import { pagePopoverKey, PagePopoverArm, pageStartTab, popoverTakesFocus, type DiscussPopoverMode } from './page-discuss-model'
 
 /** The page popover's row for a new session (a tab id is a UUID, never this). */
 const NEW_SESSION = 'new'
@@ -54,11 +55,15 @@ export function DiscussButton(props: {
    * while it is open (the gate answers `already-open`), so a repeated request never re-arms Send.
    */
   pageRequest?: number
+  /** That request's `preselect`: `'new'` starts the page popover on New session (the toolbar main part's meaning). */
+  pagePreselect?: 'new'
   /** A page-opened popover closed without a send (Cancel, a click outside, Esc in the shell, the ▾). */
   onPageCancel?: () => void
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const [mode, setMode] = useState<DiscussPopoverMode>('menu')
+  /** The open page request's preselect, read when it opened (a later request while open changes nothing). */
+  const [pagePreselect, setPagePreselect] = useState<'new' | undefined>(undefined)
   const onPageCancel = useRef(props.onPageCancel)
   const [starting, setStarting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -80,8 +85,10 @@ export function DiscussButton(props: {
     if (props.pageRequest === undefined || props.pageRequest === lastRequest.current) return
     lastRequest.current = props.pageRequest
     setError(null)
+    setPagePreselect(props.pagePreselect)
     setMode('page')
     setOpen(true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read with its request's number, never on its own
   }, [props.pageRequest])
 
   /** Closes the popover; a page-opened one closing unsent is a cancel (the cooldown). */
@@ -136,6 +143,8 @@ export function DiscussButton(props: {
   }
 
   const preselected = preselectDiscussTarget(props.tabs, props.preferredTabId, props.activeTabId)
+  // The menu mode starts on its first row (the preselected tab, ordered first); the page mode on this tab, or New session.
+  const startTab = pageStartTab(preselected, mode === 'page' ? pagePreselect : undefined)
   const primary = props.primary ? ' cc-primary' : ''
   return (
     <div className={`overlay-discuss${primary ? ' overlay-discuss-primary' : ''}`} ref={root}>
@@ -192,7 +201,7 @@ export function DiscussButton(props: {
           overlayId={props.overlayId}
           mode={mode}
           tabs={orderDiscussTabs(props.tabs, preselected.kind === 'tab' ? preselected.tabId : undefined)}
-          {...(preselected.kind === 'tab' ? { preselected: preselected.tabId } : {})}
+          {...(startTab !== undefined ? { preselected: startTab } : {})}
           onClose={() => {
             close()
             if (mode === 'menu') toggle.current?.focus()
