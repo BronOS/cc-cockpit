@@ -1,20 +1,28 @@
 // The side column's tabs (Details · Ask, a plugin's Reply). D7: the first tab is the last one the owner chose
 // (makePage keeps it, from the { type: 'cc-kit.tab' } a click posts here) or the page's pick (a draft opens Reply).
 // Under 700 px the bar sits at the bottom and a chosen tab opens full height with "← Back" (cc-kit.css).
-import { env, h, listen, show, toggleClass } from './dom.mjs'
+//
+// Drawer mode (`drawer: true`, the mail window's Ask / Notes / Reply): closed at mount, 380 px fixed over the right
+// edge when open (full width under 700 px), so the document under it never reflows; a ✕ in the tab bar closes it.
+// It opens only from the page's code (the host's Ask button through connect()'s `drawer` handler, the selection
+// menu's Ask about this). The tab it opens on is the remembered last used one; whether it is open is never
+// remembered (each view, each window starts closed).
+import { env, h, listen, setText, show, toggleClass } from './dom.mjs'
 
 const TAB_ID = /^[a-z][a-z0-9-]{0,39}$/
 
 export function mountSideTabs(container, opts = {}) {
   const { doc, panel } = env(opts)
   const offs = []
+  const drawer = opts.drawer === true
   const tabs = (Array.isArray(opts.tabs) ? opts.tabs : []).filter((t) => t && TAB_ID.test(t.id) && t.panel)
   const bar = h(doc, 'div', { class: 'cc-kit-tabbar', role: 'tablist' })
   const back = h(doc, 'button', { type: 'button', class: 'cc-kit-tab-back' }, '← Back')
-  const body = h(doc, 'div', { class: 'cc-kit-tabbody' }, back)
-  const el = h(doc, 'div', { class: 'cc-kit-tabs' }, bar, body)
+  const body = h(doc, 'div', { class: 'cc-kit-tabbody' }, drawer ? null : back)
+  const el = h(doc, 'div', { class: drawer ? 'cc-kit-tabs cc-kit-drawer' : 'cc-kit-tabs' }, bar, body)
   const buttons = new Map()
   let current = null
+  let open = false
 
   const select = (id, byUser = false) => {
     if (!buttons.has(id)) return
@@ -27,8 +35,15 @@ export function mountSideTabs(container, opts = {}) {
       toggleClass(b, 'cc-kit-tab-on', on)
       show(t.panel, on)
     }
-    toggleClass(el, 'cc-kit-tabs-open', byUser)
+    if (!drawer) toggleClass(el, 'cc-kit-tabs-open', byUser)
     if (typeof opts.onSelect === 'function') opts.onSelect(id, byUser)
+  }
+  const setOpen = (on, byUser) => {
+    if (!drawer || on === open) return
+    open = on
+    show(el, on)
+    toggleClass(el, 'cc-kit-drawer-open', on)
+    if (typeof opts.onOpenChange === 'function') opts.onOpenChange(on, byUser)
   }
   for (const t of tabs) {
     const b = h(doc, 'button', { type: 'button', role: 'tab', class: 'cc-kit-tab', 'data-tab': t.id }, String(t.label))
@@ -47,7 +62,16 @@ export function mountSideTabs(container, opts = {}) {
     t.panel.setAttribute('role', 'tabpanel')
     body.appendChild(t.panel)
   }
-  listen(back, 'click', () => toggleClass(el, 'cc-kit-tabs-open', false), offs)
+  if (drawer) {
+    bar.appendChild(h(doc, 'span', { class: 'cc-kit-grow' }))
+    const x = h(doc, 'button', { type: 'button', class: 'cc-kit-drawer-close', 'aria-label': 'Close', title: 'Close' }, '✕')
+    listen(x, 'click', () => setOpen(false, true), offs)
+    bar.appendChild(x)
+    // Closed at mount, every time: the open state is the view's, never remembered.
+    show(el, false)
+  } else {
+    listen(back, 'click', () => toggleClass(el, 'cc-kit-tabs-open', false), offs)
+  }
   container.appendChild(el)
   const first = typeof opts.selected === 'string' && buttons.has(opts.selected) ? opts.selected : tabs.length ? tabs[0].id : null
   if (first) select(first, false)
@@ -55,6 +79,19 @@ export function mountSideTabs(container, opts = {}) {
     el,
     select: (id) => select(id, false),
     selected: () => current,
+    /** Drawer: opens on `tab` when it is one of the tabs, else on the current one. Without drawer mode: selects. */
+    open(tab) {
+      if (typeof tab === 'string' && buttons.has(tab)) select(tab, false)
+      setOpen(true, false)
+    },
+    close: () => setOpen(false, false),
+    toggle: () => setOpen(!open, false),
+    isOpen: () => (drawer ? open : true),
+    /** A tab's label after mount ("Notes 2"); text only. */
+    setLabel(id, label) {
+      const b = buttons.get(id)
+      if (b) setText(b, String(label))
+    },
     destroy() {
       for (const o of offs.splice(0)) o()
       if (el.parentNode) el.parentNode.removeChild(el)

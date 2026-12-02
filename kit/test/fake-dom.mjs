@@ -173,13 +173,83 @@ class Element extends Node {
   }
 }
 
+/** A Highlight (CSS custom highlights): a set of ranges with a priority. */
+export class FakeHighlight extends Set {
+  constructor(...ranges) {
+    super(ranges)
+    this.priority = 0
+  }
+}
+
+/**
+ * A Range over the fake tree: its boundary points, its text (the text nodes between them, in document order) and a
+ * fixed box, so a component can place something under it.
+ */
+class FakeRange {
+  constructor(doc) {
+    this.doc = doc
+    this.startContainer = null
+    this.startOffset = 0
+    this.endContainer = null
+    this.endOffset = 0
+  }
+  setStart(node, offset) {
+    this.startContainer = node
+    this.startOffset = offset
+  }
+  setEnd(node, offset) {
+    this.endContainer = node
+    this.endOffset = offset
+  }
+  getBoundingClientRect() {
+    return { left: 40, top: 100, right: 200, bottom: 120, width: 160, height: 20 }
+  }
+  toString() {
+    let out = ''
+    let inside = false
+    const walk = (n) => {
+      if (n.nodeType === 3) {
+        const v = n.nodeValue
+        if (n === this.startContainer && n === this.endContainer) out += v.slice(this.startOffset, this.endOffset)
+        else if (n === this.startContainer) {
+          out += v.slice(this.startOffset)
+          inside = true
+        } else if (n === this.endContainer) {
+          out += v.slice(0, this.endOffset)
+          inside = false
+        } else if (inside) out += v
+        return
+      }
+      for (const c of n.childNodes) walk(c)
+    }
+    walk(this.doc.body)
+    return out
+  }
+}
+
 export class FakeDocument extends Node {
-  constructor() {
+  /** `highlights: false` makes a browser with no CSS custom highlights. */
+  constructor({ highlights = true } = {}) {
     super(null)
     this.ownerDocument = this
     this.nodeType = 9
     this.markupWrites = []
     this.body = new Element(this, 'body')
+    this.selection = null
+    this.defaultView = { innerWidth: 1000, innerHeight: 800 }
+    if (highlights) {
+      this.defaultView.CSS = { highlights: new Map() }
+      this.defaultView.Highlight = FakeHighlight
+    }
+  }
+  /** The ranges registered under highlight `name`, as their text. */
+  highlighted(name = 'cc-kit-note') {
+    const reg = this.defaultView.CSS && this.defaultView.CSS.highlights
+    const one = reg && reg.get(name)
+    return one ? [...one].map((r) => r.toString()) : []
+  }
+  createRange() {
+    return new FakeRange(this)
   }
   createElement(tag) {
     return new Element(this, tag)
@@ -191,7 +261,7 @@ export class FakeDocument extends Node {
     return new Fragment(this)
   }
   getSelection() {
-    return null
+    return this.selection
   }
   write(v) {
     this.markupWrites.push(['write', v])

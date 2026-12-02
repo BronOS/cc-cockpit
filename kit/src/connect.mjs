@@ -3,6 +3,7 @@
 import { safeHref } from './sanitize.mjs'
 
 const ACCESS = ['owner', 'write', 'read']
+const TAB_ID = /^[a-z][a-z0-9-]{0,39}$/
 /** The most chunks one state may come in (the host's MAX_CHUNKS); more is a broken stream, dropped. */
 const MAX_CHUNKS = 256
 
@@ -66,6 +67,13 @@ export function connect(handlers = {}, opts = {}) {
       case 'cc-kit.failed':
         call('failed', { message: typeof m.message === 'string' ? m.message : '', retry: m.retry === true })
         return
+      case 'cc-kit.drawer': {
+        // The host's "open the drawer" (its Ask button, page.drawer): this view's click, so only this view's copy hears it.
+        const d = { toggle: m.toggle === true }
+        if (typeof m.tab === 'string' && TAB_ID.test(m.tab)) d.tab = m.tab
+        call('drawer', d)
+        return
+      }
       default:
     }
   }

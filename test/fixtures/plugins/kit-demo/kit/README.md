@@ -1,7 +1,7 @@
 # cc-cockpit overlay kit
 
 Optional components for a plugin's own overlay page (shared/design.md §2): a sanitizing renderer, a selection menu,
-notes, the note for Claude, an Ask chat, side tabs, an Original frame, a Discuss button and an error state, plus a host
+notes, the note for Claude, an Ask chat, side tabs (or a drawer over the page), an Original frame, a Discuss button and an error state, plus a host
 helper that keeps one overlay's state and replays it to every view's copy. The kit is plugin code once it is in your
 page: it has no privilege, and no check of the app rests on it. A page that does not load it builds on the same
 `ccPanel` calls (`ccc guide panels`).
@@ -74,6 +74,7 @@ ccKit.connect(handlers: {
   loading?(): void                    // page.loading() on the host
   failed?(failure: { message: string; retry: boolean }): void
   message?(m: unknown): void          // every other message of the plugin's host (not cc-kit.*)
+  drawer?(d: { tab?: string; toggle: boolean }): void   // the host's page.drawer(): open (or toggle) the drawer on tab
 }, opts?: { panel?: CcPanel }): () => void   // returns the unsubscribe
 ccKit.retry(panel?: CcPanel): void          // posts { type: 'cc-kit.retry' }; call it from a click only
 ccKit.postLink(url: string, panel?: CcPanel): boolean  // posts { type: 'cc-kit.link', url } for an http(s) URL; false otherwise
@@ -118,26 +119,45 @@ ccKit.tailOf(text: string, kept: number): string
 ccKit.upsertNote(notes: OverlayNote[], note: OverlayNote): 'added' | 'changed' | null
 ccKit.removeNote(notes: OverlayNote[], id: string): boolean
 ccKit.markNotes(doc: RenderedDocument, notes: OverlayNote[]): Map<string, { start: number; end: number } | null>
-  // wraps each located note in mark.cc-kit-note[data-note=id] (old marks removed first; text nodes keep their text)
-ccKit.focusNote(doc: RenderedDocument, id: string): boolean   // scrolls the note's mark into view and flashes it
+  // highlights each located note with the CSS custom highlight `cc-kit-note` (no element around the text, so a live
+  // selection survives a redraw and a note may span elements); this document's old ranges go first, and its
+  // destroy() takes them out. A browser with no CSS.highlights: located and listed, nothing drawn.
+ccKit.focusNote(doc: RenderedDocument, id: string): boolean
+  // scrolls the note's text into view and flashes it (`cc-kit-note-flash`, 1.2 s); false when it is not located
 ```
 
 ### Components
 
 ```ts
 ccKit.mountSelectionMenu(doc: RenderedDocument, opts: {
-  actions: Array<{ id: string; label: string; run(sel: KitSelection): void }>   // e.g. Note, Ask about this
-  doc?: Document
+  canWrite?: boolean                  // owner and write copies (init.access); false: only the plugin's own actions
+  ask?: AskMounted; drawer?: SideTabsMounted   // "Ask about this": drawer.open('ask'), ask.setQuote(sel.text), focus
+  notes?: NotesMounted                // "Note": notes.noteAt(sel), the box under the selection
+  discuss?: boolean                   // default true when panel.overlay.discuss exists. "Discuss": when no note is on
+                                      //   exactly this text (notes.hasNoteAt), notes.add({ quote, anchor, text: '' })
+                                      //   first, then panel.overlay.discuss({ preselect: 'new' }); a refused note shows
+                                      //   its error at the menu and opens nothing
+  actions?: Array<{ id: string; label: string; run(sel: KitSelection): void }>   // the plugin's own, after the three
+  doc?: Document; panel?: CcPanel
 }): Mounted
-  // A small menu above the selection inside doc.root (mouse and touch: follows selectionchange). An action runs on its click only.
+  // A small menu above the selection inside doc.root (mouse and touch: follows selectionchange). An item runs on its
+  // click only; an item shows only when the copy may write and its API member exists, and with no item the menu
+  // never shows. Discuss sends nothing: core's popover does, on the person's Send.
 
 ccKit.mountNotes(container: HTMLElement, opts: {
   canWrite: boolean                   // owner and write guests; a read guest's list has no edit, add or remove controls
   rendered?: RenderedDocument         // marks the notes in it and focuses one on a click of its quote
   onFocus?(note: OverlayNote): void
+  onCount?(n: number): void           // the number of notes, at mount and whenever it changes ("Ask · 2 notes")
   doc?: Document; panel?: CcPanel     // uses panel.notes
 }): Mounted & {
-  compose(sel: KitSelection): void    // opens a new note for the selection; its Save click calls notes.add
+  compose(sel: KitSelection): void    // opens a new note for the selection in the list; its Save click calls notes.add
+  noteAt(sel: KitSelection, rect?: DOMRect): void
+    // the note box under the selection (fixed, kept on screen): its quote, a field, Add (click or Enter) and Cancel.
+    // Add calls notes.add with the text typed, or '' (listed as "(no text)"); the box closes once the app has the note,
+    // and a refusal shows in the box with the text kept. Cancel or a press outside closes it (Esc closes the whole
+    // window: the app takes it before the page).
+  hasNoteAt(sel: KitSelection): boolean   // a note whose quote locates at exactly sel's start and end
   state(): NotesState | null
 }
   // "Notes N", each "1. «quote» text — by guest Ann" with Edit / ✕; listens to notes.onChange; a refused write shows its error.
@@ -157,6 +177,7 @@ ccKit.mountAsk(container: HTMLElement, opts: {
   doc?: Document; panel?: CcPanel     // uses panel.ask
 }): Mounted & {
   setQuote(text: string | null): void // "About this:" the selection, sent with the next question as `quote`
+                                      // (cut to ASK_QUOTE_MAX, 10,000, with "…": the app refuses a longer one)
   focus(): void
 }
   // Shows the pushed history, the answer as it streams (Markdown, no raw HTML), tool lines and errors; the model and
@@ -164,17 +185,28 @@ ccKit.mountAsk(container: HTMLElement, opts: {
   // the null pick, kit 0.1.4); Ask (click or Enter): ask.start when no chat runs, else ask.say, and off while a turn
   // runs (the question typed meanwhile waits in the box); Close (ask.close).
 
+ccKit.ASK_QUOTE_MAX: number
 ccKit.renderMarkdown(text: string, doc?: Document): DocumentFragment   // an answer: allow-listed tags, text nodes only
 ccKit.markdownTree(text: string): MarkdownNode                         // the editor's chat-markdown.mjs
 
 ccKit.mountSideTabs(container: HTMLElement, opts: {
   tabs: Array<{ id: string; label: string; panel: HTMLElement }>   // ids /^[a-z][a-z0-9-]{0,39}$/, e.g. 'details', 'ask', 'reply'
   selected?: string                   // default the first tab; pass init.tab (D7) or 'reply' when a draft waits
+  drawer?: boolean                    // the drawer (kit 0.2.0): closed at mount, 380 px fixed over the right edge
+                                      // (full width under 700 px), the document under it never reflows, a ✕ in its
+                                      // tab bar; the open state is never remembered, the last used tab is
   onSelect?(id: string, byUser: boolean): void
+  onOpenChange?(open: boolean, byUser: boolean): void   // drawer only; byUser: its ✕
   doc?: Document; panel?: CcPanel
-}): Mounted & { select(id: string): void; selected(): string }
-  // A person's click posts { type: 'cc-kit.tab', tab } (makePage keeps the owner's last used tab). Under 700 px:
-  // a bottom bar, a tab opens full height with "← Back".
+}): Mounted & {
+  select(id: string): void; selected(): string
+  open(tab?: string): void            // drawer: opens on tab when it is one of the tabs, else on the current one
+  close(): void; toggle(): void
+  isOpen(): boolean                   // always true without drawer mode
+  setLabel(id: string, label: string): void   // "Notes 2"
+}
+  // A person's click posts { type: 'cc-kit.tab', tab } (makePage keeps the owner's last used tab). Without drawer
+  // mode, under 700 px: a bottom bar, a tab opens full height with "← Back".
 
 ccKit.mountOriginal(container: HTMLElement, opts: {
   html: string                        // the document's own HTML and CSS (a designed mail)
@@ -227,6 +259,11 @@ interface SharedPage {
   loading(): void
   fail(message: string, opts?: { retry?: () => void }): void   // Try again is the owner's; retry runs on its click
   post(copy: string, message: unknown): boolean   // one copy, never a broadcast; false when gone or refused
+  toView(from: ViewFrom, message: unknown): boolean
+    // the copies of the view that clicked (onButton's or a type button's `from`: a view, no copy); holder mode: the
+    // one page once it said hello. False when no copy of that view was told
+  drawer(from: ViewFrom, opts?: { tab?: string; toggle?: boolean }): boolean
+    // toView with { type: 'cc-kit.drawer', tab?, toggle }: the Ask button opens (toggles) that view's drawer
   each(message: unknown | ((copy: { copy: string; from: ViewFrom }) => unknown)): void
   copies(): Array<{ copy: string; from: ViewFrom & { copy: string } }>
   onMessage(fn: (m: unknown, from: ViewFrom & { copy: string }) => void): () => void   // the page's own messages (not cc-kit.*)
@@ -242,7 +279,7 @@ CHUNK_CHARS: number                     // a state message longer than this is s
 Messages on the copy's port (the kit handles them, never yours):
 - host → page: `{ type: 'cc-kit.init', access, tab }`, `{ type: 'cc-kit.state', state }`,
   `{ type: 'cc-kit.chunk', id, i, n, text }` (a state over `CHUNK_CHARS`, joined by `connect`), `{ type: 'cc-kit.loading' }`,
-  `{ type: 'cc-kit.failed', message, retry }`.
+  `{ type: 'cc-kit.failed', message, retry }`, `{ type: 'cc-kit.drawer', tab?, toggle }` (`page.drawer`).
 - page → host: `{ type: 'cc-kit.link', url }`, `{ type: 'cc-kit.tab', tab }`, `{ type: 'cc-kit.retry' }`,
   `{ type: 'cc-kit.hello' }` (sent by `connect` on every load; only holder mode answers it).
 
@@ -262,4 +299,4 @@ read `from`, no Try again, no tab written); a message whose `from` carries an ac
 access. A plugin that knows its older app shows the overlay only to the owner may pass `holderAccess: 'owner'`.
 
 Last used tab (D7): the owner starts on the tab last chosen on any owner view (`ctx.appStorage` key `cc-kit.tab`),
-else `tabs.first`. A write guest starts on `ask`, a read guest on `details` (when those are in `tabs.ids`).
+else `tabs.first`. A write guest starts on `ask`, a read guest on `details`, else `notes` (when those are in `tabs.ids`).
