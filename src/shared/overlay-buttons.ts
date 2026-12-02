@@ -25,11 +25,19 @@ export function isOverlayTypeName(name: unknown): name is string {
   return typeof name === 'string' && TYPE_NAME_RE.test(name)
 }
 
+/**
+ * Where a button sits in the overlay header (design.md §4 "Overlay toolbar"): `start` after the title, labelled;
+ * `icon` at the right end, icon only (the label is its tooltip and accessible name; needs `icon`); absent: the
+ * labelled group after Discuss.
+ */
+export type OverlayButtonSlot = 'start' | 'icon'
+
 /** One button as the host sends it and main stores it. */
 export interface CleanOverlayButton {
   id: string
   label: string
   icon?: string
+  slot?: OverlayButtonSlot
   primary?: true
   disabled?: true
   busy?: true
@@ -84,7 +92,9 @@ function fail(message: string): never {
  * The buttons as stored (an empty list is fine: it clears them). Throws a TypeError naming the
  * broken limit: more than 4, an id that is not 1 to 40 of `A-Z a-z 0-9 . _ -`, a duplicate id, a
  * label that is empty or over 40 characters, an icon that is neither a core name nor a relative
- * `.svg` path (the panel header's rule), a flag that is not boolean.
+ * `.svg` path (the panel header's rule), a flag that is not boolean, a `slot` that is not `'start'` or `'icon'`, an
+ * `'icon'` slot without an `icon`. An older app drops `slot` with the other keys it does not know (the labels then
+ * show in its own order), so a plugin may always send it.
  */
 export function parseOverlayButtons(value: unknown, what = 'buttons'): CleanOverlayButton[] {
   if (!Array.isArray(value)) fail(`${what} must be an array`)
@@ -93,7 +103,7 @@ export function parseOverlayButtons(value: unknown, what = 'buttons'): CleanOver
   const list: CleanOverlayButton[] = []
   for (const raw of value as unknown[]) {
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) fail(`${what}: each button must be an object`)
-    const { id, label, icon, primary, disabled, busy } = raw as Record<string, unknown>
+    const { id, label, icon, slot, primary, disabled, busy } = raw as Record<string, unknown>
     if (typeof id !== 'string' || !BUTTON_ID_RE.test(id)) {
       fail(`${what}: button id ${JSON.stringify(String(id)).slice(0, 60)} must be 1 to 40 letters, digits, ".", "_" or "-"`)
     }
@@ -109,6 +119,15 @@ export function parseOverlayButtons(value: unknown, what = 'buttons'): CleanOver
       const problem = panelHeaderIconProblem(icon)
       if (problem !== null) fail(`${what}: button "${id}": ${problem}`)
       button.icon = icon
+    }
+    if (slot !== undefined) {
+      if (slot !== 'start' && slot !== 'icon') {
+        fail(`${what}: button "${id}": slot must be "start" or "icon"`)
+      }
+      // An icon-only button with no icon would be an empty square (it falls back to its label only when the
+      // icon fails to draw: a missing file, or a CLI opener's .svg dropped by main).
+      if (slot === 'icon' && icon === undefined) fail(`${what}: button "${id}": slot "icon" needs an icon`)
+      button.slot = slot
     }
     for (const [key, flag] of [['primary', primary], ['disabled', disabled], ['busy', busy]] as const) {
       if (flag !== undefined && typeof flag !== 'boolean') fail(`${what}: button "${id}": ${key} must be a boolean`)

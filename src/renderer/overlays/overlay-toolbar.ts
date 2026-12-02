@@ -1,5 +1,5 @@
-// The overlay toolbar's logic (design-next §3.2), DOM-free so unit tests load it: which buttons
-// show in the row, in what order, which fold into the "…" menu, and the loader's "Still loading…"
+// The overlay toolbar's logic (design-next §3.2, design.md §4 "Overlay toolbar"), DOM-free so unit tests load it: which
+// buttons show in which group of the header, in what order, which fold into the "…" menu, and the loader's "Still loading…"
 // clock (§3.4). OverlayToolbar.tsx draws what this decides.
 import type { OverlayButtonInfo, OverlayTypeButtonInfo } from '../../shared/ipc'
 
@@ -8,17 +8,23 @@ export const MAX_TOOLBAR_BUTTONS = 6
 /** The loader adds "Still loading…" after this long (✕ works all along). */
 export const STILL_LOADING_MS = 10_000
 
-/** One button in the row or the menu, with where a click goes. */
+/** One button in the header or the menu, with where a click goes. */
 export type ToolbarEntry =
   | { source: 'opener'; button: OverlayButtonInfo }
   | { source: 'type'; pluginId: string; button: OverlayTypeButtonInfo }
 
+/**
+ * The header's groups, left to right (design.md §4 "Overlay toolbar"): the title, `start`, a spacer, Discuss,
+ * `labelled`, the "…" menu, a divider, `icons`, ✕.
+ */
 export interface ToolbarLayout {
-  /** In the row, in order: the opener's first, then the type buttons. */
-  row: ToolbarEntry[]
-  /** How many of `row` are the opener's: the divider goes after them when both groups are in the row. */
-  openerCount: number
-  /** In the "…" menu, in the same order; empty: no menu. */
+  /** After the title, labelled: the opener's `start` buttons, then the type buttons'. */
+  start: ToolbarEntry[]
+  /** After Discuss, labelled: the buttons with no slot, the opener's then the type buttons. */
+  labelled: ToolbarEntry[]
+  /** At the right end, icon only: the type buttons' `icon` ones first, then the opener's. */
+  icons: ToolbarEntry[]
+  /** Folded into the "…" menu, in header order; empty: no menu. */
   menu: ToolbarEntry[]
 }
 
@@ -41,21 +47,35 @@ export function orderTypeButtons(buttons: readonly OverlayTypeButtonInfo[]): Ove
 }
 
 /**
- * The row and the menu. Up to 6 buttons all show; with more, the first 5 show and the rest go into
- * "…", which takes the 6th place, so the row never holds more than 6 controls besides Discuss and ✕.
+ * The groups and the menu. Up to 6 buttons all show; with more, 5 show and "…" takes the 6th place, so the header
+ * never holds more than 6 controls besides Discuss and ✕. What folds first is what the person needs least on this
+ * overlay: (1) other plugins' labelled buttons, last first; (2) their `start` buttons; (3) their `icon` buttons;
+ * (4) the opener's labelled buttons. The opener's `start` and `icon` buttons never fold (at most 4, so 5 places are
+ * always enough): folding the labelled group plainly from its end hid the opener's own Ask behind "…" as soon as one
+ * more plugin added a button to a mail window.
  */
 export function toolbarLayout(
   opener: readonly OverlayButtonInfo[] | undefined,
   typed: readonly OverlayTypeButtonInfo[] | undefined
 ): ToolbarLayout {
-  const entries: ToolbarEntry[] = [
-    ...(opener ?? []).map((button): ToolbarEntry => ({ source: 'opener', button })),
-    ...orderTypeButtons(typed ?? []).map((button): ToolbarEntry => ({ source: 'type', pluginId: button.pluginId, button }))
+  const openers = (opener ?? []).map((button): ToolbarEntry => ({ source: 'opener', button }))
+  const types = orderTypeButtons(typed ?? []).map((button): ToolbarEntry => ({ source: 'type', pluginId: button.pluginId, button }))
+  const inSlot = (list: ToolbarEntry[], slot: 'start' | 'icon' | undefined): ToolbarEntry[] =>
+    list.filter((e) => e.button.slot === slot)
+  const start = [...inSlot(openers, 'start'), ...inSlot(types, 'start')]
+  const labelled = [...inSlot(openers, undefined), ...inSlot(types, undefined)]
+  const icons = [...inSlot(types, 'icon'), ...inSlot(openers, 'icon')]
+  const all = [...start, ...labelled, ...icons]
+  if (all.length <= MAX_TOOLBAR_BUTTONS) return { start, labelled, icons, menu: [] }
+  const order = [
+    ...inSlot(types, undefined).reverse(),
+    ...inSlot(types, 'start').reverse(),
+    ...inSlot(types, 'icon').reverse(),
+    ...inSlot(openers, undefined).reverse()
   ]
-  const openers = opener?.length ?? 0
-  if (entries.length <= MAX_TOOLBAR_BUTTONS) return { row: entries, openerCount: openers, menu: [] }
-  const shown = MAX_TOOLBAR_BUTTONS - 1
-  return { row: entries.slice(0, shown), openerCount: Math.min(openers, shown), menu: entries.slice(shown) }
+  const folded = new Set(order.slice(0, all.length - (MAX_TOOLBAR_BUTTONS - 1)))
+  const shown = (list: ToolbarEntry[]): ToolbarEntry[] => list.filter((e) => !folded.has(e))
+  return { start: shown(start), labelled: shown(labelled), icons: shown(icons), menu: all.filter((e) => folded.has(e)) }
 }
 
 /** A button that takes no click: busy (it shows a spinner) or disabled. */

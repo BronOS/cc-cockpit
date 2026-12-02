@@ -6,6 +6,9 @@
 //            relabels Ping through setButtons; no onDiscuss, so no Discuss button
 //   thing    an html overlay of the type `e2e-thing` with an onDiscuss handler (context text); the
 //            test.typebuttons fixture adds its type buttons. Its result is told as `thing <json>`.
+//   slots    an html overlay of the type `e2e-slots` whose opener buttons fill the labelled and icon slots (Ask; an
+//            open-external icon; a missing .svg icon that falls back to its label); test.typebuttons adds a start,
+//            a labelled and an icon button to that type. Clicks are told as `slot <id> clicked`.
 exports.activate = (ctx) => {
   let manual = null
   ctx.commands.register('manual', () => {
@@ -43,5 +46,20 @@ exports.activate = (ctx) => {
     })
     handle.onDiscuss(() => ({ text: 'context from the opener' }))
     handle.result.then((r) => ctx.notify(`thing ${JSON.stringify(r)}`))
+  })
+  ctx.commands.register('slots', () => {
+    const handle = ctx.overlay.start({
+      kind: 'html',
+      file: 'page.html',
+      title: 'Slots',
+      type: { name: 'e2e-slots', data: { id: 's1' } },
+      buttons: [
+        { id: 'ask', label: 'Ask' },
+        { id: 'open', label: 'Open in browser', icon: 'open-external', slot: 'icon' },
+        { id: 'more', label: 'More actions', icon: 'icons/missing.svg', slot: 'icon' }
+      ]
+    })
+    for (const id of ['ask', 'open', 'more']) handle.onButton(id, () => ctx.notify(`slot ${id} clicked`))
+    handle.onDiscuss(() => ({ text: 'slots context' }))
   })
 }

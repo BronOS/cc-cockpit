@@ -93,9 +93,10 @@ export function HtmlOverlay(props: {
   intro?: OverlayIntro
   /**
    * perView: the page asked for core's Discuss popover (`discuss.open`). Null when it opened (or was open already),
-   * else the refusal the page is answered with. OverlayStack decides (the top overlay only, its gate).
+   * else the refusal the page is answered with. OverlayStack decides (the top overlay only, its gate). `preselect`
+   * as the page asked (checked by envelopeCallOf).
    */
-  onDiscussRequest?: () => string | null
+  onDiscussRequest?: (options: { preselect?: 'new' }) => string | null
 }): React.JSX.Element {
   const { perView, onCopyState, onHidden, intro, onDiscussRequest, ...page } = props
   if (isPluginPage(props.src)) {
@@ -125,7 +126,7 @@ function CopyOverlay(props: {
   onCopyState?: ((state: CopyLineState) => void) | undefined
   onHidden?: (() => void) | undefined
   intro?: OverlayIntro | undefined
-  onDiscussRequest?: (() => string | null) | undefined
+  onDiscussRequest?: ((options: { preselect?: 'new' }) => string | null) | undefined
 }): React.JSX.Element {
   const { overlayId } = props
   /** The frame element's generation: a reload asked by main is a new element (a new load, a new copy). */
@@ -173,7 +174,8 @@ function CopyOverlay(props: {
         const call = envelopeCallOf(overlayId, copy, envelope)
         if ('error' in call) throw new Error(call.error)
         if ('discuss' in call) {
-          const refused = onDiscussRequest.current ? onDiscussRequest.current() : 'Discuss is not available here'
+          const options = call.preselect === undefined ? {} : { preselect: call.preselect }
+          const refused = onDiscussRequest.current ? onDiscussRequest.current(options) : 'Discuss is not available here'
           if (refused !== null) throw new Error(refused)
           return null
         }

@@ -6,6 +6,8 @@
 //     click on it does nothing until it has armed (about a second of the popover seen), a press begun before arming
 //     does not count even when released armed, Enter and Space do nothing (in the page and on a focused row), and an
 //     armed click sends (the control: New Claude session opens a tab).
+//  1b. The page's `{ preselect: 'new' }` starts the popover on New session (without it: the active Claude tab), a bad
+//     option is refused, and a request while it is open changes nothing.
 //  2. A read guest in a plain browser: its copy has no Discuss, and a discuss.open envelope forged on its frame's own
 //     port is answered ok: false and opens nothing, on its screen or the owner's.
 import type { FrameLocator, Locator, Page } from '@playwright/test'
@@ -118,6 +120,53 @@ test('page-started Discuss: Send ignored before arming; Enter does nothing; focu
   await send.click()
   await expect.poll(() => claudeTabs(c), { timeout: 15_000 }).toBe(before + 1)
   await expect(popover).toHaveCount(0)
+})
+
+test('page-started Discuss preselect: the active Claude tab by default, New session with { preselect: "new" }, a bad option refused', async ({
+  cockpit: c
+}) => {
+  test.setTimeout(90_000)
+  const { page } = c
+  await enable(c)
+  // A Claude tab, selected: the popover's default start.
+  await c.newTab('claude')
+  await expect.poll(async () => (await c.hook<Array<{ tabId: string }>>('sessions', c.projectDir)).length, { timeout: 15_000 }).toBe(1)
+  const tabId = (await c.hook<Array<{ tabId: string }>>('sessions', c.projectDir))[0]!.tabId
+  await openDoc(c)
+  const frame = await liveCopy(page)
+  const popover = popoverOf(page)
+  const selectedRow = popover.locator('[role="option"][aria-selected="true"]')
+
+  // A bad option: refused by the shell before any popover (no cooldown or rate spent).
+  await frame.locator('#discuss-bad').click()
+  await expect(frame.locator('#discuss-result')).toHaveText('refused: discuss.open: preselect must be "new"')
+  await expect(popover).toHaveCount(0)
+
+  // No option: the popover starts on the Claude tab.
+  await frame.locator('#discuss').click()
+  await expect(popover).toBeVisible()
+  await expect(selectedRow).toHaveAttribute('data-target', tabId)
+  // Asked again while open, now for New session: nothing changes.
+  await frame.locator('#discuss-new').click()
+  await page.waitForTimeout(300)
+  await expect(popoverOf(page)).toHaveCount(1)
+  await expect(selectedRow).toHaveAttribute('data-target', tabId)
+  await popover.getByRole('button', { name: 'Cancel' }).click()
+  await expect(popover).toHaveCount(0)
+
+  // Past the cancel's cooldown, { preselect: 'new' }: it starts on New session, the tab still listed.
+  await page.waitForTimeout(2_500)
+  await frame.locator('#discuss-new').click()
+  await expect(popover).toBeVisible()
+  await expect(selectedRow).toHaveAttribute('data-target', 'new')
+  await expect(popover.locator(`[data-target="${tabId}"]`)).toHaveCount(1)
+  // The arm is unchanged: Send waits about a second, then a click starts the new session.
+  const send = popover.getByRole('button', { name: 'Send' })
+  await expect(send).toBeDisabled()
+  const before = await claudeTabs(c)
+  await expect(send).toBeEnabled({ timeout: 5_000 })
+  await send.click()
+  await expect.poll(() => claudeTabs(c), { timeout: 15_000 }).toBe(before + 1)
 })
 
 async function invoke<T>(c: Cockpit, channel: string, payload?: unknown): Promise<T> {

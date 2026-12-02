@@ -116,7 +116,8 @@ panes on the default window fall under the auto-zoom size and only one is drawn.
 | An overlay | `getByRole('dialog', { name: '<overlay title>' })`, or `.overlay[data-kind="html" \| "terminal" \| "url"]` |
 | Its page | `page.frameLocator('iframe[title="<overlay title>"]')` |
 | Its toolbar | `.overlay[data-kind="html"] .overlay-header`; title `.overlay-title` |
-| A toolbar button | by its label (`toolbar.getByRole('button', { name: 'Edit' })`), or `[data-button-id="<id>"][data-source="opener" \| "type"]` |
+| A toolbar button | by its label (`toolbar.getByRole('button', { name: 'Edit' })`; an icon-only one is named by its label too), or `[data-button-id="<id>"][data-source="opener" \| "type"]`, with `data-slot="start" \| "icon"` when it has one |
+| Toolbar groups | `.overlay-buttons[data-group="start" \| "labelled" \| "icons"]`; `.overlay-spacer` after the start group; `.overlay-divider[data-before="icons" \| "close"]` |
 | Overflowed buttons | button `More buttons`, then `menu` with `menuitem`s |
 | Discuss | `group` `Discuss with Claude`: buttons `Discuss in a new Claude session` and `Discuss in an existing session`; the latter opens `dialog` `Discuss in an existing session` with `listbox` `Send to` |
 | Close | button `Close overlay` |

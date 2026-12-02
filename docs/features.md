@@ -192,10 +192,12 @@ behind it are in [design.md](design.md).
   `ccPanel.post({ result })` still closes it, and the host's posts wait until the page has loaded. Messages up to 1 MiB
   less 8 KiB, routed by main only between the overlay and the plugin and window that opened it. Esc dismisses without
   asking the page.
-- Overlay toolbar, loader and Discuss with Claude: every overlay (terminal, html, url) has one header row with its title,
-  the opener's buttons (up to 4), the buttons other plugins add to overlays of the same `type` (`ctx.overlay.buttons`:
-  the Inbox's Done on a Gmail message, the reviewer's Edit on a file), Discuss with Claude and the close button (✕ on the
-  side Settings > Appearance names). More than 6 buttons fold the rest into "…". An overlay opens at once with a spinner
+- Overlay toolbar, loader and Discuss with Claude: every overlay (terminal, html, url) has one header row: its title, then
+  on the right Discuss with Claude, the labelled buttons, a divider, the icon buttons and the close button (✕ on the side
+  Settings > Appearance names). The buttons are the opener's (up to 4) and those other plugins add to overlays of the
+  same `type` (`ctx.overlay.buttons`: the Inbox's Done on a Gmail message, the reviewer's Edit on a file); a button may
+  sit right after the title (`slot: 'start'`) or among the icons (`slot: 'icon'`, its label as the tooltip). More than
+  6 buttons fold other plugins' buttons into "…" first; the opener's own title-side and icon buttons never fold. An overlay opens at once with a spinner
   and "Still loading…" after 10 s; ✕ and Esc work throughout. Discuss with Claude is core's: it shows for a typed overlay
   (or one whose opener answers `onDiscuss`), lists this window's Claude tabs and New session, sends `About: <title>` and the context through the send gate (queued while the tab is busy) and selects the
   tab. A "Discuss prompt" (Settings › General, overridable per project under This Project; empty by default) is appended to every such message, after the context and never cut. A plugin whose overlay has no type and no `onDiscuss` shows only ✕ (an older plugin looks as before).
@@ -218,7 +220,8 @@ behind it are in [design.md](design.md).
   In a project folder Claude Code has never trusted, your Ask answers from the document only (like a guest's) and says so:
   open a Claude tab in the folder once and accept its question, then ask again.
 - Discuss from the page: a window's page can open the toolbar's Discuss with Claude popover from its own button
-  (`ccPanel.overlay.discuss()`); you send from the popover. Send arms after about a second, Enter and Space in it do
+  (`ccPanel.overlay.discuss()`); you send from the popover. It starts on the opener's or the active Claude tab, or on New
+  session when the page asks (`{ preselect: 'new' }`, as a mail window's Discuss on a selection does). Send arms after about a second, Enter and Space in it do
   nothing, the page keeps the keyboard, and a page cannot open it more than 5 times a minute (none for 2 s after you
   cancelled one). Not for read-only guests.
 - Parts: a window can show another plugin's page beside its own: Gmail or Calendar says which issues a mail or event

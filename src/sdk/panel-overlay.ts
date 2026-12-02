@@ -70,9 +70,11 @@ export interface PanelOverlayApi {
    * Open the app's own Discuss with Claude popover (new session or an open tab) from the page's own button; the app
    * arms its Send after a moment and sends nothing by itself. Present in a view that may write (never
    * a read guest's), also before the overlay has Discuss: the call rejects while it has none (the plugin adds
-   * `handle.onDiscuss` when it likes, and the page is told once, before its port).
+   * `handle.onDiscuss` when it likes, and the page is told once, before its port). `{ preselect: 'new' }` starts the
+   * popover on New session, as the toolbar button's main part means (else the opener's or the active Claude tab);
+   * anything else is refused by the app. An older app ignores the argument.
    */
-  readonly discuss?: () => Promise<null>
+  readonly discuss?: (options?: { preselect?: 'new' }) => Promise<null>
 }
 
 interface Pending {
@@ -174,7 +176,12 @@ export class OverlayCopyClient {
     }
     this.askApi = Object.freeze({ ...ask, continue: () => this.request('ask.continue', {}) as Promise<{ tabId: string }> }) as PanelAskApi
     this.guestAskApi = Object.freeze({ ...ask }) as PanelAskApi
-    this.discussApi = Object.freeze({ discuss: () => this.request('discuss.open', {}) as Promise<null> })
+    // The options go as given: the shell is the one that checks them (envelopeCallOf), so a bad one is refused there
+    // with the same answer whatever SDK the page loaded.
+    this.discussApi = Object.freeze({
+      discuss: (options?: { preselect?: 'new' }) =>
+        this.request('discuss.open', (options === undefined ? {} : options) as Record<string, unknown>) as Promise<null>
+    })
     this.bareOverlayApi = Object.freeze({})
   }
 

@@ -15,6 +15,7 @@
 // - opens are rate-limited: none for 2 s after the person cancelled one (DiscussCooldown), at most 5 a minute.
 // Esc while it is open goes to the page's frame and so to main, which closes the window (accepted, spec-review S6).
 
+import type { DiscussTarget } from '../../shared/discuss'
 import { allowClickCounts, ApprovalArm, type ArmTimers } from '../notices/approval-model'
 import { DiscussCooldown } from '../tabs/page-tab-discuss-model'
 
@@ -143,4 +144,14 @@ export class PagePopoverArm {
   dispose(): void {
     this.arm.dispose()
   }
+}
+
+/**
+ * The tab a page-opened popover starts on, or undefined for New session: the opener's or the active Claude tab
+ * (`preselected`, shared/discuss.ts), unless the page asked `{ preselect: 'new' }` (a selection's Discuss in a mail
+ * window, which means "a new tab" like the toolbar's main part). The ▾'s own menu ignores `preselect`.
+ */
+export function pageStartTab(preselected: DiscussTarget, preselect: 'new' | undefined): string | undefined {
+  if (preselect === 'new') return undefined
+  return preselected.kind === 'tab' ? preselected.tabId : undefined
 }

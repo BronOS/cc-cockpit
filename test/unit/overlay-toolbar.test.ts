@@ -27,33 +27,100 @@ describe('orderTypeButtons', () => {
 })
 
 describe('toolbarLayout', () => {
-  it('shows up to six in the row: the opener first, then the type buttons; no menu', () => {
+  const ids = (list: { button: { id: string } }[]): string[] => list.map((e) => e.button.id)
+  const slotted = (slot: 'start' | 'icon', ...list: OverlayButtonInfo[]): OverlayButtonInfo[] =>
+    list.map((b) => ({ ...b, slot, ...(slot === 'icon' ? { icon: 'check' as const } : {}) }))
+
+  it('shows up to six with no slot in the labelled group: the opener first, then the type buttons; no menu', () => {
     const layout = toolbarLayout(opener('o1', 'o2'), [...typed('b.x', 'B', 'b1'), ...typed('a.x', 'A', 'a1', 'a2', 'a3')])
-    expect(layout.row.map((e) => e.button.id)).toEqual(['o1', 'o2', 'a1', 'a2', 'a3', 'b1'])
-    expect(layout.row.map((e) => e.source)).toEqual(['opener', 'opener', 'type', 'type', 'type', 'type'])
-    expect(layout.openerCount).toBe(2)
+    expect(ids(layout.labelled)).toEqual(['o1', 'o2', 'a1', 'a2', 'a3', 'b1'])
+    expect(layout.labelled.map((e) => e.source)).toEqual(['opener', 'opener', 'type', 'type', 'type', 'type'])
+    expect(layout.start).toEqual([])
+    expect(layout.icons).toEqual([])
     expect(layout.menu).toEqual([])
   })
 
-  it('with more than six, the first five show and the rest fold into the menu, in the same order', () => {
-    const layout = toolbarLayout(opener('o1', 'o2', 'o3'), typed('a.x', 'A', 'a1', 'a2', 'a3', 'a4'))
-    expect(layout.row).toHaveLength(MAX_TOOLBAR_BUTTONS - 1)
-    expect(layout.row.map((e) => e.button.id)).toEqual(['o1', 'o2', 'o3', 'a1', 'a2'])
-    expect(layout.menu.map((e) => e.button.id)).toEqual(['a3', 'a4'])
-    expect(layout.menu[0]).toMatchObject({ source: 'type', pluginId: 'a.x' })
-    expect(layout.openerCount).toBe(3)
+  it('groups by slot: start opener then type, labelled opener then type, icons type then opener', () => {
+    const layout = toolbarLayout(
+      [...slotted('start', ...opener('issue')), ...opener('ask'), ...slotted('icon', ...opener('open'))],
+      [
+        ...slotted('icon', ...typed('g.mail', 'Gmail', 'read')).map((b) => ({ ...b, pluginId: 'g.mail', pluginTitle: 'Gmail' })),
+        ...typed('i.box', 'Inbox', 'done'),
+        ...slotted('start', ...typed('g.mail', 'Gmail', 'mail')).map((b) => ({ ...b, pluginId: 'g.mail', pluginTitle: 'Gmail' }))
+      ]
+    )
+    expect(ids(layout.start)).toEqual(['issue', 'mail'])
+    expect(ids(layout.labelled)).toEqual(['ask', 'done'])
+    expect(ids(layout.icons)).toEqual(['read', 'open'])
+    expect(layout.menu).toEqual([])
   })
 
-  it('counts only the opener buttons that fit in the row', () => {
-    const layout = toolbarLayout(opener('o1', 'o2', 'o3', 'o4'), typed('a.x', 'A', 'a1', 'a2', 'a3'))
-    expect(layout.openerCount).toBe(4)
-    expect(layout.row.map((e) => e.button.id)).toEqual(['o1', 'o2', 'o3', 'o4', 'a1'])
-    expect(layout.menu.map((e) => e.button.id)).toEqual(['a2', 'a3'])
+  it('fold step 1: with more than six, the labelled type buttons fold first, last first; the menu keeps header order', () => {
+    const layout = toolbarLayout(opener('o1', 'o2', 'o3'), typed('a.x', 'A', 'a1', 'a2', 'a3', 'a4'))
+    expect(ids(layout.labelled)).toEqual(['o1', 'o2', 'o3', 'a1', 'a2'])
+    expect(ids(layout.menu)).toEqual(['a3', 'a4'])
+    expect(layout.menu[0]).toMatchObject({ source: 'type', pluginId: 'a.x' })
+    expect(layout.labelled.length + layout.start.length + layout.icons.length).toBe(MAX_TOOLBAR_BUTTONS - 1)
+  })
+
+  it('fold step 1 keeps the opener\'s labelled button (a mail window\'s Ask) while another plugin\'s can go', () => {
+    // A Jira mail's window: Issue KEY (start), Ask, Done (Inbox), ✓, ↗, ⋯, plus one more plugin's button.
+    const layout = toolbarLayout(
+      [...slotted('start', ...opener('issue')), ...opener('ask'), ...slotted('icon', ...opener('open', 'more'))],
+      [...slotted('icon', ...typed('g.mail', 'Gmail', 'read')).map((b) => ({ ...b, pluginId: 'g.mail', pluginTitle: 'Gmail' })), ...typed('i.box', 'Inbox', 'done'), ...typed('z.x', 'Zed', 'zed')]
+    )
+    expect(ids(layout.labelled)).toEqual(['ask'])
+    expect(ids(layout.menu)).toEqual(['done', 'zed'])
+    expect(ids(layout.start)).toEqual(['issue'])
+    expect(ids(layout.icons)).toEqual(['read', 'open', 'more'])
+  })
+
+  it('fold step 2: with no labelled type buttons left, the start type buttons fold, last first', () => {
+    const layout = toolbarLayout(opener('o1', 'o2', 'o3', 'o4'), slotted('start', ...typed('a.x', 'A', 's1', 's2', 's3')) as OverlayTypeButtonInfo[])
+    expect(ids(layout.start)).toEqual(['s1'])
+    expect(ids(layout.labelled)).toEqual(['o1', 'o2', 'o3', 'o4'])
+    expect(ids(layout.menu)).toEqual(['s2', 's3'])
+  })
+
+  it('fold step 3: then the icon type buttons, last first', () => {
+    const layout = toolbarLayout(
+      slotted('start', ...opener('o1', 'o2', 'o3', 'o4')),
+      [...typed('a.x', 'A', 'l1'), ...(slotted('icon', ...typed('a.x', 'A', 'i1', 'i2')) as OverlayTypeButtonInfo[])]
+    )
+    // 7 buttons: 2 fold. l1 (step 1) first, then i2 (step 3); the opener's start buttons never fold.
+    expect(ids(layout.start)).toEqual(['o1', 'o2', 'o3', 'o4'])
+    expect(ids(layout.icons)).toEqual(['i1'])
+    expect(ids(layout.labelled)).toEqual([])
+    expect(ids(layout.menu)).toEqual(['l1', 'i2'])
+  })
+
+  it('fold step 4: then the opener\'s labelled buttons, last first; its start and icon buttons never fold', () => {
+    // Main caps the opener at 4, so steps 1-3 always free enough places in the app; the layout does not rely on that
+    // cap, and a longer list reaches this step.
+    const layout = toolbarLayout(
+      [...slotted('start', ...opener('s1')), ...opener('l1', 'l2', 'l3', 'l4', 'l5'), ...slotted('icon', ...opener('i1'))],
+      typed('a.x', 'A', 't1')
+    )
+    // 8 buttons, 3 fold: t1 (step 1), then l5 and l4 (step 4).
+    expect(ids(layout.menu)).toEqual(['l4', 'l5', 't1'])
+    expect(ids(layout.start)).toEqual(['s1'])
+    expect(ids(layout.labelled)).toEqual(['l1', 'l2', 'l3'])
+    expect(ids(layout.icons)).toEqual(['i1'])
+  })
+
+  it('with every place taken by the opener\'s and type buttons, only type buttons fold (the opener has at most 4)', () => {
+    const layout = toolbarLayout(
+      [...slotted('start', ...opener('s1')), ...opener('l1', 'l2'), ...slotted('icon', ...opener('i1'))],
+      [...typed('a.x', 'A', 't1', 't2', 't3', 't4'), ...typed('b.x', 'B', 'u1', 'u2')]
+    )
+    // 10 buttons, 5 fold: u2, u1, t4, t3, t2 (step 1); the menu lists them in header order.
+    expect(ids(layout.menu)).toEqual(['t2', 't3', 't4', 'u1', 'u2'])
+    expect(ids(layout.labelled)).toEqual(['l1', 'l2', 't1'])
   })
 
   it('is empty without buttons', () => {
-    expect(toolbarLayout(undefined, undefined)).toEqual({ row: [], openerCount: 0, menu: [] })
-    expect(toolbarLayout([], [])).toEqual({ row: [], openerCount: 0, menu: [] })
+    expect(toolbarLayout(undefined, undefined)).toEqual({ start: [], labelled: [], icons: [], menu: [] })
+    expect(toolbarLayout([], [])).toEqual({ start: [], labelled: [], icons: [], menu: [] })
   })
 
   it('treats a busy or disabled button as taking no click', () => {

@@ -185,6 +185,11 @@ describe('ccPanel.ask and overlay.discuss', () => {
       ['ask.continue', {}],
       ['discuss.open', {}]
     ])
+    // The options go up as given (the shell checks them): preselect, and a bad one too.
+    void c.api.overlay!.discuss!({ preselect: 'new' })
+    expect(port.requests().at(-1)).toMatchObject({ op: 'discuss.open', args: { preselect: 'new' } })
+    void c.api.overlay!.discuss!({ preselect: 'tab' as never })
+    expect(port.requests().at(-1)).toMatchObject({ op: 'discuss.open', args: { preselect: 'tab' } })
     port.answer(reqs[3]!.id, { model: 'sonnet', models: ['sonnet'], efforts: [] })
     await expect(picked).resolves.toMatchObject({ model: 'sonnet' })
     // S-8: null goes up as null (back to the default); a non-string, non-null value is still refused.

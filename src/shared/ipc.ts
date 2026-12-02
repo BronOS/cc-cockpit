@@ -1095,6 +1095,8 @@ export interface OverlayButtonInfo {
   label: string
   icon?: PanelHeaderIconName
   iconSrc?: string
+  /** Where the header draws it (shared/overlay-buttons.ts OverlayButtonSlot); absent: the labelled group after Discuss. */
+  slot?: 'start' | 'icon'
   primary?: true
   disabled?: true
   busy?: true
