@@ -288,7 +288,10 @@ export function mountNotes(container, opts = {}) {
    */
   const hasNoteAt = (sel) => {
     if (!state || !sel || !Number.isInteger(sel.start) || !Number.isInteger(sel.end)) return false
-    if (!opts.rendered) return state.notes.some((x) => x.quote === sel.quote && x.anchor && x.anchor.at === sel.start)
+    if (!opts.rendered) {
+      // No document to locate in: the anchor's own start and length (its length is the whole selection's).
+      return state.notes.some((x) => x.quote === sel.quote && x.anchor && x.anchor.at === sel.start && x.anchor.length === sel.end - sel.start)
+    }
     const full = opts.rendered.text()
     return state.notes.some((x) => {
       const at = locate(full, x)

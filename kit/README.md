@@ -142,7 +142,9 @@ ccKit.mountSelectionMenu(doc: RenderedDocument, opts: {
 }): Mounted
   // A small menu above the selection inside doc.root (mouse and touch: follows selectionchange). An item runs on its
   // click only; an item shows only when the copy may write and its API member exists, and with no item the menu
-  // never shows. Discuss sends nothing: core's popover does, on the person's Send.
+  // never shows. Discuss sends nothing: core's popover does, on the person's Send. The app may still refuse to open
+  // the popover after the note was added (a cooldown, too many opens a minute, not the top overlay): the note stays,
+  // as a real note, and the menu shows the app's refusal.
 
 ccKit.mountNotes(container: HTMLElement, opts: {
   canWrite: boolean                   // owner and write guests; a read guest's list has no edit, add or remove controls
@@ -200,8 +202,9 @@ ccKit.mountSideTabs(container: HTMLElement, opts: {
   doc?: Document; panel?: CcPanel
 }): Mounted & {
   select(id: string): void; selected(): string
-  open(tab?: string): void            // drawer: opens on tab when it is one of the tabs, else on the current one
-  close(): void; toggle(): void
+  open(tab?: string): void            // drawer: opens on tab when it is one of the tabs, else on the tab the person
+                                      // last chose (a click; at mount: `selected`), not one code selected
+  close(): void; toggle(): void       // toggle opens as open() does
   isOpen(): boolean                   // always true without drawer mode
   setLabel(id: string, label: string): void   // "Notes 2"
 }
