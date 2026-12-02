@@ -798,7 +798,9 @@ closes the menu only, and a url overlay's native view gets zero bounds meanwhile
 the menu). Button rules (ids, labels, icons) are one module for host and main, `src/shared/overlay-buttons.ts`.
 Type buttons: main asks the window's host once per typed overlay (the host calls every provider of the
 name, 500 ms each; main bounds the whole ask to 2 s) and again after a click settles, on `setButtons` and
-when a plugin that added buttons stops; a click is accepted only for a button main currently shows (not
+when a plugin that added buttons stops, plus once more after an ask that failed (1 s) or whose answer skipped a
+provider (`partial`, 1.5 s). An answer applies unless a newer one already did, in main and in the host's runs alike,
+so a newer ask that fails leaves the older answer showing rather than the open's empty list; a click is accepted only for a button main currently shows (not
 busy, not disabled), from that window's host, and goes main → host as a request (30 s bound, busy
 meanwhile); `{ close: true }` dismisses the overlay. A click never reaches the page. The `type` is
 untrusted data from the opener: a button provider checks it. The info's `opener` is main's: the plugin id

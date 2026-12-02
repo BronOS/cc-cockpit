@@ -77,7 +77,8 @@ import {
   type CleanOverlayExtras,
   type CleanOverlayType,
   type OverlayExtrasContext,
-  type CleanTypeButton
+  type CleanTypeButton,
+  type TypeButtonsAnswer
 } from '../../shared/overlay-buttons'
 import { MAX_OVERLAY_MESSAGE_LENGTH } from '../../shared/overlay-message'
 import { isPanelHeaderIcon } from '../../shared/panel-header'
@@ -336,7 +337,8 @@ export interface OverlayTypeQuery {
  * id, which never leaves main). Each answer was checked by HostApi: plugins of that host only.
  */
 export interface OverlayTypeButtons {
-  list(key: string, query: OverlayTypeQuery): Promise<CleanTypeButton[]>
+  /** `partial`: a provider was skipped (slow, throwing, a bad answer); main asks once more. */
+  list(key: string, query: OverlayTypeQuery): Promise<TypeButtonsAnswer>
   /**
    * Run one; `close` when its run answered `{ close: true }`. `view`: the remote view whose toolbar
    * was clicked (the caller main bound), absent for the desktop's: the run acts there.
@@ -403,6 +405,15 @@ export const URL_OVERLAY_SERVER_REFUSAL = 'overlay: url overlays are not availab
 export const GUEST_ORIGIN_OVERLAY_REFUSAL = "overlay: refused from a guest's view"
 
 /** Limits on what a caller may put in a spec. Generous for real use, small enough for IPC. */
+/**
+ * A type-button ask that failed (the host's 2 s bound passed: it was busy, as during a swap of windows) is made once
+ * more after this long, and one whose answer skipped a provider after TYPE_PARTIAL_RETRY_MS. Main asks otherwise only
+ * at open, after a click, on the opener's setButtons and when a host or a plugin ctx comes or goes, so one bad answer
+ * left the toolbar short for the overlay's life.
+ */
+export const TYPE_ASK_RETRY_MS = 1_000
+export const TYPE_PARTIAL_RETRY_MS = 1_500
+
 export const MAX_URL_LENGTH = 8192
 export const MAX_HTML_BYTES = 1024 * 1024
 export const MAX_TITLE_LENGTH = 200
@@ -628,8 +639,12 @@ interface Overlay {
   typeButtons: CleanTypeButton[]
   /** Clicks running now (`opener/<id>`, `type/<pluginId>/<id>`): shown busy, no second click. */
   running: Set<string>
-  /** Bumped by every type-button ask: only the newest answer is applied. */
+  /** Bumped by every type-button ask. */
   typeAsk: number
+  /** The ask whose answer shows (0: none yet): an answer applies only when it is newer. */
+  typeShown: number
+  /** The one more ask after a failed or partial answer, while it waits. */
+  typeRetry?: ReturnType<typeof setTimeout>
   /** The spec's `discuss`: false hides Discuss, `{ tabId }` preselects a tab. */
   discussSpec?: false | { tabId?: string }
   /** The opener has an `onDiscuss` handler now (setDiscussHandler). */
@@ -867,6 +882,7 @@ export class OverlayManager {
       typeButtons: [],
       running: new Set(),
       typeAsk: 0,
+      typeShown: 0,
       discussHandler: false,
       discussing: false
     }
@@ -2521,29 +2537,56 @@ export class OverlayManager {
   }
 
   /**
-   * Ask the window's host for a typed overlay's type buttons. Only the newest answer is applied,
-   * and only while the overlay is open; a failed ask keeps what shows (logged).
+   * Ask the window's host for a typed overlay's type buttons. An answer applies while the overlay is open unless a
+   * newer one already did: only applying the newest ask's answer dropped a good answer whenever the newer ask then
+   * failed, and the toolbar kept the empty list of the open. A failed ask keeps what shows (logged) and, like an
+   * answer that skipped a provider, is asked once more (`retry`: this ask is that one, so it asks no more).
    */
-  private askTypeButtons(overlay: Overlay): void {
+  private askTypeButtons(overlay: Overlay, retry = false): void {
     const query = this.typeQuery(overlay)
     const source = this.options.typeButtons?.(overlay.windowId)
     if (!query || !source || overlay.buttonsKey === undefined) return
+    // This ask stands for a waiting retry: its own answer decides whether another is needed.
+    this.cancelTypeRetry(overlay)
     const ask = ++overlay.typeAsk
-    let pending: Promise<CleanTypeButton[]>
+    let pending: Promise<TypeButtonsAnswer>
     try {
       pending = source.list(overlay.buttonsKey, query)
     } catch (err) {
       this.log(`overlay ${overlay.id}: asking for type buttons failed: ${String(err)}`)
       return
     }
+    // Once more only for the newest ask: a newer one under way answers for itself.
+    const again = (ms: number): void => {
+      if (!retry && overlay.typeAsk === ask && this.byId.get(overlay.id) === overlay) this.retryTypeButtons(overlay, ms)
+    }
     pending.then(
-      (buttons) => {
-        if (this.byId.get(overlay.id) !== overlay || overlay.typeAsk !== ask) return
+      ({ buttons, partial }) => {
+        if (this.byId.get(overlay.id) !== overlay || ask <= overlay.typeShown) return
+        overlay.typeShown = ask
         overlay.typeButtons = buttons
         this.publishButtons(overlay)
+        if (partial) again(TYPE_PARTIAL_RETRY_MS)
       },
-      (err: unknown) => this.log(`overlay ${overlay.id}: asking for type buttons failed: ${toError(err).message}`)
+      (err: unknown) => {
+        this.log(`overlay ${overlay.id}: asking for type buttons failed: ${toError(err).message}`)
+        again(TYPE_ASK_RETRY_MS)
+      }
     )
+  }
+
+  private retryTypeButtons(overlay: Overlay, ms: number): void {
+    this.cancelTypeRetry(overlay)
+    overlay.typeRetry = setTimeout(() => {
+      overlay.typeRetry = undefined
+      if (this.byId.get(overlay.id) === overlay) this.askTypeButtons(overlay, true)
+    }, ms)
+  }
+
+  private cancelTypeRetry(overlay: Overlay): void {
+    if (overlay.typeRetry === undefined) return
+    clearTimeout(overlay.typeRetry)
+    overlay.typeRetry = undefined
   }
 
   /** Rebuild the overlay's button infos (a running click shows busy) and tell the renderer. */
@@ -2604,6 +2647,7 @@ export class OverlayManager {
       for (const copy of ended) this.emitCopy(this.copyEndListeners, overlay, copy)
     }
     overlay.channel = undefined
+    this.cancelTypeRetry(overlay)
     // The host forgets the type buttons' runs (a click still running there finds the overlay gone).
     if (overlay.buttonsKey !== undefined) {
       try {

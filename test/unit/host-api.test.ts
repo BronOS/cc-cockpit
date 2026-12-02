@@ -1831,7 +1831,7 @@ describe('overlay toolbar (design-next §3.3, §3.6)', () => {
     // A source gates its inbox-item buttons on `opener` (a plugin opening an overlay that names a
     // Gmail thread must not get Gmail's Mark read): main fills it from the plugin it accepted the
     // request for, so a spec, its type data or the request naming another plugin changes nothing.
-    const { api, call, hostCalls } = toolbarHost((c) => (c.method === 'overlay.buttons' ? [] : null))
+    const { api, call, hostCalls } = toolbarHost((c) => (c.method === 'overlay.buttons' ? { buttons: [], partial: false } : null))
     const view: UrlView = { setBounds: () => {}, setVisible: () => {}, focus: () => {}, destroy: () => {} }
     const typed = new OverlayManager({
       ownerView: () => true,
@@ -1861,19 +1861,23 @@ describe('overlay toolbar (design-next §3.3, §3.6)', () => {
   it('type buttons: only plugins of this host, each plugin checked with the opener rule; a click names it', async () => {
     const { api, hostCalls, events } = toolbarHost((c) => {
       if (c.method === 'overlay.buttons') {
-        return [
-          { pluginId: 'a.two', id: 'edit', label: 'Edit' },
-          { pluginId: 'b.one', id: 'steal', label: 'Steal' },
-          { id: 'anon', label: 'No plugin' },
-          // a.one's group is broken (an id twice): all of it is refused, a.two's still shows.
-          { pluginId: 'a.one', id: 'x', label: 'X' },
-          { pluginId: 'a.one', id: 'x', label: 'Y' }
-        ]
+        return {
+          buttons: [
+            { pluginId: 'a.two', id: 'edit', label: 'Edit' },
+            { pluginId: 'b.one', id: 'steal', label: 'Steal' },
+            { id: 'anon', label: 'No plugin' },
+            // a.one's group is broken (an id twice): all of it is refused, a.two's still shows.
+            { pluginId: 'a.one', id: 'x', label: 'X' },
+            { pluginId: 'a.one', id: 'x', label: 'Y' }
+          ],
+          // The host skipped a provider: main asks once more. A group refused here is not partial.
+          partial: true
+        }
       }
       return { close: true, extra: 1 }
     })
     const buttons = api.overlayButtons
-    await expect(buttons.list('key-1', query)).resolves.toEqual([{ pluginId: 'a.two', id: 'edit', label: 'Edit' }])
+    await expect(buttons.list('key-1', query)).resolves.toEqual({ buttons: [{ pluginId: 'a.two', id: 'edit', label: 'Edit' }], partial: true })
     expect(hostCalls[0]).toEqual({ method: 'overlay.buttons', params: { key: 'key-1', info: query }, timeoutMs: 2_000 })
     await expect(buttons.click('key-1', 'a.two', 'edit', query)).resolves.toEqual({ close: true })
     expect(hostCalls[1]).toEqual({
@@ -1892,7 +1896,7 @@ describe('overlay toolbar (design-next §3.3, §3.6)', () => {
     expect(events.filter((e) => e.event === 'overlay.ended')).toHaveLength(1)
   })
 
-  it('a host answer that is not a list is refused; a plugin ctx ending asks the toolbars again', async () => {
+  it('a host answer without a list is refused; a plugin ctx ending asks the toolbars again', async () => {
     const refreshed: number[] = []
     deps.refreshOverlayButtons = (windowId) => refreshed.push(windowId)
     const { api } = toolbarHost(() => ({ not: 'a list' }))

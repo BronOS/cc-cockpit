@@ -21,8 +21,9 @@
 //                                                                  ctx.files.open or sessions.openFile
 //                                                                  it is, outermost first, the caller
 //                                                                  last (main's word, a string[])
-//   overlay.buttons { key, info }           -> button[]           the type buttons for a typed overlay
-//                                                                  (ctx.overlay.buttons, host/overlay-buttons.ts)
+//   overlay.buttons { key, info }           -> { buttons, partial } the type buttons for a typed overlay, partial
+//                                                                  when a provider was skipped (ctx.overlay.buttons,
+//                                                                  host/overlay-buttons.ts)
 //   overlay.buttonClick { source, ..., view?, from } -> { close } | null  a toolbar click: the opener's onButton
 //                                                                  or a type button's run
 //   overlay.discuss { pluginId, handle, view?, from } -> { text } | null  Discuss with Claude: the handle's onDiscuss

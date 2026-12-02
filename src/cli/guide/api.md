@@ -312,7 +312,7 @@ with full Node access.
   window, whoever opened it. `provider(info)` gets `{ type: { name, data }, title, opener }` and
   answers up to 4 buttons, each with a `run(info, from)`; it is asked when such an overlay opens, after
   every click on its buttons and when the opener calls `setButtons`, and has 500 ms (a slower or
-  throwing one is skipped and logged in your plugin's log). `data` came from the opener: check it
+  throwing one is skipped and logged in your plugin's log, and the overlay is asked once more about 1.5 s later). `data` came from the opener: check it
   (an id is yours, a path resolves inside the project). `opener` is the app's own record of the
   plugin whose request opened the overlay (never taken from the spec or `data`): a button that acts
   on an account checks it too, as a source adds its `inbox-item` buttons only on overlays it or the

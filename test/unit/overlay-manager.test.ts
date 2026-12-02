@@ -1891,7 +1891,7 @@ describe('toolbar clicks and type buttons (design-next §3.3)', () => {
     host.source = {
       list: (key, query) => {
         host.lists.push({ key, query })
-        return Promise.resolve(host.answer.map((b) => ({ ...b })))
+        return Promise.resolve({ buttons: host.answer.map((b) => ({ ...b })), partial: false })
       },
       click: (key, pluginId, buttonId, query, view) =>
         new Promise((settle, fail) => host.clicks.push({ key, pluginId, buttonId, query, view, settle, fail })),
@@ -2066,7 +2066,7 @@ describe('toolbar clicks and type buttons (design-next §3.3)', () => {
     let release: Array<(b: CleanTypeButton[]) => void> = []
     host.source.list = (key, query) => {
       host.lists.push({ key, query })
-      return new Promise((resolve) => release.push(resolve))
+      return new Promise((resolve) => release.push((buttons) => resolve({ buttons, partial: false })))
     }
     const m = typed(host)
     void m.open(W1, fileSpec, 'plugin p.rev', undefined, undefined, 'p.rev')

@@ -51,10 +51,13 @@ describe('OverlayButtonRegistry', () => {
     })
     reg.register('p.mail', 'inbox-item', () => [button('never')])
     const answer = await reg.list({ key: 'k1', info: info() })
-    expect(answer).toEqual([
-      { pluginId: 'p.edit', id: 'edit', label: 'EDIT', icon: 'check', primary: true },
-      { pluginId: 'p.mail', id: 'read', label: 'READ' }
-    ])
+    expect(answer).toEqual({
+      buttons: [
+        { pluginId: 'p.edit', id: 'edit', label: 'EDIT', icon: 'check', primary: true },
+        { pluginId: 'p.mail', id: 'read', label: 'READ' }
+      ],
+      partial: false
+    })
     expect(seen).toHaveLength(2)
     expect(seen[0]).toEqual({ type: { name: 'file', data: { path: 'src/x.ts' } }, title: 'src/x.ts', opener: 'p.rev' })
     // One copy of main's message, frozen all the way down: shared, since no provider can change it.
@@ -63,7 +66,7 @@ describe('OverlayButtonRegistry', () => {
     expect((seen[1]!.type.data as { path: string }).path).toBe('src/x.ts')
   })
 
-  it('skips a slow, throwing or malformed provider (logged in its plugin log); the rest shows', async () => {
+  it('skips a slow, throwing or malformed provider (logged in its plugin log); the rest shows, marked partial', async () => {
     vi.useFakeTimers()
     const { reg, logs } = registry()
     reg.register('p.slow', 'file', () => new Promise(() => {}))
@@ -76,7 +79,7 @@ describe('OverlayButtonRegistry', () => {
     reg.register('p.ok', 'file', () => [button('ok')])
     const pending = reg.list({ key: 'k1', info: info() })
     await vi.advanceTimersByTimeAsync(PROVIDER_TIMEOUT_MS)
-    await expect(pending).resolves.toEqual([{ pluginId: 'p.ok', id: 'ok', label: 'OK' }])
+    await expect(pending).resolves.toEqual({ buttons: [{ pluginId: 'p.ok', id: 'ok', label: 'OK' }], partial: true })
     expect(logs.map((l) => l.pluginId).sort()).toEqual(['p.badid', 'p.junk', 'p.norun', 'p.slow', 'p.throw'])
     expect(logs.find((l) => l.pluginId === 'p.slow')?.text).toMatch(/longer than 500 ms/)
     expect(logs.find((l) => l.pluginId === 'p.throw')?.text).toMatch(/broken/)
@@ -86,7 +89,7 @@ describe('OverlayButtonRegistry', () => {
     const { reg, logs } = registry()
     reg.register('p.one', 'file', () => [button('a'), button('b'), button('c')])
     reg.register('p.one', 'file', () => [button('a'), button('d'), button('e')])
-    const ids = (await reg.list({ key: 'k', info: info() })).map((b) => b.id)
+    const ids = (await reg.list({ key: 'k', info: info() })).buttons.map((b) => b.id)
     expect(ids).toEqual(['a', 'b', 'c', 'd'])
     expect(logs.map((l) => l.text).join('\n')).toMatch(/"a" is used twice[\s\S]*more than 4/)
   })
@@ -133,6 +136,38 @@ describe('OverlayButtonRegistry', () => {
     await expect(reg.click({ key: 'k', pluginId: 'p.one', buttonId: 'a', info: info(), from: OWNER })).rejects.toThrow(/no button/)
   })
 
+  it('an older answer stores its runs while a newer ask is under way; a newer stored answer is never replaced by an older', async () => {
+    const { reg } = registry()
+    const releases: Array<() => void> = []
+    let n = 0
+    reg.register('p.one', 'file', () => {
+      const id = `v${++n}`
+      return new Promise<OverlayTypeButton[]>((resolve) => releases.push(() => resolve([button(id)])))
+    })
+    const click = (buttonId: string): Promise<unknown> => reg.click({ key: 'k', pluginId: 'p.one', buttonId, info: info(), from: OWNER })
+    const first = reg.list({ key: 'k', info: info() })
+    const second = reg.list({ key: 'k', info: info() })
+    for (let i = 0; i < 5; i++) await Promise.resolve()
+    // Main shows the first answer while the second is under way (it may fail there): its click works.
+    releases[0]!()
+    await first
+    await expect(click('v1')).resolves.toBeNull()
+    releases[1]!()
+    await second
+    await expect(click('v2')).resolves.toBeNull()
+    await expect(click('v1')).rejects.toThrow(/no button "v1"/)
+    // A third and a fourth: the fourth answers first, and the third's late answer stores nothing.
+    const third = reg.list({ key: 'k', info: info() })
+    const fourth = reg.list({ key: 'k', info: info() })
+    for (let i = 0; i < 5; i++) await Promise.resolve()
+    releases[3]!()
+    await fourth
+    releases[2]!()
+    await third
+    await expect(click('v4')).resolves.toBeNull()
+    await expect(click('v3')).rejects.toThrow(/no button "v3"/)
+  })
+
   it("removePlugin (its ctx ended) takes its providers and runs, also from an ask under way; a disposer removes one", async () => {
     const { reg } = registry()
     let release!: () => void
@@ -143,11 +178,12 @@ describe('OverlayButtonRegistry', () => {
     await Promise.resolve()
     reg.removePlugin('p.one')
     release()
-    expect((await pending).map((b) => b.pluginId)).toEqual(['p.two', 'p.three'])
+    // Not partial: asking again would not bring an ended ctx's buttons back.
+    expect(await pending).toEqual({ buttons: [{ pluginId: 'p.two', id: 'b', label: 'B' }, { pluginId: 'p.three', id: 'c', label: 'C' }], partial: false })
     reg.removePlugin('p.three')
     await expect(reg.click({ key: 'k', pluginId: 'p.three', buttonId: 'c', info: info(), from: OWNER })).rejects.toThrow(/no button/)
     off()
-    expect(await reg.list({ key: 'k', info: info() })).toEqual([])
+    expect(await reg.list({ key: 'k', info: info() })).toEqual({ buttons: [], partial: false })
   })
 
   it("a run gets who clicked (from, main's word: a fresh object each time); a one-argument run still works", async () => {
@@ -253,7 +289,7 @@ describe('through the host (HostContexts)', () => {
     expect(() => ctx.overlay.buttons('Not A Type', () => [])).toThrow(TypeError)
     let clicked = 0
     ctx.overlay.buttons('file', () => [button('edit', () => void clicked++)])
-    await expect(contexts.overlayButtons({ key: 'k', info: info() })).resolves.toEqual([{ pluginId: 'a.one', id: 'edit', label: 'EDIT' }])
+    await expect(contexts.overlayButtons({ key: 'k', info: info() })).resolves.toEqual({ buttons: [{ pluginId: 'a.one', id: 'edit', label: 'EDIT' }], partial: false })
     await expect(contexts.overlayButtonClick({ source: 'type', key: 'k', pluginId: 'a.one', buttonId: 'edit', info: info(), from: OWNER })).resolves.toBeNull()
     expect(clicked).toBe(1)
     contexts.handleEvent('overlay.ended', { key: 'k' })
@@ -336,6 +372,6 @@ describe('through the host (HostContexts)', () => {
     ctx.overlay.buttons('file', () => [button('edit')])
     contexts.dispose('a.one')
     expect(events).toContainEqual({ method: 'plugin.disposed', params: { pluginId: 'a.one' } })
-    await expect(contexts.overlayButtons({ key: 'k', info: info() })).resolves.toEqual([])
+    await expect(contexts.overlayButtons({ key: 'k', info: info() })).resolves.toEqual({ buttons: [], partial: false })
   })
 })
