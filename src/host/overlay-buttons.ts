@@ -13,7 +13,8 @@
 // buttonId, info, view?, from }` and runs the one main named with the info and `from` (who clicked: view,
 // access, a guest's person; main fills it from the connection it bound, and a missing or malformed one refuses
 // the click, never reads as the owner). Main asks again after every click and on the
-// opener's setButtons, and each answer replaces the overlay's runs.
+// opener's setButtons, and once more after an answer that skipped a provider (`partial`); each answer replaces the
+// overlay's runs unless a newer one already did (answers apply in the order they were asked, as main's do).
 //
 // `key` is main's per-overlay key for this, not the overlay id (that never leaves main). Main sends
 // `overlay.ended { key }` when the overlay goes, and the runs go with it; a plugin's ctx that ends
@@ -36,7 +37,8 @@ import {
   isOverlayTypeName,
   parseOverlayButtons,
   type CleanOverlayButton,
-  type CleanTypeButton
+  type CleanTypeButton,
+  type TypeButtonsAnswer
 } from '../shared/overlay-buttons'
 
 /** How long one provider may take to answer (design-next §3.3); a slower one is skipped. */
@@ -96,11 +98,12 @@ export class OverlayButtonRegistry {
   /** Overlay key -> `<pluginId>/<buttonId>` -> its run, as of the latest answer for that overlay. */
   private readonly runs = new Map<string, Map<string, Run>>()
   /**
-   * Overlay key -> the token of the list call that may still store its runs. A newer call replaces
-   * it, `ended` drops it: an answer that comes back after the overlay ended (or after a newer
-   * answer) stores nothing, so no run outlives its overlay.
+   * Overlay key -> its list calls: `asked` numbers each call, `stored` is the call whose runs are stored. A call stores
+   * its runs unless a newer one already did, so an older answer still counts while the newer call is under way (main
+   * shows it too: its newer ask may fail). `ended` drops the entry: an answer that comes back after the overlay ended
+   * finds another entry (or none) and stores nothing, so no run outlives its overlay.
    */
-  private readonly current = new Map<string, object>()
+  private readonly asks = new Map<string, { asked: number; stored: number }>()
 
   constructor(
     private readonly log: (pluginId: string, message: string) => void,
@@ -134,14 +137,19 @@ export class OverlayButtonRegistry {
    * main's `overlay.buttons { key, info }`: every provider for the type, at once, each bounded. The
    * buttons are grouped per plugin in registration order, at most MAX_OVERLAY_BUTTONS per plugin
    * (the opener's cap), a later duplicate id of the same plugin dropped; a provider whose answer is
-   * not a valid list (or has a button without a `run`) is skipped whole, logged in its plugin's log.
+   * not a valid list (or has a button without a `run`) is skipped whole, logged in its plugin's log, and makes the
+   * answer `partial` (main asks once more).
    */
-  async list(params: unknown): Promise<CleanTypeButton[]> {
+  async list(params: unknown): Promise<TypeButtonsAnswer> {
     const { key: rawKey, info: rawInfo } = (params ?? {}) as Record<string, unknown>
     const key = keyOf(rawKey, 'overlay.buttons')
     const info = infoOf(rawInfo)
-    const token = {}
-    this.current.set(key, token)
+    let entry = this.asks.get(key)
+    if (!entry) {
+      entry = { asked: 0, stored: 0 }
+      this.asks.set(key, entry)
+    }
+    const seq = ++entry.asked
     const asked = this.registrations.filter((r) => r.type === info.type.name)
     const answers = await Promise.all(asked.map((r) => this.ask(r, info)))
     const buttons: CleanTypeButton[] = []
@@ -167,11 +175,13 @@ export class OverlayButtonRegistry {
         buttons.push({ ...button, pluginId: reg.pluginId })
       }
     })
-    if (this.current.get(key) === token) {
-      this.current.delete(key)
+    if (this.asks.get(key) === entry && seq > entry.stored) {
+      entry.stored = seq
       this.runs.set(key, runs)
     }
-    return buttons
+    // A ctx that ended meanwhile is not a skip: asking again would not bring its buttons back.
+    const partial = answers.some((answer, i) => answer === undefined && this.registrations.includes(asked[i]!))
+    return { buttons, partial }
   }
 
   /**
@@ -209,7 +219,7 @@ export class OverlayButtonRegistry {
     const key = (params as { key?: unknown } | null)?.key
     if (typeof key !== 'string') return
     this.runs.delete(key)
-    this.current.delete(key)
+    this.asks.delete(key)
   }
 
   /** One provider's answer, checked: undefined when it threw, timed out or answered junk (logged). */

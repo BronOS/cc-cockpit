@@ -46,6 +46,17 @@ export interface CleanOverlayButton {
 /** A button another plugin adds for the overlay's type, as the host answers it and main keeps it. */
 export type CleanTypeButton = CleanOverlayButton & { pluginId: string }
 
+/**
+ * The window host's answer to `overlay.buttons`: the type buttons, and `partial` when a provider was skipped (slow,
+ * throwing or a bad answer). Main asks once more after a partial answer: what an overlay shows is otherwise kept until
+ * the next ask (a click, the opener's setButtons), so one provider that missed its 500 ms in a busy moment left its
+ * buttons off the toolbar for good.
+ */
+export interface TypeButtonsAnswer {
+  buttons: CleanTypeButton[]
+  partial: boolean
+}
+
 /** How long a toolbar click may run (design-next §3.3): the button is idle again after this. */
 export const OVERLAY_CLICK_TIMEOUT_MS = 30_000
 

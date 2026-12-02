@@ -310,7 +310,8 @@ import {
   OVERLAY_CLICK_TIMEOUT_MS,
   parseOverlayButtons,
   type CleanOverlayButton,
-  type CleanTypeButton
+  type CleanTypeButton,
+  type TypeButtonsAnswer
 } from '../../shared/overlay-buttons'
 import { checkWebUrl, MAX_PLUGIN_URL_LENGTH } from '../../shared/web-url'
 import { isPlainObject } from '../../shared/guards'
@@ -3145,10 +3146,11 @@ export class HostApi {
     }
   }
 
-  private typeButtonsOf(raw: unknown, query: OverlayTypeQuery): CleanTypeButton[] {
-    if (!Array.isArray(raw)) throw new Error('overlay.buttons: the host did not answer a list')
+  private typeButtonsOf(raw: unknown, query: OverlayTypeQuery): TypeButtonsAnswer {
+    const { buttons: list, partial } = (raw ?? {}) as { buttons?: unknown; partial?: unknown }
+    if (!Array.isArray(list)) throw new Error('overlay.buttons: the host did not answer a list')
     const groups = new Map<string, unknown[]>()
-    for (const item of raw.slice(0, MAX_OVERLAY_BUTTONS * this.scope.plugins.length) as unknown[]) {
+    for (const item of list.slice(0, MAX_OVERLAY_BUTTONS * this.scope.plugins.length) as unknown[]) {
       const pluginId = (item as { pluginId?: unknown } | null)?.pluginId
       if (typeof pluginId !== 'string' || !this.scope.plugins.some((p) => p.id === pluginId)) {
         this.log(`plugin host ${this.scope.projectId}: an overlay type button of an unknown plugin is refused`)
@@ -3166,7 +3168,8 @@ export class HostApi {
         this.log(`plugin ${pluginId}: its buttons for ${query.type.name} are refused: ${errorText(err)}`)
       }
     }
-    return out
+    // A group refused here is not partial: its plugin would answer the same again.
+    return { buttons: out, partial: partial === true }
   }
 
   /**
