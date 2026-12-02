@@ -233,7 +233,12 @@ with full Node access.
   that keeps a draft should post it as it goes (each change, or debounced), not only on submit.
   The handle's `onButton(id, fn)` hears a click on one of the spec's `buttons` (any kind of
   overlay; the button shows busy until `fn` settles, at most 30 s), and `setButtons(list)` replaces
-  them (same rules: at most 4, ids 1-40 of `A-Z a-z 0-9 . _ -`, labels 1-40 characters).
+  them (same rules: at most 4, ids 1-40 of `A-Z a-z 0-9 . _ -`, labels 1-40 characters). A button may name its place,
+  `slot: 'start' | 'icon'` (opener and type buttons alike): `start` sits right after the title, labelled; `icon` at the
+  right end, icon only, its label the tooltip and accessible name (needs `icon`; one that fails to draw shows its label);
+  no slot, labelled after Discuss. Any other value, or `icon` without an icon, throws. An older app ignores `slot` and
+  shows the label in its own order, so send it always; a new core icon name would throw there instead, so an icon that is
+  not `refresh`, `add`, `search`, `filter`, `settings`, `open-external`, `check` or `sort` is your own `.svg`.
   The toolbar's Discuss with Claude shows on an overlay with a `type` or an `onDiscuss` handler
   (`discuss: false` in the spec hides it; `discuss: { tabId }` preselects that Claude tab). It is a
   split button: the main part discusses in a new Claude session at once (no picker), the ▾ part lists
@@ -322,9 +327,12 @@ with full Node access.
   (`path` relative to the project folder; the editor adds Edit, the reviewer's file reviews have it) and
   `inbox-item` `{ source, id, closeOnAction? }` (`source` is the providing plugin's id; Discuss names it
   `Item: <source> <id>`; `closeOnAction: false`, set from the Inbox's switch, asks a source's Mark read and Done
-  buttons to leave the overlay open, any other value closes it after them; Mark unread never closes). The toolbar reads, left to right: the title, the opener's buttons, a divider,
-  the type buttons of other plugins (in plugin-title order), Discuss, and the close button where the tab
-  close side setting puts it; more than 6 buttons fold the rest into "...". Plain text, no chords, no
+  buttons to leave the overlay open, any other value closes it after them; Mark unread never closes). The toolbar reads, left to right: the title, the
+  `start` buttons (the opener's, then other plugins' type buttons), a gap, Discuss, the buttons with no slot (the opener's,
+  then the type buttons), a divider, the `icon` buttons (the type buttons, then the opener's, so the opener's end the row),
+  and the close button where the tab close side setting puts it; type buttons go in plugin-title order. More than 6 buttons
+  fold into "..." at the end of the labelled ones: other plugins' labelled buttons first (last first), then their `start`,
+  then their `icon` ones; the opener's `start` and `icon` buttons never fold. Plain text, no chords, no
   icons beyond the core names and plugin `.svg` files.
 - Loader: an overlay is on screen as soon as it is requested, with a spinner (and "Still loading..."
   after 10 s) until its content is up: an `html` page when it has loaded (`ready: 'load'`, the default),

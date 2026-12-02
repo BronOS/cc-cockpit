@@ -781,11 +781,19 @@ loads with `require`, which throws in a page. `post`/`onMessage` throw for a ter
 Ownership: only the plugin whose host opened the overlay can post to it or hear it (HostApi looks the
 overlay up by its own plugin and handle).
 
-**Overlay toolbar** (`OverlayToolbar.tsx`, design-next §3). One header row on every overlay kind: the
-title (ellipsis, full text in the tooltip), the opener's buttons (`buttons` in the spec, at most 4, clicks
-reach `handle.onButton`, `setButtons` replaces them), a divider, the type buttons other plugins add for
-the overlay's `type` (`ctx.overlay.buttons`), Discuss with Claude, and ✕ on the side the tab close side
-setting names. More than 6 buttons: the first 5 show and "…" takes the 6th place; Esc with the menu open
+**Overlay toolbar** (`OverlayToolbar.tsx`, design-next §3). One header row on every overlay kind, left to right:
+the title (as wide as its text, ellipsis, full text in the tooltip), the `start` buttons, a spacer, Discuss with
+Claude, the buttons with no slot (labelled), "…" when buttons folded, a divider, the `icon` buttons (icon only, the
+label as tooltip and accessible name; one whose icon fails to draw shows its label), and ✕ on the side the tab
+close side setting names (first, before the title, when it is the left). The buttons are the opener's (`buttons` in
+the spec, at most 4, clicks reach `handle.onButton`, `setButtons` replaces them) and the type buttons other plugins
+add for the overlay's `type` (`ctx.overlay.buttons`); each says its place with `slot: 'start' | 'icon'` (absent: the
+labelled group; `icon` needs an icon; an older app drops the key and shows labels). In `start` and the labelled
+group the opener's come first, in `icon` last, so the opener's own icons end the row by ✕ (the mail window: Discuss ▾,
+Ask, Done (Inbox), a divider, ✓ ↗ ⋯, ✕). There is no divider between the opener's and the type buttons. More than 6
+buttons: 5 show and "…" takes the 6th place, folding in this order: the type buttons with no slot (last first), the
+type `start` buttons, the type `icon` buttons, the opener's labelled buttons; the opener's `start` and `icon` buttons
+never fold (the opener's Ask stays in reach however many plugins add buttons); Esc with the menu open
 closes the menu only, and a url overlay's native view gets zero bounds meanwhile (it would paint over
 the menu). Button rules (ids, labels, icons) are one module for host and main, `src/shared/overlay-buttons.ts`.
 Type buttons: main asks the window's host once per typed overlay (the host calls every provider of the

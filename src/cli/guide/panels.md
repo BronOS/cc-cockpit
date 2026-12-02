@@ -212,7 +212,10 @@ so when your script runs they are still undefined on every app:
   as text or sanitized Markdown, never as raw HTML, and never post or send an answer without the person's click.
 - `ccPanel.overlay.discuss()`: open the toolbar's Discuss with Claude popover from your own button (New session, or
   a Claude tab); the person sends from there. Nothing is sent by the call itself. There for any view that may write,
-  also before your host's `handle.onDiscuss` (it may come after an await): until then the call rejects.
+  also before your host's `handle.onDiscuss` (it may come after an await): until then the call rejects. The popover
+  starts on the opener's or the active Claude tab; `ccPanel.overlay.discuss({ preselect: 'new' })` starts it on New
+  session, as the toolbar's main part means (a "Discuss this selection" button); any other argument rejects. A call
+  while the popover is open changes nothing. An older app ignores the argument.
 
 Each call rejects after 30 s without an answer and past 50 outstanding.
 

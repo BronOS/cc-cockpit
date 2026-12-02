@@ -38,6 +38,7 @@ import {
 import { BUILTIN_SOUNDS, MAX_SOUND_ID_LENGTH } from '../../src/shared/notify-sound'
 import { PLUGIN_LIMIT_SPECS } from '../../src/shared/plugin-limits'
 import { DISPATCH_VIEW_MS } from '../../src/host/ctx/origin-view'
+import { PANEL_HEADER_ICONS } from '../../src/shared/panel-header'
 
 function capture(): { out: { stdout: (t: string) => void; stderr: (t: string) => void }; stdout: string[]; stderr: string[] } {
   const stdout: string[] = []
@@ -421,10 +422,18 @@ describe('guide drift guards', () => {
       // Notes, Ask and page-started Discuss on a perView overlay's copy (shared/design.md §3-§5).
       'ccPanel.notes',
       'ccPanel.ask',
-      'ccPanel.overlay.discuss()'
+      'ccPanel.overlay.discuss()',
+      "ccPanel.overlay.discuss({ preselect: 'new' })"
     ]) {
       expect(topic('panels')).toContain(member)
     }
+  })
+
+  it('documents the overlay button slot and the header order it places', () => {
+    expect(topic('api')).toContain("slot: 'start' | 'icon'")
+    expect(topic('api')).toContain('The toolbar reads, left to right')
+    // The guide lists the core icon names a button may use instead of its own .svg: the same list as the code.
+    for (const name of PANEL_HEADER_ICONS) expect(topic('api')).toContain(`\`${name}\``)
   })
 
   // D5 (Post in the Reply tab): the rule is one primary per pane, both where style.md states it and where plugins.md
