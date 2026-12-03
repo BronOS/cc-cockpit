@@ -38,6 +38,7 @@ import {
   restoreGroups,
   setSizes,
   stackJoin,
+  stackSplit,
   stackWith,
   tookItsSpace,
   isPaneKind,
@@ -275,16 +276,20 @@ export class TabGroups {
    */
   stack(projectId: string, intent: StackIntent): GroupsReply {
     const other = 'with' in intent ? intent.with : undefined
-    for (const t of other === undefined ? [intent.tabId] : [intent.tabId, other]) {
+    const tabs = 'group' in intent ? [] : [intent.tabId]
+    for (const t of other === undefined ? tabs : [...tabs, other]) {
       if (!this.mayBePane(projectId, t)) return { ok: false, reason: 'not-a-pane' }
       if (this.docked(projectId, t)) return { ok: false, reason: 'docked' }
     }
     const order = this.deps.order(projectId)
     const groups = this.groupsOf(projectId)
+    // A whole split, by its group id (only this project's groups are looked in, so another project's id is unknown).
     const result =
-      other !== undefined
-        ? stackWith(groups, order, intent.tabId, other, { mint: this.mint })
-        : stackJoin(groups, order, intent.tabId, (intent as { into: string }).into)
+      'group' in intent
+        ? stackSplit(groups, order, intent.group, 'with' in intent ? { with: intent.with } : { into: intent.into }, { mint: this.mint })
+        : 'with' in intent
+          ? stackWith(groups, order, intent.tabId, intent.with, { mint: this.mint })
+          : stackJoin(groups, order, intent.tabId, intent.into)
     if (!result.ok) return result
     return this.apply(projectId, result.groups, order, result.order)
   }
@@ -292,7 +297,7 @@ export class TabGroups {
   /** Ungroup (`groups.dissolve`): the members stay where they are, nothing closes. */
   dissolve(projectId: string, groupId: string): GroupsReply {
     const order = this.deps.order(projectId)
-    const result = dissolve(this.groupsOf(projectId), order, groupId)
+    const result = dissolve(this.groupsOf(projectId), order, groupId, this.mint)
     if (!result.ok) return result
     return this.apply(projectId, result.groups, order, result.order)
   }
