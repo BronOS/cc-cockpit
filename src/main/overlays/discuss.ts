@@ -3,7 +3,7 @@
 // share (they take main's DiscussSessions). overlay-manager.ts asks the opener for its context, then
 // builds the message here:
 //
-//   About: <title>
+//   About: <the spec's about, else the title>
 //   <the type as one line: File: src/x.ts | Item: <source> <id> | name: key=value ...>
 //
 //   <the opener's context text>
@@ -91,7 +91,7 @@ export class GuestDiscussLost extends Error {
 }
 
 export interface DiscussParts {
-  /** The overlay's title (any text: it is made one line here). */
+  /** What the overlay is about: the spec's `about`, else its title (any text: it is made one line here). */
   title: string
   /** The overlay's type, if it has one. */
   type?: CleanOverlayType

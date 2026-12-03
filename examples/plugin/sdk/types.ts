@@ -273,6 +273,12 @@ export interface OverlayExtras {
    * An older app ignores the key, so send it always.
    */
   titleStyle?: 'source'
+  /**
+   * What the overlay is about, as plain text (1-200 characters; control characters become spaces): the app names the
+   * overlay to Claude by it, Discuss's `About:` line. Absent: the title. Send the item's own name (a mail's subject)
+   * when the title names the source (`titleStyle: 'source'`). An older app ignores it.
+   */
+  about?: string
 }
 
 /** A button in an overlay's toolbar. `id` 1-40 of `A-Z a-z 0-9 . _ -`; `label` 1-40 characters of plain text. */

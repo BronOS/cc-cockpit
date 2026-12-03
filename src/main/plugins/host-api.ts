@@ -3195,6 +3195,7 @@ export class HostApi {
       ...(s.ready === undefined ? {} : { ready: s.ready }),
       ...(s.discuss === undefined ? {} : { discuss: s.discuss }),
       ...(s.titleStyle === undefined ? {} : { titleStyle: s.titleStyle }),
+      ...(s.about === undefined ? {} : { about: s.about }),
       // As sent too: parseOverlaySpec checks it with the opener's perView (main's), shared/design.md §3.
       ...(s.notes === undefined ? {} : { notes: s.notes })
     }

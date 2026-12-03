@@ -1140,6 +1140,10 @@ describe('overlay.open', () => {
     await expect(call('overlay.open', { pluginId: 'a.one', spec: { kind: 'url', url: 'https://example.com/b', titleStyle: 'big' } })).rejects.toThrow(
       'titleStyle must be "source"'
     )
+    // about is forwarded too: the manager's check refuses a bad one, so it reached it.
+    await expect(call('overlay.open', { pluginId: 'a.one', spec: { kind: 'url', url: 'https://example.com/c', about: 7 } })).rejects.toThrow(
+      'about must be a string'
+    )
   })
 
   it('opens http(s) urls only', async () => {

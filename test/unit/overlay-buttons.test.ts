@@ -40,6 +40,21 @@ describe('overlay spec notes', () => {
   })
 })
 
+describe('overlay spec about', () => {
+  it('keeps plain text, trimmed, on any kind; leaves it out when absent', () => {
+    expect(parseOverlayExtras({ kind: 'html', html: '<p>x</p>', about: '  Re: Q1\tbudget ' }, 'html').about).toBe('Re: Q1 budget')
+    expect(parseOverlayExtras({ kind: 'terminal', argv: ['ls'], about: 'x'.repeat(200) }, 'terminal').about).toHaveLength(200)
+    expect(parseOverlayExtras({ kind: 'html', html: '<p>x</p>' }, 'html')).not.toHaveProperty('about')
+  })
+
+  it('refuses a non-string, an empty one and one over 200 characters', () => {
+    expect(() => parseOverlayExtras({ kind: 'html', html: '<p>x</p>', about: null }, 'html')).toThrow('overlay: about must be a string')
+    for (const about of ['', ' \n ', 'x'.repeat(201)]) {
+      expect(() => parseOverlayExtras({ kind: 'html', html: '<p>x</p>', about }, 'html')).toThrow('overlay: about must be 1 to 200 characters of text')
+    }
+  })
+})
+
 describe('overlay spec titleStyle', () => {
   it("keeps 'source' on any kind, leaves it out when absent, and refuses anything else", () => {
     expect(parseOverlayExtras({ kind: 'html', html: '<p>x</p>', titleStyle: 'source' }, 'html').titleStyle).toBe('source')

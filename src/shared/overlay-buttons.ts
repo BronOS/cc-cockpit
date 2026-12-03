@@ -14,6 +14,8 @@ export const MAX_OVERLAY_BUTTONS = 4
 export const MAX_OVERLAY_BUTTON_LABEL = 40
 /** The type's data as JSON text. Bounded because it travels to every button provider. */
 export const MAX_OVERLAY_TYPE_DATA = 4096
+/** The spec's `about`, as long as a title may be (main's MAX_TITLE_LENGTH). */
+export const MAX_OVERLAY_ABOUT = 200
 /** A tab id is a uuid; the cap only keeps a hostile string out of the clean copy. */
 const MAX_DISCUSS_TAB_ID = 100
 /** Plain and short: it travels back in every click and keys the button in main. No backtracking. */
@@ -91,6 +93,12 @@ export interface CleanOverlayExtras {
   notes?: { key: string }
   /** How the header draws the title: `'source'`, small and subtle (it names where the item comes from); absent, bold. */
   titleStyle?: OverlayTitleStyle
+  /**
+   * What the overlay is about, in plain text (control characters made spaces, trimmed, 1 to 200 characters): core
+   * names the overlay to Claude by it (Discuss's `About:` line). Absent: the title. A title that names the source
+   * (`titleStyle: 'source'`, "✉ Gmail") says nothing about the item, so its opener sends the subject here.
+   */
+  about?: string
 }
 
 /**
@@ -211,6 +219,12 @@ export function parseOverlayExtras(s: Record<string, unknown>, kind: string, con
       }
       out.discuss = tabId === undefined ? {} : { tabId }
     }
+  }
+  if (s.about !== undefined) {
+    if (typeof s.about !== 'string') fail('about must be a string')
+    const about = plain(s.about).trim()
+    if (about === '' || about.length > MAX_OVERLAY_ABOUT) fail(`about must be 1 to ${MAX_OVERLAY_ABOUT} characters of text`)
+    out.about = about
   }
   if (s.titleStyle !== undefined) {
     if (s.titleStyle !== 'source') fail('titleStyle must be "source"')

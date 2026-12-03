@@ -632,6 +632,8 @@ interface Overlay {
   pluginId?: string
   /** What the overlay shows (spec `type`): other plugins' buttons are asked for it. */
   type?: CleanOverlayType
+  /** The spec's `about`: how core names the overlay to Claude (Discuss's About line); absent, the title. */
+  about?: string
   /** The key the host knows this overlay's type buttons by; set with `type`. */
   buttonsKey?: string
   /** The opener's buttons (spec, then setButtons) and the type buttons, as checked. */
@@ -887,6 +889,7 @@ export class OverlayManager {
       discussing: false
     }
     if (parsed.discuss !== undefined) overlay.discussSpec = parsed.discuss
+    if (parsed.about !== undefined) overlay.about = parsed.about
     if (pluginId !== undefined) overlay.pluginId = pluginId
     // A part draws no toolbar of its own (design-parts.md §2): no Discuss (its onDiscuss text still goes into its
     // parent's, askParts), no buttons, no type buttons; the parent's toolbar is the window's.
@@ -2329,7 +2332,8 @@ export class OverlayManager {
       let text: string
       try {
         text = composeDiscuss({
-          title: overlay.info.title,
+          // The item, not a source's name in the title ("✉ Gmail"): the spec's about when it has one.
+          title: overlay.about ?? overlay.info.title,
           type: overlay.type,
           context,
           prompt: sessions.prompt?.(windowId),
