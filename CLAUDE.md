@@ -99,6 +99,12 @@ team run 005); design in `docs/design.md` §3 "Plugin tab toggles", user docs in
 e2e (`tab-toggles.spec.ts`, QA's `qa-toggle-redeclared.spec.ts` and `qa-speak-toggles.spec.ts`) has run on macOS only, never
 Linux; the reply's `last_assistant_message` was read from the real Claude Code 2.1.332.
 
+Mail window v2 (Gmail's mail window as one column with a drawer for Ask, Notes and Jira's Reply; a Jira mail opens the issue
+with a banner and an Issue | The mail switch; core's accent Discuss, `pressed` buttons and segmented `start` pairs, the overlay
+spec's `titleStyle` and `about`; the kit's Original frame measured by its one script `dist/cc-kit-frame.js`) is implemented for
+0.31.0 with Gmail 0.10.0, Jira 0.11.0 and Chat 0.5.1 (team run 006); design in `docs/design-mail-window.md` (§7 "As built"
+overrides the rest). The frame e2e ran on Linux only, never macOS.
+
 ## Commands
 
 - `npm test` (vitest), `npm run test:coverage`; `npm run test:e2e` (builds, then Playwright). The OAuth spec and the
