@@ -1,5 +1,6 @@
 // Kit copy of plugins/reviewer/src/page/original.mjs (copied, not moved: the original stays where it is). Change both
-// together, except Height below (the kit's measured frame, which the reviewer does not have).
+// together, except Height below (the kit's measured frame, which the reviewer does not have) and the paper's margin
+// (none for a designed mail, body.cc-kit-bare for a bare one).
 // annotate's `originals` (feature 'original', app 0.13.0): a document's own HTML and CSS (a designed
 // mail: a Jira notification's issue card, its old values struck through in red and the new ones in
 // green, layout tables), shown as the sender made it inside a frame that can run none of the mail's
@@ -72,7 +73,9 @@
 // - Until the first height (and with no script) the frame is about its document's own height, estimated by the walk
 //   (`estimate`: text, blocks, pictures), at most 70vh.
 // - With no URL (a page that loaded the kit some other way) the frame is as before: no script, a fixed height.
-// The body has no padding of its own: the sender's design fills the paper as it was made.
+// The body has no padding of its own when the mail is designed (a <style>, a layout width, a background: the walk's
+// `designed`): the sender's design fills the paper as it was made. A bare mail (plain paragraphs, font tags) gets the
+// paper's margin back (body.cc-kit-bare), or its text would touch the edge.
 //
 // Pure functions over the DOM node interface, like sanitize.mjs, so test/html.test.js runs them under
 // node with fake nodes; the real parser is the app's test/e2e/reviewer-original.spec.ts.
@@ -142,6 +145,8 @@ export const ORIGINAL_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-
 export const BASE_CSS =
   ':where(:root){color-scheme:light;background:#fff;color:#202124}' +
   'body{margin:0;padding:0;font:14px/1.5 Arial,Helvetica,sans-serif;overflow-wrap:break-word}' +
+  // A bare mail (no design of its own: DESIGN_ATTR, no <style>) keeps the paper's margin; a designed one fills it.
+  'body.cc-kit-bare{padding:16px 20px}' +
   'img{max-width:100%}' +
   'img[data-cc-pending]{outline:1px dashed #b4b4b4;outline-offset:-1px;color:#888;font-size:12px}' +
   'img[data-cc-pending][data-minor]{visibility:hidden}'
@@ -176,6 +181,10 @@ const ATTRS = new Set([
   'type', 'reversed', 'headers', 'scope', 'clear', 'hspace', 'vspace', 'open', 'datetime',
 ])
 const ATTR_NAME = /^[a-z][a-z-]*$/
+/** An inline style that lays the mail out (a width or a background): a designed mail. */
+const DESIGN_STYLE = /(?:^|;)\s*(?:width|min-width|max-width|background|background-color)\s*:/i
+/** Attributes that lay a mail out (on anything but a picture, whose width is only its own). */
+const DESIGN_ATTRS = new Set(['width', 'bgcolor', 'background'])
 
 const HTML_NS = 'http://www.w3.org/1999/xhtml'
 const MAX_DEPTH = 200 // deeper elements are unwrapped (the walk is recursive)
@@ -226,6 +235,8 @@ export function originalDocument(root, { asset = () => null, script = '' } = {})
   let chars = 0
   let blocks = 0
   let pictures = 0
+  // A layout of its own (Height's estimate and the paper's margin): a <style>, a width, a background.
+  let designed = false
   let nodes = 0
   let over = false
 
@@ -287,6 +298,7 @@ export function originalDocument(root, { asset = () => null, script = '' } = {})
     for (const [name, value] of a) {
       if (!ATTRS.has(name) || !ATTR_NAME.test(name)) continue
       if (value.length > (name === 'style' ? MAX_STYLE_ATTR : MAX_ATTR)) continue
+      if (tag !== 'img' && (DESIGN_ATTRS.has(name) || (name === 'style' && DESIGN_STYLE.test(value)))) designed = true
       out.push([name, value])
     }
     if (tag === 'img') {
@@ -321,16 +333,17 @@ export function originalDocument(root, { asset = () => null, script = '' } = {})
 
   const body = write(root, 0)
   if (over) return null
+  if (css.length > 0) designed = true
   const html =
     '<!doctype html><html><head><meta charset="utf-8">' +
     `<meta http-equiv="Content-Security-Policy" content="${escAttr(measured ? `${ORIGINAL_CSP}; script-src ${measured}` : ORIGINAL_CSP)}">` +
     '<meta name="referrer" content="no-referrer"><meta name="color-scheme" content="light">' +
-    `<style>${BASE_CSS}</style>${css.map((t) => `<style>${t}</style>`).join('')}</head><body>${body}` +
+    `<style>${BASE_CSS}</style>${css.map((t) => `<style>${t}</style>`).join('')}</head><body${designed ? '' : ' class="cc-kit-bare"'}>${body}` +
     // The measuring script last, after the caller's markup (it runs once the body is parsed).
     (measured ? `<script src="${escAttr(measured)}"></script>` : '') +
     '</body></html>'
   if (html.length > MAX_FRAME_DOC) return null
   const lines = Math.ceil(chars / ESTIMATE_CHARS_PER_LINE)
   const estimate = Math.max(ESTIMATE_MIN_PX, Math.round(ESTIMATE_BASE_PX + lines * ESTIMATE_LINE_PX + blocks * ESTIMATE_BLOCK_PX + pictures))
-  return { html, links: [...links].map(([href, text]) => ({ href, text })), assets, measured: !!measured, estimate }
+  return { html, links: [...links].map(([href, text]) => ({ href, text })), assets, measured: !!measured, estimate, designed }
 }

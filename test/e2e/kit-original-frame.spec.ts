@@ -252,6 +252,34 @@ test('a mail sized by the frame\'s own height (vh, a min-height media pair, a cy
   }
 })
 
+test('a bare mail keeps the paper\'s margin; a designed one fills the paper edge to edge', async () => {
+  test.setTimeout(120_000)
+  const { cockpit: c, close } = await launchCockpit()
+  try {
+    await link(c)
+    const paper = async (): Promise<{ padding: string; left: number; top: number }> => {
+      const inner = kitDoc(c.page).frameLocator('iframe.cc-kit-original-frame')
+      await expect(inner.locator('.end')).toHaveText('The end of the mail.', { timeout: 20_000 })
+      return inner.locator('body').evaluate((b) => {
+        const first = b.firstElementChild!.getBoundingClientRect()
+        return { padding: getComputedStyle(b).padding, left: Math.round(first.left), top: Math.round(first.top) }
+      })
+    }
+    await run(c, `${KIT}/plain`)
+    const bare = await paper()
+    expect(bare.padding).toBe('16px 20px')
+    expect(bare.left).toBe(20)
+    await c.page.keyboard.press('Escape')
+    await expect(c.page.locator('iframe[title="Kit demo"]')).toHaveCount(0, { timeout: 10_000 })
+    await run(c, `${KIT}/tall`)
+    const designed = await paper()
+    expect(designed.padding).toBe('0px')
+    expect(designed.left).toBe(0)
+  } finally {
+    await close()
+  }
+})
+
 test('in a browser view (http) the Original frame is measured the same way, behind the same walls', async () => {
   test.setTimeout(180_000)
   const { cockpit: c, close } = await launchCockpit()

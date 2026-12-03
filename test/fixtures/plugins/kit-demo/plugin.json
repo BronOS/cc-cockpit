@@ -29,6 +29,10 @@
       {
         "id": "cycle",
         "title": "Kit demo: Open an original sized in a cycle of three heights"
+      },
+      {
+        "id": "plain",
+        "title": "Kit demo: Open a bare original"
       }
     ]
   },

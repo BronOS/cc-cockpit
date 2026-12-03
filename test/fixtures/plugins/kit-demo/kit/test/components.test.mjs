@@ -153,6 +153,26 @@ test('Original measured: a height counts only from its own frame, of the exact t
   plain.destroy()
 })
 
+test('a bare mail keeps the paper\'s margin; a designed one (a <style>, a layout width, a background) fills the paper', () => {
+  const doc = new FakeDocument()
+  const of = (...kids) => kit.originalDocument(parsed(doc, ...kids))
+  const bare = of(el(doc, 'p', {}, 'Hi Ann,'), el(doc, 'p', { style: 'color:#333;font-size:15px' }, 'Thanks.'), el(doc, 'img', { width: '600', height: '40' }))
+  assert.equal(bare.designed, false)
+  assert.match(bare.html, /<body class="cc-kit-bare">/)
+  assert.match(bare.html, /body\.cc-kit-bare\{padding:16px 20px\}/)
+  for (const [what, kids] of [
+    ['a <style>', [el(doc, 'style', {}, '.x{color:red}'), el(doc, 'p', {}, 'x')]],
+    ['a table width', [el(doc, 'table', { width: '600' }, el(doc, 'tr', {}, el(doc, 'td', {}, 'x')))]],
+    ['a bgcolor', [el(doc, 'table', { bgcolor: '#f4f1ea' }, el(doc, 'tr', {}, el(doc, 'td', {}, 'x')))]],
+    ['an inline max-width', [el(doc, 'div', { style: 'margin:0 auto; max-width: 600px' }, 'x')]],
+    ['an inline background', [el(doc, 'div', { style: 'background-color:#fff' }, 'x')]],
+  ]) {
+    const d = of(...kids)
+    assert.equal(d.designed, true, what)
+    assert.match(d.html, /<body>/, what)
+  }
+})
+
 test('the frame starts about its document\'s height: short text small, pictures and blocks taller, never over 70vh', () => {
   const doc = new FakeDocument()
   const root = doc.createElement('div')
