@@ -10,7 +10,7 @@ const row = (id: string, members: string[]): TabGroup['root'] => ({
   children: members.map((t) => ({ tab: t })),
   sizes: members.map(() => 1 / members.length)
 })
-const stack = (id: string, members: string[]): TabGroup => ({ id, root: row(id, members), kind: 'stack' }) as TabGroup
+const stack = (id: string, members: string[]): TabGroup => ({ id, root: row(id, members), kind: 'stack' })
 const split = (id: string, members: string[]): TabGroup => ({ id, root: row(id, members) })
 const tab = (id: string, kind: TabInfo['kind'] = 'claude'): TabInfo => ({ id, kind, cwd: '/', gen: 1 })
 

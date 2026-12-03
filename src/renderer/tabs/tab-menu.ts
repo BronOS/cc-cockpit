@@ -3,13 +3,11 @@
 // group's own items), and a guest's view. TabBar draws each item; this file decides which and in
 // what order, and the lists of the Split ▸ and Group ▸ submenus.
 import type { TabInfo } from '../../shared/ipc'
-import { groupOf, isPaneKind, leavesOf, type TabGroup } from '../../shared/tab-groups'
+import { GROUP_CAPS, groupOf, isPaneKind, isStack, leavesOf, type TabGroup } from '../../shared/tab-groups'
 import type { TabControls } from '../guests/tab-access-model'
-import { isStackGroup } from './strip-groups'
 
-/** A tab group's member limit (shared/tab-groups.ts); Group ▸ lists a full group greyed with this reason. */
-export const MAX_STACK_MEMBERS = 16
-export const STACK_FULL_TEXT = `A group holds at most ${MAX_STACK_MEMBERS} tabs.`
+/** Why Group ▸ lists a full tab group greyed (its cap, shared/tab-groups.ts GROUP_CAPS). */
+export const STACK_FULL_TEXT = `A group holds at most ${GROUP_CAPS.maxStack} tabs.`
 
 /** One item of a tab's own menu, in the order drawn. */
 export type TabMenuItemId =
@@ -69,7 +67,7 @@ export interface GroupItem {
 /** The group's own items, the owner's only: rename, equalize (a split), ungroup all, close all. */
 export function groupItems(group: TabGroup, members: number, controls: TabControls): GroupItem[] {
   if (!controls.groupMenu) return []
-  const stack = isStackGroup(group)
+  const stack = isStack(group)
   return [
     { id: 'rename-group', label: stack ? 'Rename group…' : 'Rename split…' },
     ...(stack ? [] : [{ id: 'equalize', label: 'Equalize' } as const]),
@@ -87,7 +85,7 @@ export function splitTargets(tabId: string, tabs: readonly TabInfo[], groups: re
   return tabs.filter((t) => {
     if (t.id === tabId || !isPaneKind(t.kind)) return false
     const g = groupOf(groups, t.id)
-    return !g || !isStackGroup(g)
+    return !g || !isStack(g)
   })
 }
 
@@ -98,10 +96,10 @@ export function groupTargets(
   groups: readonly TabGroup[]
 ): { join: Array<{ group: TabGroup; count: number; full: boolean }>; with: TabInfo[] } {
   const join = groups
-    .filter(isStackGroup)
+    .filter((g) => isStack(g))
     .map((group) => {
       const count = leavesOf(group.root).length
-      return { group, count, full: count >= MAX_STACK_MEMBERS }
+      return { group, count, full: count >= GROUP_CAPS.maxStack }
     })
     // In strip order, as the person sees them.
     .sort((a, b) => firstIndex(tabs, a.group) - firstIndex(tabs, b.group))

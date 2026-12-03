@@ -11,12 +11,11 @@ import { StatusDot } from '../status/StatusDot'
 import { useShellLayer } from '../zones/use-shell-layer'
 import { acquireDrag } from '../zones/shell-layers'
 import { ChevronDownGlyph, CloseGlyph, CommandGlyph, FileGlyph, PageGlyph, PlusGlyph, ShellGlyph } from '../window-icons'
-import { groupOf, isPaneKind, type PaneEdge, type TabGroup } from '../../shared/tab-groups'
+import { groupOf, isPaneKind, isStack, type PaneEdge, type TabGroup } from '../../shared/tab-groups'
 import { PANE_MODE_PX } from './pane-layout'
 import {
   entryFlag,
   groupLabel,
-  isStackGroup,
   orderIndexOf,
   stepTarget,
   stripKey,
@@ -1576,7 +1575,7 @@ export function TabBar(props: {
             aria-label="Group name"
             placeholder={(() => {
               const g = groups.find((x) => x.id === groupRenaming.groupId)
-              return g && isStackGroup(g) ? "Name (empty: the first tab's title)" : "Name (empty: the tabs' titles)"
+              return g && isStack(g) ? "Name (empty: the first tab's title)" : "Name (empty: the tabs' titles)"
             })()}
             maxLength={60}
             value={groupRenaming.value}

@@ -3,7 +3,7 @@
 // with a ▾ list of every member. Pure, so the entries, the words and the drag arithmetic are
 // unit-tested without a DOM.
 import type { TabInfo, TabStatus } from '../../shared/ipc'
-import { groupOf, leavesOf, type TabGroup } from '../../shared/tab-groups'
+import { groupOf, isStack, leavesOf, type TabGroup } from '../../shared/tab-groups'
 import { statusLabel } from '../status/strip-order'
 
 /**
@@ -13,11 +13,6 @@ import { statusLabel } from '../status/strip-order'
 export interface StripRun {
   group?: TabGroup
   tabs: TabInfo[]
-}
-
-/** A stack (a tab group that shows one member) rather than a split; anything else reads as a split. */
-export function isStackGroup(group: TabGroup): boolean {
-  return (group as { kind?: unknown }).kind === 'stack'
 }
 
 /**
@@ -69,7 +64,7 @@ export function groupTitle(group: TabGroup): string {
 export function groupLabel(group: TabGroup, titleOf: (tabId: string) => string): string {
   if (group.name !== undefined) return group.name
   const members = leavesOf(group.root)
-  if (isStackGroup(group)) return members.length > 0 ? titleOf(members[0]!) : 'Group'
+  if (isStack(group)) return members.length > 0 ? titleOf(members[0]!) : 'Group'
   return members.map(titleOf).join(' + ')
 }
 
@@ -116,7 +111,7 @@ export function stripTabWords(
     titleOf: (tabId: string) => string
   }
 ): StripTabWords {
-  const stack = isStackGroup(group)
+  const stack = isStack(group)
   const members = leavesOf(group.root)
   const label = groupLabel(group, opts.titleOf)
   const zoomed = !stack && opts.zoomTab !== undefined && members.includes(opts.zoomTab)

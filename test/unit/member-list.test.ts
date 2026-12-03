@@ -10,7 +10,7 @@ const row = (id: string, members: string[]): TabGroup['root'] => ({
   sizes: members.map(() => 1 / members.length)
 })
 const stack = (members: string[], name?: string): TabGroup =>
-  ({ id: 'g', root: row('g', members), kind: 'stack', ...(name !== undefined ? { name } : {}) }) as TabGroup
+  ({ id: 'g', root: row('g', members), kind: 'stack', ...(name !== undefined ? { name } : {}) })
 const split = (members: string[], name?: string): TabGroup => ({ id: 's', root: row('s', members), ...(name !== undefined ? { name } : {}) })
 const detail = (status: SessionDetail['status'], extra: Partial<SessionDetail> = {}): SessionDetail => ({ status, queue: [], ...extra }) as unknown as SessionDetail
 

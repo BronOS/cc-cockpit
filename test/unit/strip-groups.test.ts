@@ -4,7 +4,6 @@ import type { TabGroup } from '../../src/shared/tab-groups'
 import {
   entryFlag,
   groupLabel,
-  isStackGroup,
   orderIndexOf,
   stepTarget,
   stripKey,
@@ -22,7 +21,7 @@ const row = (id: string, members: string[]): TabGroup['root'] => ({
 })
 // A tab group (a stack) is a TabGroup with kind 'stack'; a split has no kind.
 const stack = (id: string, members: string[], name?: string): TabGroup =>
-  ({ id, root: row(id, members), kind: 'stack', ...(name !== undefined ? { name } : {}) }) as TabGroup
+  ({ id, root: row(id, members), kind: 'stack', ...(name !== undefined ? { name } : {}) })
 const split = (id: string, members: string[], name?: string): TabGroup => ({ id, root: row(id, members), ...(name !== undefined ? { name } : {}) })
 const title = (id: string): string => `t-${id}`
 const noStatus = (): TabStatus | undefined => undefined
@@ -49,12 +48,6 @@ describe('stripRuns', () => {
   it('keys a member by its group', () => {
     expect(stripKeyOf([stack('g', ['b', 'c'])], 'c')).toBe('group:g')
     expect(stripKeyOf([stack('g', ['b', 'c'])], 'a')).toBe('a')
-  })
-
-  it('reads only kind "stack" as a tab group', () => {
-    expect(isStackGroup(stack('g', ['a', 'b']))).toBe(true)
-    expect(isStackGroup(split('g', ['a', 'b']))).toBe(false)
-    expect(isStackGroup({ ...split('g', ['a', 'b']), kind: 'other' } as unknown as TabGroup)).toBe(false)
   })
 })
 

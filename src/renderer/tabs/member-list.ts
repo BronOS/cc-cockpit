@@ -3,11 +3,10 @@
 // rows are unit-tested without a DOM; TabBar draws them.
 import type { SessionDetail, TabInfo, TabStatus } from '../../shared/ipc'
 import type { TabKind } from '../../shared/types'
-import { leavesOf, type TabGroup } from '../../shared/tab-groups'
+import { isStack, leavesOf, type TabGroup } from '../../shared/tab-groups'
 import type { FlagColor } from '../../shared/tab-flag'
 import type { TabToggleCatalog } from '../../shared/tab-toggles'
 import { statusLabel } from '../status/strip-order'
-import { isStackGroup } from './strip-groups'
 import { tabLabel } from './tab-label'
 import { heldBadge, roomMarker } from './tab-room'
 import { markerWords, toggleMarkers } from './tab-toggles'
@@ -49,7 +48,7 @@ export function memberStatusWords(tab: TabInfo, detail: SessionDetail | undefine
 
 /** "shown" for a tab group's current member, "focused" for a split's. */
 export function currentWord(group: TabGroup): 'shown' | 'focused' {
-  return isStackGroup(group) ? 'shown' : 'focused'
+  return isStack(group) ? 'shown' : 'focused'
 }
 
 /**
@@ -57,7 +56,7 @@ export function currentWord(group: TabGroup): 'shown' | 'focused' {
  * header names it only when the person did (its default label is the members' names, listed below).
  */
 export function memberListHeader(group: TabGroup, label: string): { text: string; name: string } {
-  if (isStackGroup(group)) return { text: `❐ Group "${label}"`, name: `Group ${label}` }
+  if (isStack(group)) return { text: `❐ Group "${label}"`, name: `Group ${label}` }
   return { text: group.name !== undefined ? `◫ Split "${group.name}"` : '◫ Split', name: `Split ${label}` }
 }
 
