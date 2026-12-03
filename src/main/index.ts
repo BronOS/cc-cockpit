@@ -4095,6 +4095,7 @@ function start(server: boolean): void {
     place: (projectId, intent) => tabGroups.place(projectId, intent),
     stack: (projectId, intent) => tabGroups.stack(projectId, intent),
     remove: (projectId, tabId) => tabGroups.remove(projectId, tabId),
+    removeMember: (projectId, memberId) => tabGroups.removeMember(projectId, memberId),
     dissolve: (projectId, groupId) => tabGroups.dissolve(projectId, groupId),
     resize: (projectId, groupId, splitId, sizes) => tabGroups.resize(projectId, groupId, splitId, sizes),
     rename: (projectId, groupId, name) => tabGroups.rename(projectId, groupId, name),

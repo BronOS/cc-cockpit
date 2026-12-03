@@ -45,7 +45,7 @@ import {
 import { TabGroups } from '../../src/main/tabs/tab-groups'
 import type { PluginPlacement } from '../../src/main/plugins/host-api'
 import { createReplySink } from '../../src/main/sessions/reply-sink'
-import { leavesOf } from '../../src/shared/tab-groups'
+import { leavesOf, membersOf } from '../../src/shared/tab-groups'
 import { newEntry } from '../../src/main/sessions/status-reducer'
 import { RATE_LIMITS_EVENT_INTERVAL_MS, RateLimitsStore } from '../../src/main/sessions/rate-limits-store'
 import { MAX_TEXT_CHARS, PASTE_END, PASTE_START } from '../../src/main/sessions/send-gate'
@@ -3155,6 +3155,20 @@ describe('beside (split groups, D4 D6 D7)', () => {
         { into: one.tabId, pluginId: 'a.one' },
         { into: lead.id, pluginId: 'a.one' }
       ])
+    })
+
+    it('into a pane of a split member appends a tab member to its tab group; beside that pane opens plain', async () => {
+      const open = hostA()
+      const lead = tabs.create(A, { kind: 'claude' })
+      const pane = tabs.create(A, { kind: 'shell' })
+      const one = (await open('sessions.open', { pluginId: 'a.one', into: lead.id })) as { tabId: string; placed?: boolean }
+      // The person splits the lead inside its group: lead and pane are one split member.
+      expect(groups.place(A, { tabId: pane.id, at: lead.id, edge: 'right' }).ok).toBe(true)
+      const two = (await open('sessions.openShell', { pluginId: 'a.one', into: pane.id })) as { tabId: string; placed?: boolean }
+      expect(two.placed).toBe(true)
+      expect(membersOf(groups.groupsOf(A)[0]!).map(leavesOf)).toEqual([[lead.id, pane.id], [one.tabId], [two.tabId]])
+      expect(((await open('sessions.openShell', { pluginId: 'a.one', beside: pane.id })) as { placed?: boolean }).placed).toBe(false)
+      expect(membersOf(groups.groupsOf(A)[0]!)).toHaveLength(3)
     })
 
     it('opens a plain tab (placed: false) when the anchor is in a split or its group is full; beside a group member too', async () => {

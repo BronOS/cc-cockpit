@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { GroupsSnapshot, TabGroup } from '../../src/shared/tab-groups'
-import { leavesOf } from '../../src/shared/tab-groups'
+import { leavesOf, membersOf, type PaneSplit } from '../../src/shared/tab-groups'
 import { refusalOf, TabGroups, type GroupsChange } from '../../src/main/tabs/tab-groups'
 import { dockTab, type DockDeps } from '../../src/main/tabs/dock'
 import type { ViewId } from '../../src/shared/views'
@@ -1075,20 +1075,22 @@ describe('tab groups (stacks) in main', () => {
     const made = t.groups.createBeside('p', { tabId: 'b', edge: 'right' }, () => ({ id: 'n1' }))
     expect(made.placed).toBe(true)
     expect(t.published).toHaveLength(1)
-    expect(t.stacks()).toEqual([
-      ['stack', ['a', 'c']],
-      [undefined, ['b', 'n1']]
-    ])
-    expect(t.orders.get('p')).toEqual(['a', 'c', 'b', 'n1', 'x'])
+    // b stays in its group: its member is now a split of b and the new tab.
+    expect(t.stacks()).toEqual([['stack', ['a', 'b', 'n1', 'c']]])
+    expect(membersOf(t.groups.groupsOf('p')[0]!).map(leavesOf)).toEqual([['a'], ['b', 'n1'], ['c']])
+    expect(t.orders.get('p')).toEqual(['a', 'b', 'n1', 'c', 'x'])
     // A plugin's beside naming a stack member: the tab opens plain, the stack is untouched.
     t.orders.get('p')!.push('n2')
     const plugin = t.groups.createBeside('p', { tabId: 'a', edge: 'right' }, () => ({ id: 'n2' }), { plugin: true, pluginId: 'x.y' })
     expect(plugin.placed).toBe(false)
-    expect(t.stacks()[0]).toEqual(['stack', ['a', 'c']])
+    expect(t.stacks()[0]).toEqual(['stack', ['a', 'b', 'n1', 'c']])
     expect(refusalOf(t.groups.place('p', { tabId: 'x', at: 'a', edge: 'down' }, { plugin: true }))).toBe('in-stack')
-    // The person's groups.place with a stack anchor.
+    // Nor beside a pane of a split member.
+    t.orders.get('p')!.push('n3')
+    expect(t.groups.createBeside('p', { tabId: 'n1', edge: 'down' }, () => ({ id: 'n3' }), { plugin: true, pluginId: 'x.y' }).placed).toBe(false)
+    // The person's groups.place with a stack anchor: in place, the group stays.
     expect(t.groups.place('p', { tabId: 'x', at: 'c', edge: 'down' }).ok).toBe(true)
-    expect(t.groups.groupsOf('p').some((g) => g.kind === 'stack')).toBe(false)
+    expect(membersOf(t.groups.groupsOf('p')[0]!).map(leavesOf)).toEqual([['a'], ['b', 'n1'], ['c', 'x']])
   })
 
   it('resize of a stack is refused and publishes nothing; joinOrder of a stack member is the member alone', () => {
@@ -1141,6 +1143,71 @@ describe('tab groups (stacks) in main', () => {
     expect(t.groups.createInto('p', 'a', () => null, { plugin: true }).placed).toBe(false)
   })
 
+  it('a split member in main: join order, resize, a pane’s close, Ungroup split and a split joining whole', () => {
+    const docked = new Set<string>()
+    const t = stackSetup(['a', 'b', 'c', 'x', 'y', 'd', 'n'], { docked })
+    t.groups.stack('p', { tabId: 'a', with: 'b' })
+    const gid = t.groups.groupsOf('p')[0]!.id
+    t.groups.stack('p', { tabId: 'c', into: gid })
+    expect(t.groups.place('p', { tabId: 'x', at: 'b', edge: 'right' }).ok).toBe(true)
+    // The first split member of the project's tab group.
+    const member = (): PaneSplit => membersOf(t.groups.groupsOf('p')[0]!).find((m) => !('tab' in m)) as PaneSplit
+    expect(leavesOf(member())).toEqual(['b', 'x'])
+    // A browser view showing a pane of the split member streams every pane of it, a tab member only itself.
+    expect(t.groups.joinOrder('p', 'x')).toEqual(['x', 'b'])
+    expect(t.groups.joinOrder('p', 'a')).toEqual(['a'])
+    // Dividers inside the member move; the group's own row has none.
+    expect(t.groups.resize('p', gid, member().id, [0.7, 0.3]).ok).toBe(true)
+    expect(refusalOf(t.groups.resize('p', gid, t.groups.groupsOf('p')[0]!.root.id, [0.2, 0.3, 0.5]))).toBe('unknown-split')
+    // A pane's close: the pane that took its space inside the member; a tab member's is the stack rule (no pane).
+    expect(t.groups.paneCloseOf('x')!()).toEqual({ pane: true, next: 'b' })
+    expect(t.groups.paneCloseOf('a')).toBeUndefined()
+    // A guest that cannot see b sees x as a tab member: no pane there.
+    expect(t.groups.paneCloseOf('x')!((tab) => tab !== 'b')).toEqual({ pane: false })
+    // Three panes: the one beside the closing pane takes its space.
+    expect(t.groups.place('p', { tabId: 'y', at: 'x', edge: 'down' }).ok).toBe(true)
+    expect(t.groups.paneCloseOf('y')!()).toEqual({ pane: true, next: 'x' })
+    // A plugin's into anchored at a pane of the split member: appended as a tab member.
+    t.orders.get('p')!.push('n2')
+    expect(t.groups.createInto('p', 'y', () => ({ id: 'n2' }), { plugin: true, pluginId: 'x.y' }).placed).toBe(true)
+    expect(membersOf(t.groups.groupsOf('p')[0]!).map(leavesOf)).toEqual([['a'], ['b', 'x', 'y'], ['c'], ['n2']])
+    // Ungroup split: the member leaves as its own split right after the block; a view on one of its panes goes to
+    // the next member (the first open pane of each, nearest first).
+    const mid = member().id
+    t.successors.length = 0
+    expect(t.groups.removeMember('p', mid).ok).toBe(true)
+    expect(t.stacks()).toEqual([
+      ['stack', ['a', 'c', 'n2']],
+      [undefined, ['b', 'x', 'y']]
+    ])
+    expect(t.orders.get('p')).toEqual(['a', 'c', 'n2', 'b', 'x', 'y', 'd', 'n'])
+    expect(t.successors.at(-1)).toEqual({ b: ['c', 'n2', 'a'], x: ['c', 'n2', 'a'], y: ['c', 'n2', 'a'] })
+    expect(refusalOf(t.groups.removeMember('p', mid))).toBe('unknown-split')
+    expect(refusalOf(t.groups.removeMember('q', 'anything'))).toBe('unknown-split')
+    // The split back in, whole: no view moves (they were not in a tab group).
+    const sid = t.groups.groupsOf('p')[1]!.id
+    t.successors.length = 0
+    expect(t.groups.stack('p', { group: sid, into: gid }).ok).toBe(true)
+    expect(membersOf(t.groups.groupsOf('p')[0]!).map(leavesOf)).toEqual([['a'], ['c'], ['n2'], ['b', 'x', 'y']])
+    expect(t.groups.groupsOf('p')).toHaveLength(1)
+    expect(t.successors.at(-1)).toEqual({})
+    // A member leaving: the split member is named by its first pane, for a guest by the first pane it may see.
+    t.groups.remove('p', 'n2')
+    expect(t.successors.at(-1)).toEqual({ n2: ['b', 'c', 'a'] })
+    expect(Object.fromEntries(t.changes.at(-1)!((tab) => tab !== 'b'))).toEqual({ n2: ['x', 'c', 'a'] })
+    // A split with a docked tab or a page refused like a plain tab's Group ▸; another project's group id unknown.
+    t.groups.removeMember('p', member().id)
+    const sid2 = t.groups.groupsOf('p').find((g) => g.kind === undefined)!.id
+    docked.add('d')
+    expect(refusalOf(t.groups.stack('p', { group: sid2, with: 'd' }))).toBe('docked')
+    expect(refusalOf(t.groups.stack('q', { group: sid2, with: 'x' }))).toBe('unknown-group')
+    expect(t.groups.stack('p', { group: sid2, with: 'n' }).ok).toBe(true)
+    expect(t.stacks()[1]).toEqual(['stack', ['b', 'x', 'y', 'n']])
+    // Ungroup all: the split member stays a split.
+    t.groups.dissolve('p', t.groups.groupsOf('p')[1]!.id)
+    expect(t.stacks()[1]).toEqual([undefined, ['b', 'x', 'y']])
+  })
+
   it('names the candidates by the snapshots’ shape: the stack still there or the tab gone; a gone stack keeps an open tab', () => {
     const docked = new Set<string>()
     const t = stackSetup(['a', 'b', 'c', 'd', 'e'], { docked })
@@ -1158,18 +1225,19 @@ describe('tab groups (stacks) in main', () => {
     // Ungrouped: the next member; the last member: the previous one.
     t.groups.remove('p', 'e')
     expect(t.successors.at(-1)).toEqual({ e: ['d', 'c', 'a'] })
-    // Split out by the person: the member taken out of the stack.
+    // Split by the person: e goes beside c inside the group (c's member a split of the two); nobody moves.
     t.groups.place('p', { tabId: 'e', at: 'c', edge: 'right' })
-    expect(t.successors.at(-1)).toEqual({ c: ['d', 'a'] })
+    expect(t.successors.at(-1)).toEqual({})
     // Moved to the Terminal panel elsewhere (pruned by a sync): it left the main area, so it counts as gone, as the page
-    // sees it: the two-member stack dissolves and a view showing d shows a.
+    // sees it: the next member is the split member, named by its first pane, then a.
     docked.add('d')
     t.groups.sync('p')
-    expect(t.successors.at(-1)).toEqual({ d: ['a'] })
-    // A split member's close names no successor; its departed panes are the rest of its split.
+    expect(t.successors.at(-1)).toEqual({ d: ['c', 'a'] })
+    // A pane of a split member closing: the split rule inside the member, no successor; its departed panes are the
+    // rest of that member (c, now a tab member), by the view's most recently used.
     t.groups.tabClosed('e')
     expect(t.successors.at(-1)).toEqual({})
-    expect(t.groups.departedPanes('e')).toEqual(['c'])
+    expect(t.groups.departure('e')).toEqual({ panes: ['c'], ordered: false })
     // Ungroup all: every member keeps showing itself.
     const u = stackSetup(['a', 'b', 'c'])
     u.groups.stack('p', { tabId: 'a', with: 'b' })

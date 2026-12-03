@@ -178,11 +178,7 @@ export interface PlaceIntent {
 }
 
 /**
- * The person's Group ▸ (`groups.stack`): `with` makes a new stack of the two plain tabs, `[tabId, with]` where
- * `tabId` stood; `into` (a stack's group id) appends `tabId` to that stack.
- */
-/**
- * Group ▸ (`groups.stack`): a plain tab with a plain tab (`with`) or into a stack (`into`); or a whole split, by its
+ * The person's Group ▸ (`groups.stack`): a plain tab with a plain tab (`with`) or into a stack (`into`); or a whole split, by its
  * group id, with a plain tab or into a stack (it becomes one split member, and its own group goes in the same step).
  */
 export type StackIntent =

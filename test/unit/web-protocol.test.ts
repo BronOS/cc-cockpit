@@ -29,6 +29,8 @@ import type { TerminalSource } from '../../src/main/web/view-terminals'
 import type { MirrorView } from '../../src/main/terminals/mirror'
 import { MAX_REJOINS, VIEW_HIGH_WATER, VIEW_LOW_WATER } from '../../src/main/terminals/desktop-flow'
 import { WebGateway, type WsModule } from '../../src/main/web/gateway'
+import { TabGroups } from '../../src/main/tabs/tab-groups'
+import { membersOf, type PaneSplit } from '../../src/shared/tab-groups'
 import {
   CLOSE,
   decodeJson,
@@ -614,6 +616,55 @@ describe('split groups in a browser view', () => {
     conns.select('web:1', 'x')
     await later()
     expect(m.joined()).toEqual(['b', 'a', 'c', 'x'])
+  })
+
+  it('a split member of a tab group (the real TabGroups): every pane of it joins, a closed pane goes to the pane that took its space, Ungroup split to the next member', async () => {
+    const m = groupMirror()
+    let order = ['a', 'b', 'c', 'x', 'y']
+    // The connections, made after the service whose groupsChanged reaches them.
+    const hold: { conns?: WebConnections } = {}
+    const tg = new TabGroups({
+      order: (p) => (p === 'p1' ? [...order] : []),
+      setOrder: (_p, ids) => {
+        order = [...ids]
+      },
+      kindOf: (p, t) => (p === 'p1' && order.includes(t) ? 'claude' : undefined),
+      publish: () => {},
+      changed: () => {},
+      groupsChanged: (p, change) => hold.conns?.groupsChanged(p, change),
+      log: () => {}
+    })
+    const made = setup({
+      mirror: m.mirror,
+      hasTab: (projectId, tabId) => projectId === 'p1' && order.includes(tabId),
+      joinOrder: (projectId, tabId) => tg.joinOrder(projectId, tabId),
+      mainOrder: (projectId) => (projectId === 'p1' ? [...order] : [])
+    })
+    hold.conns = made.conns
+    tg.stack('p1', { tabId: 'a', with: 'b' })
+    tg.stack('p1', { tabId: 'c', into: tg.groupsOf('p1')[0]!.id })
+    expect(tg.place('p1', { tabId: 'x', at: 'b', edge: 'right' }).ok).toBe(true)
+    expect(tg.place('p1', { tabId: 'y', at: 'x', edge: 'down' }).ok).toBe(true)
+    made.connect('p1')
+    // A pane of the split member: the view joins every pane of that member, never the group's other members.
+    made.conns.select('web:1', 'y')
+    for (const t of ['y', 'b', 'x']) {
+      m.snapshot(t)
+      await later()
+    }
+    expect(m.joined()).toEqual(['y', 'b', 'x'])
+    // y closes (paneCloseOf read before the close, as index.ts does): the view goes to x, which took its space.
+    const pane = tg.paneCloseOf('y')
+    tg.tabClosed('y')
+    order = order.filter((t) => t !== 'y')
+    made.conns.tabClosed('y', { pane })
+    await later()
+    expect(made.conns.follows('p1')['web:1']!.selected).toBe('x')
+    // Ungroup split: the member leaves as its own split; the view showing x goes to the next member, c.
+    const member = membersOf(tg.groupsOf('p1')[0]!).find((n) => !('tab' in n)) as PaneSplit
+    expect(tg.removeMember('p1', member.id).ok).toBe(true)
+    await later()
+    expect(made.conns.follows('p1')['web:1']!.selected).toBe('c')
   })
 
   it("a Terminal panel tab joins beside the main area's tab and leaves its selection and group queue alone (§13.7)", async () => {
