@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tab groups and splits: mock-up v3</title>
+<style>
+  :root {
+    --bg: #15171c; --panel: #1c1f26; --strip: #111318; --tab: #1c1f26; --tab-on: #2a2f3a;
+    --line: #2e333d; --text: #d7dae0; --dim: #8a909c; --accent: #5aa0ff; --warn: #ffb347; --ok: #6fd08c;
+    font: 13px/1.4 system-ui, sans-serif; color: var(--text); background: var(--bg);
+  }
+  body { margin: 0; padding: 20px 28px 40px; }
+  h1 { font-size: 18px; margin: 0 0 6px; }
+  .explain { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px 14px;
+    margin-bottom: 14px; max-width: 980px; }
+  .explain b { color: #fff; }
+  .explain ul { margin: 4px 0 0; padding-left: 18px; }
+  .explain li { margin: 2px 0; }
+  .kbd { border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; background: #262a33; cursor: pointer; }
+  .kbd:hover { border-color: var(--accent); }
+
+  .app { width: 980px; height: 440px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden;
+    display: flex; flex-direction: column; background: var(--bg); position: relative; user-select: none; }
+  .strip { display: flex; align-items: stretch; background: var(--strip); border-bottom: 1px solid var(--line);
+    height: 34px; padding-left: 6px; gap: 2px; }
+  .tab { display: flex; align-items: center; gap: 6px; padding: 0 8px 0 10px; background: var(--tab); color: var(--dim);
+    border-radius: 6px 6px 0 0; margin-top: 4px; cursor: pointer; white-space: nowrap; }
+  .tab.on { background: var(--tab-on); color: var(--text); font-weight: 600; box-shadow: inset 0 2px 0 var(--accent); }
+  .tab .x { color: var(--dim); margin-left: 2px; font-size: 12px; font-weight: 400; }
+  .kind { font-size: 13px; color: var(--dim); font-weight: 400; }
+  .tab .sep { color: var(--dim); font-weight: 400; }
+  .caret { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 4px;
+    background: #353b48; color: var(--text); font-weight: 600; font-size: 12px; }
+  .caret:hover { background: #45506a; }
+  .alert { color: #111; background: var(--warn); border-radius: 3px; padding: 0 4px; font-weight: 800; font-size: 11px; }
+  .plus { color: var(--dim); padding: 0 10px; display: flex; align-items: center; margin-top: 4px; }
+
+  .st { width: 14px; text-align: center; font-size: 11px; display: inline-block; }
+  .st.waiting::before { content: "●"; color: var(--ok); }
+  .st.working::before { content: "◌"; color: var(--accent); }
+  .st.perm::before { content: "▲"; color: var(--warn); }
+  .st.idle::before { content: "○"; color: var(--dim); }
+  .st.page::before { content: "≡"; color: var(--dim); }
+
+  .body { flex: 1; display: flex; min-height: 0; }
+  .pane { flex: 1; display: flex; flex-direction: column; min-width: 0; border-left: 1px solid var(--line); }
+  .pane:first-child { border-left: 0; }
+  .pane .ph { font-size: 11px; color: var(--dim); padding: 3px 8px; border-bottom: 1px solid var(--line);
+    background: var(--panel); display: flex; gap: 6px; align-items: center; }
+  .pane.focus .ph { color: var(--text); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
+  .term { flex: 1; padding: 10px 12px; font: 12px/1.5 ui-monospace, monospace; color: #c8ccd4; white-space: pre; overflow: hidden; }
+  .term .me { color: var(--accent); } .term .q { color: var(--warn); }
+
+  .menu { position: absolute; background: #232733; border: 1px solid #3a4150; border-radius: 6px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.5); min-width: 260px; padding: 4px 0; z-index: 5; }
+  .menu .h { color: var(--dim); font-size: 11px; padding: 4px 12px 2px; text-transform: uppercase; letter-spacing: .04em; }
+  .menu .it { display: flex; align-items: center; gap: 8px; padding: 6px 12px; cursor: pointer; position: relative; }
+  .menu .it:hover, .menu .it.hot { background: #2f3646; }
+  .menu .it .nm { flex: 1; }
+  .menu .it .sl { color: var(--dim); font-size: 11px; }
+  .menu .it.cur .nm { font-weight: 700; }
+  .menu .it.cur .sl::after { content: " · shown"; color: var(--accent); }
+  .menu .it.dis { color: var(--dim); cursor: default; }
+  .menu .it.dis:hover { background: none; }
+  .menu hr { border: 0; border-top: 1px solid #3a4150; margin: 4px 0; }
+  .menu .new { color: #9fe2b0; font-weight: 600; }
+
+  .sw { position: absolute; inset: 0; background: rgba(0,0,0,.45); display: none; align-items: flex-start;
+    justify-content: center; padding-top: 50px; z-index: 6; }
+  .sw.open { display: flex; }
+  .sw .box { background: #232733; border: 1px solid #3a4150; border-radius: 8px; width: 440px; padding: 6px 0;
+    box-shadow: 0 12px 32px rgba(0,0,0,.6); }
+  .sw .ttl { color: var(--dim); font-size: 11px; padding: 4px 14px 6px; }
+  .sw .row { display: flex; gap: 8px; align-items: center; padding: 7px 14px; cursor: pointer; }
+  .sw .row:hover, .sw .row.sel { background: #2f3646; }
+  .sw .row .g { color: var(--dim); font-size: 11px; margin-left: auto; }
+  .dlg { position: absolute; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: flex-start;
+    justify-content: center; padding-top: 70px; z-index: 7; }
+  .dlg .box { background: #232733; border: 1px solid #3a4150; border-radius: 8px; width: 420px; padding: 16px 18px;
+    box-shadow: 0 12px 32px rgba(0,0,0,.6); }
+  .dlg h3 { margin: 0 0 8px; font-size: 15px; }
+  .dlg ul { margin: 6px 0 10px; padding-left: 4px; list-style: none; }
+  .dlg li { padding: 2px 0; }
+  .dlg .warn { color: var(--warn); font-size: 12px; }
+  .dlg .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+  .dlg button { font: inherit; padding: 6px 14px; border-radius: 5px; border: 1px solid var(--line); background: #2a2f3a; color: var(--text); cursor: pointer; }
+  .dlg button.danger { background: #c9473f; border-color: #c9473f; color: #fff; font-weight: 600; }
+  .log { margin-top: 10px; color: var(--dim); font-size: 12px; max-width: 980px; min-height: 18px; }
+  .log b { color: var(--text); }
+  .reset { margin-left: 12px; }
+</style>
+</head>
+<body>
+<h1>Tab groups and splits, each one strip tab: mock-up v3</h1>
+<div class="explain">
+  <ul>
+    <li><b>❐ Tab group</b> ("Lead"): shows <b>one member</b>. Picking a member from <b>▾</b> or with <span class="kbd" id="ctrlTabBtn">Ctrl+Tab</span> replaces the one shown.</li>
+    <li><b>◫ Split</b> ("editor + shell"): stays side by side as today, but takes <b>one strip tab</b>. Picking a member from <b>▾</b> or with Ctrl+Tab only moves the focus to its pane.</li>
+    <li><b>Right-click</b> a plain tab (notes.md, logs) for <b>Group ▸</b>: another plain tab starts a new group, an existing group adds this tab to it.
+        Right-click a group or split tab, or use its <b>▾</b>, to <b>Ungroup</b> the shown or focused member, which becomes a plain tab. Its <b>✕</b> closes every member after one confirmation. "Show beside" is now <b>Split ▸</b>.</li>
+    <li>Status marks: <span class="st waiting"></span> waiting, <span class="st working"></span> working, <span class="st perm"></span> needs permission, <span class="st idle"></span> idle.
+        <span class="alert">!</span> on a group tab means a member you can't see needs you.</li>
+  </ul>
+</div>
+
+<div class="app" id="app">
+  <div class="strip" id="strip"></div>
+  <div class="body" id="body"></div>
+  <div id="menus"></div>
+  <div id="dlg"></div>
+  <div class="sw" id="sw"><div class="box" id="swbox"></div></div>
+</div>
+<div class="log" id="log">Try it: right-click <b>notes.md</b> → Group ▸ → Lead.<span class="kbd reset" id="reset">Reset</span></div>
+
+<script>
+const T = {
+  lead:  { name: 'Lead',     st: 'waiting', text: '<span class="me">❯</span> Plan is ready. Hand task 2 to dev-1?\n\n  1. Yes\n  2. No, keep it' },
+  dev1:  { name: 'dev-1',    st: 'working', text: '● Reading src/renderer/tabs/TabBar.tsx\n● Editing strip-groups.ts\n  ⎿ +42 −18\n\n✻ Thinking…' },
+  dev2:  { name: 'dev-2',    st: 'perm',    text: '● Bash(npm test -- tab-groups)\n\n<span class="q">Allow this command?</span>\n  1. Yes\n  2. Yes, and don\'t ask again\n  3. No' },
+  ed:    { name: 'editor',   st: 'waiting', text: '<span class="me">❯</span> Done: TabBar now draws one tab per split.\n  Anything else?' },
+  sh:    { name: 'shell',    st: 'idle',    text: '$ npm test\n ✓ 2,431 passed\n$ ' },
+  notes: { name: 'notes.md', st: 'page',    text: '# Notes\n\n- a group shows one member\n- a split is one strip tab too' },
+  logs:  { name: 'logs',     st: 'idle',    text: '$ tail -f out.log\n[12:01] gateway up on 127.0.0.1:7781\n[12:02] view joined' },
+};
+let state;
+function reset() {
+  state = {
+    // units in strip order: plain tab, group (stack) or split
+    units: [
+      { kind: 'group', id: 'g1', name: 'Lead', members: ['lead', 'dev1', 'dev2'], shown: 'lead' },
+      { kind: 'split', id: 's1', members: ['ed', 'sh'], focus: 'ed' },
+      { kind: 'tab', tab: 'notes' },
+      { kind: 'tab', tab: 'logs' },
+    ],
+    active: 'g1', menu: null, sw: false, swSel: 0, nextGroup: 2,
+  };
+}
+reset();
+const $ = (id) => document.getElementById(id);
+const st = (t) => `<span class="st ${T[t].st}"></span>`;
+const stWord = { waiting: 'waiting', working: 'working', perm: 'needs permission', idle: 'idle', page: 'page' };
+const unitKey = (u) => u.kind === 'tab' ? u.tab : u.id;
+const unitOf = (key) => state.units.find((u) => unitKey(u) === key);
+const unitOfTab = (t) => state.units.find((u) => u.kind === 'tab' ? u.tab === t : u.members.includes(t));
+const current = (u) => u.kind === 'tab' ? u.tab : u.kind === 'group' ? u.shown : u.focus;
+const splitName = (u) => u.members.map((m) => T[m].name).join(' + ');
+function log(html) { $('log').innerHTML = html + '<span class="kbd reset" id="reset">Reset</span>'; }
+
+function render() {
+  let s = '';
+  for (const u of state.units) {
+    const on = unitKey(u) === state.active ? 'on' : '';
+    if (u.kind === 'tab') {
+      s += `<div class="tab ${on}" data-unit="${u.tab}">${st(u.tab)}${T[u.tab].name}<span class="x">✕</span></div>`;
+    } else if (u.kind === 'group') {
+      const alert = u.members.some((m) => m !== u.shown && T[m].st === 'perm');
+      const label = u.shown === u.members[0] ? u.name : `${u.name} <span class="sep">·</span> ${T[u.shown].name}`;
+      s += `<div class="tab ${on}" data-unit="${u.id}"><span class="kind" title="Tab group">❐</span>${st(u.shown)}${label}
+            <span class="caret" data-caret="${u.id}">▾ ${u.members.length}${alert ? ' <span class="alert">!</span>' : ''}</span><span class="x" data-close="${u.id}">✕</span></div>`;
+    } else {
+      const alert = u.members.some((m) => T[m].st === 'perm') && unitKey(u) !== state.active;
+      s += `<div class="tab ${on}" data-unit="${u.id}"><span class="kind" title="Split">◫</span>${splitName(u)}
+            <span class="caret" data-caret="${u.id}">▾ ${u.members.length}${alert ? ' <span class="alert">!</span>' : ''}</span><span class="x" data-close="${u.id}">✕</span></div>`;
+    }
+  }
+  $('strip').innerHTML = s + '<div class="plus">+</div>';
+
+  const u = unitOf(state.active);
+  let b = '';
+  if (u.kind === 'split') {
+    for (const m of u.members)
+      b += `<div class="pane ${m === u.focus ? 'focus' : ''}" data-pane="${m}"><div class="ph">${st(m)}${T[m].name}</div><div class="term">${T[m].text}</div></div>`;
+  } else {
+    b = `<div class="pane"><div class="term">${T[current(u)].text}</div></div>`;
+  }
+  $('body').innerHTML = b;
+  renderMenu();
+  renderSwitcher();
+  renderDialog();
+}
+function renderDialog() {
+  if (!state.dlg) { $('dlg').innerHTML = ''; return; }
+  const u = unitOf(state.dlg);
+  const what = u.kind === 'group' ? `group "${u.name}"` : 'split';
+  const busy = u.members.filter((m) => T[m].st === 'working' || T[m].st === 'perm');
+  $('dlg').innerHTML = `<div class="dlg"><div class="box"><h3>Close the ${what} and its ${u.members.length} tabs?</h3>
+    <ul>${u.members.map((m) => `<li>${st(m)} ${T[m].name} <span style="color:var(--dim);font-size:11px">${stWord[T[m].st]}</span></li>`).join('')}</ul>
+    ${busy.length ? `<div class="warn">▲ ${busy.map((m) => T[m].name).join(', ')} ${busy.length > 1 ? 'are' : 'is'} still busy; closing stops ${busy.length > 1 ? 'them' : 'it'}.</div>` : ''}
+    <div class="btns"><button data-dlg="no">Cancel</button><button class="danger" data-dlg="yes">Close ${u.members.length} tabs</button></div></div></div>`;
+}
+
+function memberMenu(u) {
+  const isGroup = u.kind === 'group';
+  let m = `<div class="h">${isGroup ? '❐ Group "' + u.name + '"' : '◫ Split'}</div>`;
+  for (const t of u.members)
+    m += `<div class="it ${t === current(u) ? 'cur' : ''}" data-pick="${t}">${st(t)}<span class="nm">${T[t].name}</span><span class="sl">${stWord[T[t].st]}</span></div>`;
+  m += `<hr><div class="it" data-ungroup="${current(u)}"><span class="nm">Ungroup ${T[current(u)].name}</span></div>`;
+  if (isGroup) m += `<div class="it dis"><span class="nm">Rename group…</span></div>`;
+  return m;
+}
+
+function renderMenu() {
+  const mm = state.menu;
+  if (!mm) { $('menus').innerHTML = ''; return; }
+  const el = document.querySelector(`[data-unit="${mm.unit}"]`);
+  const left = el.offsetLeft, top = 34;
+  const u = unitOf(mm.unit);
+  let html = '';
+  if (mm.type === 'members') {
+    html = `<div class="menu" style="left:${left}px;top:${top}px">${memberMenu(u)}</div>`;
+  } else if (u.kind === 'tab') {
+    // plain tab's context menu
+    html = `<div class="menu" style="left:${left}px;top:${top}px">
+      <div class="it dis"><span class="nm">Rename…</span></div>
+      <div class="it dis"><span class="nm">Split ▸</span></div>
+      <div class="it hot" data-sub="group"><span class="nm">Group ▸</span></div>
+      <div class="it dis"><span class="nm">Flag ▸</span></div>
+      <hr><div class="it dis"><span class="nm">Close</span></div></div>`;
+    const others = state.units.filter((x) => x.kind === 'tab' && x.tab !== u.tab);
+    const groups = state.units.filter((x) => x.kind === 'group');
+    let sub = '';
+    if (groups.length) {
+      sub += `<div class="h">Add to group</div>`;
+      for (const g of groups) sub += `<div class="it" data-join="${g.id}"><span class="kind">❐</span><span class="nm">${g.name}</span><span class="sl">${g.members.length} tabs</span></div>`;
+    }
+    if (others.length) {
+      sub += `<div class="h">New group with</div>`;
+      for (const o of others) sub += `<div class="it" data-pair="${o.tab}">${st(o.tab)}<span class="nm">${T[o.tab].name}</span></div>`;
+    }
+    if (!sub) sub = `<div class="it dis"><span class="nm">No other plain tabs or groups</span></div>`;
+    html += `<div class="menu" style="left:${left + 262}px;top:${top + 64}px">${sub}</div>`;
+  } else {
+    // group or split tab's context menu: the member list plus the tab's own items
+    html = `<div class="menu" style="left:${left}px;top:${top}px">${memberMenu(u)}<hr>
+      <div class="it" data-close="${u.id}"><span class="nm">Close ${u.kind === 'group' ? 'group' : 'split'} (${u.members.length} tabs)…</span></div></div>`;
+  }
+  $('menus').innerHTML = html;
+}
+
+const flat = () => state.units.flatMap((u) => u.kind === 'tab' ? [u.tab] : u.members);
+function renderSwitcher() {
+  $('sw').classList.toggle('open', state.sw);
+  let w = `<div class="ttl">Ctrl+Tab: every tab, group and split members included (Enter or click)</div>`;
+  flat().forEach((t, i) => {
+    const u = unitOfTab(t);
+    const tag = u.kind === 'group' ? `❐ in group "${u.name}"` : u.kind === 'split' ? '◫ in split' : '';
+    w += `<div class="row ${i === state.swSel ? 'sel' : ''}" data-sw="${t}">${st(t)}${T[t].name}<span class="g">${tag}</span></div>`;
+  });
+  $('swbox').innerHTML = w;
+}
+
+function selectTab(t) {
+  const u = unitOfTab(t);
+  if (u.kind === 'group') { u.shown = t; log(`Group "${u.name}" now shows <b>${T[t].name}</b>: it replaced the member shown before.`); }
+  else if (u.kind === 'split') { u.focus = t; log(`Split: focus moved to <b>${T[t].name}</b>; both panes stay.`); }
+  state.active = unitKey(u); state.menu = null; state.sw = false; render();
+}
+function ungroup(t) {
+  const u = unitOfTab(t), i = state.units.indexOf(u);
+  u.members = u.members.filter((m) => m !== t);
+  const plain = { kind: 'tab', tab: t };
+  if (u.members.length === 1) { state.units.splice(i, 1, { kind: 'tab', tab: u.members[0] }, plain); }
+  else { if (u.kind === 'group') u.shown = u.members[0]; else u.focus = u.members[0]; state.units.splice(i + 1, 0, plain); }
+  state.active = t; state.menu = null;
+  log(`<b>${T[t].name}</b> is a plain tab now, placed right after its old ${u.kind}${u.members.length === 1 ? ' (a group of one is no group, so the other member became plain too)' : ''}.`);
+  render();
+}
+function join(t, gid) {
+  const g = unitOf(gid);
+  state.units = state.units.filter((x) => !(x.kind === 'tab' && x.tab === t));
+  g.members.push(t); g.shown = t; state.active = gid; state.menu = null;
+  log(`<b>${T[t].name}</b> joined group "${g.name}" and is shown. The strip lost a tab.`); render();
+}
+function pair(t, other) {
+  const i = state.units.findIndex((x) => x.kind === 'tab' && x.tab === t);
+  const id = 'g' + state.nextGroup++;
+  state.units = state.units.filter((x) => !(x.kind === 'tab' && x.tab === other));
+  const j = state.units.findIndex((x) => x.kind === 'tab' && x.tab === t);
+  state.units.splice(j, 1, { kind: 'group', id, name: T[t].name, members: [t, other], shown: t });
+  state.active = id; state.menu = null;
+  log(`New group "<b>${T[t].name}</b>" with ${T[t].name} and ${T[other].name}; named after the tab you right-clicked (rename later).`); render();
+}
+
+document.addEventListener('contextmenu', (e) => {
+  const tab = e.target.closest('[data-unit]');
+  if (!tab) return;
+  e.preventDefault();
+  state.menu = { unit: tab.dataset.unit, type: 'context' }; render();
+});
+document.addEventListener('click', (e) => {
+  const t = e.target;
+  if (t.closest('#reset')) { reset(); log('Try it: right-click <b>notes.md</b> → Group ▸ → Lead.'); render(); return; }
+  if (t.closest('#ctrlTabBtn')) { openSwitcher(); return; }
+  const d = t.closest('[data-dlg]');
+  if (d) { const u = unitOf(state.dlg); state.dlg = null;
+    if (d.dataset.dlg === 'yes') { state.units = state.units.filter((x) => x !== u); state.active = unitKey(state.units[0]); log(`Closed the ${u.kind} and its ${u.members.length} tabs.`); }
+    render(); return; }
+  if (state.dlg) return;
+  const cl = t.closest('[data-close]');
+  if (cl) { state.dlg = cl.dataset.close; state.menu = null; render(); return; }
+  const c = t.closest('[data-caret]');
+  if (c) { state.menu = state.menu?.unit === c.dataset.caret && state.menu.type === 'members' ? null : { unit: c.dataset.caret, type: 'members' }; render(); return; }
+  const p = t.closest('[data-pick]'); if (p) return selectTab(p.dataset.pick);
+  const ug = t.closest('[data-ungroup]'); if (ug) return ungroup(ug.dataset.ungroup);
+  const jn = t.closest('[data-join]'); if (jn) return join(unitOf(state.menu.unit).tab, jn.dataset.join);
+  const pr = t.closest('[data-pair]'); if (pr) return pair(unitOf(state.menu.unit).tab, pr.dataset.pair);
+  if (t.closest('.menu')) return;
+  const row = t.closest('[data-sw]'); if (row) return selectTab(row.dataset.sw);
+  const pane = t.closest('[data-pane]'); if (pane) return selectTab(pane.dataset.pane);
+  const tab = t.closest('[data-unit]');
+  if (tab) { state.active = tab.dataset.unit; state.menu = null; render(); return; }
+  if (state.menu || state.sw) { state.menu = null; state.sw = false; render(); }
+});
+function openSwitcher() {
+  const list = flat();
+  state.sw = true; state.menu = null;
+  state.swSel = (list.indexOf(current(unitOf(state.active))) + 1) % list.length; render();
+}
+document.addEventListener('keydown', (e) => {
+  const list = flat();
+  if (e.key === 'Tab' && e.ctrlKey) {
+    e.preventDefault();
+    if (!state.sw) openSwitcher();
+    else { state.swSel = (state.swSel + (e.shiftKey ? list.length - 1 : 1)) % list.length; render(); }
+  } else if (state.sw && e.key === 'Enter') selectTab(list[state.swSel]);
+  else if (e.key === 'Escape') { state.sw = false; state.menu = null; render(); }
+});
+render();
+</script>
+</body>
+</html>

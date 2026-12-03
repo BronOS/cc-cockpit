@@ -1,0 +1,164 @@
+# Tab groups: one strip tab per group or split
+
+Status: design, agreed with Oleg on 2026-12-03, not built. It replaces the backlog item `docs/backlog/one-tab-groups.md`
+(2026-11-27), whose "one grouping concept" Oleg dropped in favour of the two kinds below. The visual spec is the
+approved mock-up `docs/mockups/tab-groups/index.html` (open it with `ccc browser open`); §9 lists where this design
+departs from it.
+
+## 1. Why
+
+A team run or a split of several tabs fills the strip with tabs nobody clicks. Today a split takes a bracketed segment
+with one strip tab per member (`renderer/tabs/strip-groups.ts` `stripRuns`, `TabBar.tsx:676-725`). Oleg: "one tab of
+whole group with dropdown icon with tabs in group, this will save tons of space".
+
+## 2. Decisions (Oleg, 2026-12-03)
+
+| # | Decision |
+|---|---|
+| G1 | A new kind, the **tab group** (internally a *stack*): one strip tab whose body shows **one member** at a time. Picking a member from its ▾ list or with Ctrl+Tab **replaces** the shown member. A group is never shown side by side; ten members side by side is unreadable, and whoever wants a split makes one. |
+| G2 | **Split** stays as it is (panes, dividers, zoom, drag-to-edge), but it too takes **one strip tab** with a ▾ list. Picking a member there only moves the focus to its pane. |
+| G3 | Ctrl+Tab lists every member of either kind as a normal entry. |
+| G4 | A plain tab's menu gets **Group ▸**: the other plain tabs (a new group of the two) and the existing groups (join). Splits are not listed: a split is joined with Split ▸. |
+| G5 | A member's menu gets **Ungroup** (it replaces today's "Move out of group"): the tab becomes a plain tab, placed right after its old group or split. |
+| G6 | Closing a group or split tab closes **every member**, after one confirmation that lists them. |
+| G7 | "Show beside ▸", "Split right" and "Split down" merge into one **Split ▸** submenu: New tab → right / below, then each other tab → right / below. |
+| G8 | A tab is in a group, in a split or plain, never two at once. Split ▸ on a group member takes it out of the group first. |
+| G9 | A plugin may open a **new** tab into a group (new SDK option, §7); it never moves an open tab or changes what a group shows. bronos.team then opens its members into the lead's group instead of a split (its own repo, after this). |
+| G10 | Which member a group shows is **per view**, like a split's focus today. |
+| G11 | Cmd/Ctrl+1…9 count strip tabs: a group or split is one. |
+| G12 | Plugins' `beside` still makes a split; `panesPerGroup` and the size check apply to splits only. A group holds at most 16 members. |
+| G13 | A browser view streams only the member a group shows, not every member as for a split. |
+| G14 | The group-level items are **Rename group…**, **Ungroup all** (today's handle "Ungroup", which dissolves) and **Close all**. Splits keep **Equalize** too. |
+
+## 3. What the person sees
+
+**The strip.** Each strip tab is a plain tab, a group or a split:
+
+- Group: `❐ ● Lead ▾ 3 ✕`. The ❐ glyph marks a group. The dot is the shown member's status. The name is the group's name,
+  plus ` · dev-1` when the shown member is not the first. `▾ 3` opens the member list.
+- Split: `◫ editor + shell ▾ 2 ✕`. The ◫ glyph marks a split. The label is the person's name for the split, else its
+  members' names joined with ` + `, cut with an ellipsis past the tab's width.
+- An alert mark `!` on `▾ n` when a member the view does not show is waiting for input or needs permission, and only
+  then (Oleg: unsaved files, unseen edits and held room messages show on the member's ▾ row, not as `!`). The tab
+  itself carries the shown member's own marks as a plain tab does. It is a
+  shape, never only a colour (role 6 of today's handle; Oleg finds near shades hard to tell apart). A split shows it
+  for any member while the split is not the active strip tab. The tab's accessible description names each such member
+  in words, as `handleWords` does today.
+- The ✕ closes the whole group or split (G6).
+
+**The ▾ list** (a menu anchored to the strip tab): a header (`❐ Group "Lead"` or `◫ Split`), then one row per member:
+status mark, name, status in words, the person's flag colour if any, `· shown` (group) or `· focused` (split) on the
+current one, and a ✕ that closes that member alone (the usual one-tab confirm). Below: Ungroup <current member>,
+Rename group… (both kinds), Equalize (split), Ungroup all, Close all (n tabs)….
+
+**Right-click on a group or split tab** opens the shown or focused member's own tab menu (Rename, Split ▸, Move to
+Terminal panel, rooms, plugin toggles, Share, Flag, Close, as for a plain tab, with Ungroup in place of Group ▸),
+followed by a "Group" section with the same group items as the ▾ list. The per-tab items must stay reachable now that
+a member has no strip tab of its own (§9).
+
+**The body.** A group draws the shown member alone, at the full area, with no pane header: exactly a plain tab. A
+split draws as today.
+
+**Ctrl+Tab** (MRU, `tab-switcher.ts`): every member is its own entry, with a quiet hint `❐ in group "Lead"` or
+`◫ in split`. Picking a group member shows it in its group; picking a split member focuses its pane.
+
+**Closing confirm** (G6): `Close the group "Lead" and its 3 tabs?` with the member list and their statuses, a warning
+when any is busy, and a button that says `Close 3 tabs`. It is today's group close (`closeGroup`,
+`close-confirm.ts` `closeGroupQuestion` and `groupCloseTargets`) reworded, and unsaved page members still ask.
+
+## 4. Data model
+
+- `TabGroup` gains `kind?: 'stack'` (`shared/tab-groups.ts`). Absent means split, so every saved record and every
+  `groups.changed` from an older page reads as today: no migration.
+- A stack's `root` is a one-level `row` of leaves in member order. Its `sizes` are kept equal and ignored. This keeps
+  the "root is a split, at least two leaves" invariant and every walk (`leavesOf`, `groupOf`, `contiguousOrder`,
+  `restoreGroups`) unchanged. `canonGroup` (`shared/tab-groups.ts:529`) and `projectGroups` (`:868`) copy `kind`.
+  Canonicalising a stack flattens any nesting a hand-edited record carries and drops it past 16 leaves.
+- `GROUP_CAPS` gains `maxStack: 16`. `maxPanes` 8 and `maxDepth` stay the split caps.
+- Membership is shared and saved (`ProjectRecord.tabGroups`, through `TabRestorer` as today). The shown member is per
+  view and never saved (G10, as zoom, D13). A view shows its `lastFocus` member of the group (TabsPane already keeps
+  `lastFocus` per group, `TabsPane.tsx:809`), else the first.
+
+## 5. Main
+
+- `TabGroups` (`main/tabs/tab-groups.ts`) gains `stack(projectId, intent)`. The intent is `{ tabId, with }` (a new group `[tabId, with]` where
+  `tabId` stood, unnamed: its label is its first member's title until the person renames it) or `{ tabId, into }` (join a group). Refusals: either tab unknown or in
+  another project (one `unknown-tab` answer, as `place`), a tab not a pane kind or docked, `tabId` already grouped or split,
+  `into` not a stack, the stack full. It publishes one snapshot as every op does.
+- `remove` (Ungroup), `dissolve` (Ungroup all), `rename` and `reorder` with `block` work on both kinds. A member's plain
+  `reorder` no longer happens from the strip (it has no member tab), so it only matters for a `ccc`/plugin caller.
+- The person's `place` and `createBeside` (Split ▸, New tab → right/below and its chords) given a stack member, as `tabId`
+  or as the anchor, take it out of its stack in the same step (G8). A plugin's naming a stack member is refused
+  (`in-stack`, `placed: false`). `resize` refuses a stack.
+- `tabClosed` / `removeLeaf`: a stack left with one member dissolves as a split does.
+- `panesFit` and the geometry checks skip stacks. `joinOrder` returns `[tabId]` for a stack member (G13). When the shown
+  member closes or leaves, the next member is selected and reported like a plain tab's successor (not keys-off, as a
+  split's), so a browser view joins it.
+- Every group normalizes with its own cap: `maxStack` for a stack, `maxPanes` for a split (today all use `maxPanes`).
+- New invoke channel `groups.stack`: `REMOTE_CLASS` `yes` (a browser may rearrange, as every `groups.*`), `GUEST_CLASS`
+  `no` (as `groups.place`), in the same change.
+
+## 6. Renderer
+
+- `stripRuns` makes one entry per group. TabBar draws a group's entry as one tab element carrying the shown or focused
+  member's `data-tab-id`, so drop hit-testing (`othersOf`), the flag hint and reveal keep working on it. The bracketed
+  segment, the handle and `leftSegment` (dragging a member out) go: Ungroup replaces dragging out.
+- Dragging a group or split tab moves the whole block (`tabs.reorder` with `block`, the handle's drag today). Dragging it
+  below the strip into pane mode is not offered, and a tab dragged into pane mode gets no drop zones over a stack's
+  body (Group ▸ and Split ▸ are the ways in).
+- Drag positions in the strip are strip-entry positions, mapped to tab-order positions by one pure helper before
+  `tabs.reorder` (today they count `[data-tab-id]` elements, one per member).
+- `paneView` (`renderer/state/groups-state.ts:151`) reports a stack in its own field, never as `group` (SplitArea and the
+  pane commands would tile it), with `visible: [member]`: the active tab when it is a
+  member, else the view's last shown one. `frameBoxes` and `PageTabArea` already draw one visible page pane at the full
+  area. The `selected` reducer's unzoom (`tabs-store.ts:376`) does not apply to stacks.
+- Overflow list ("all tabs"): one row per strip tab, members indented under it.
+- Cmd/Ctrl+1…9 (`panel-keys.ts:57`, `TabsPane.tsx:1718`) index strip entries. A group or split entry selects its
+  last-focused member.
+- The Split ▸ submenu (G7) replaces the three items at `TabBar.tsx:~900-935`. Its tab list leaves out group members (G8).
+- Group ▸ (G4): `groups.stack`. Ungroup: `groups.remove`. Ungroup all: `groups.dissolve`. Close all: today's
+  `closeGroup` with the reworded question.
+
+## 7. Plugins
+
+- `OpenBeside` (`sdk/types.ts:741`) gains `into?: string`: a tab of this window. The new tab joins that tab's group, or
+  makes a new group of the two when the anchor is plain. It is never shown and never focused, `focus: true` included: the group keeps showing what it showed in every view
+  (G9). `ctx.rooms.open` takes `into` as well (bronos.team opens members through it). `into` and `beside` are exclusive (both given: refused before the open budget is
+  spent, as an unknown `beside`). `placed: false` when the anchor closed meanwhile, is in a split, or its group has 16
+  members. `HostApi.placement` (`host-api.ts:2005`) checks the anchor as for `beside`. An older app ignores `into` and
+  answers without `placed`, which is the plugin's signal to fall back.
+- `beside` keeps making splits, with `panesPerGroup` and the size check (G12). A `beside` naming a group member as
+  anchor answers `placed: false`, a plain tab.
+- The guide (`src/cli/guide/*.md`) and `examples/plugin/sdk/types.ts` get `into` in the same change (drift tests). The
+  public example repo needs the types push before a release.
+- bronos.team: open members with `into: lead` instead of `beside`, and let the Team panel's member click focus the member
+  (which shows it in the group). That is a separate change in `cc-cockpit-team`, after this ships.
+
+## 8. Web, guests and restore
+
+- Browser views: G13, through `joinOrder`. A group's ▾ and strip tab are the same React code in a browser view.
+- Guests: a stack is a group. `projectGroups` already drops members a guest may not see, and a stack left with one
+  visible member is drawn as a plain tab for that guest. Group ▸, Ungroup, Ungroup all and Close all are refused to
+  guests (`groups.*` writes are `no` today, and the close of a tab is the owner's). A write guest's tab menu shows none of
+  them.
+- Restore: `kind` round-trips through `restoreGroups`. The desktop shows the first member of each group after a
+  restart, since the shown member is not saved (G10). The selected tab does come back, and if it is a member its group
+  shows it.
+
+## 9. Departures from the mock-up
+
+- Right-click on a group or split tab opens the shown member's own tab menu plus the group items (§3). The mock-up shows
+  only the member list there, which would leave Flag, Rename, rooms, toggles and Share out of reach for members.
+- The ▾ list rows carry a ✕ (close that member) and the person's flag colour. The mock-up has neither.
+- Group-level items read Ungroup all and Close all (G14). The mock-up has no Ungroup all.
+- The mock-up's Split ▸ stands alone beside the old items. Per G7 it replaces Split right, Split down and Show beside.
+
+## 10. Tests (sketch)
+
+- Unit: `canonGroup`/`restoreGroups` keep `kind` and flatten a stack; `TabGroups.stack` refusals and caps; `place` takes a
+  member out of its stack; `joinOrder` and `panesFit` for stacks; `paneView` for a stack; `stripRuns` one entry per
+  group; the alert mark's words; Cmd+N over strip entries; `HostApi.placement` with `into`; `GUEST_CLASS` and
+  `REMOTE_CLASS` rows (typecheck).
+- e2e: Group ▸ makes a group and the strip loses a tab; ▾ and Ctrl+Tab switch the shown member; Ungroup; Close all with
+  its confirm; a split drawn as one tab whose ▾ moves focus; a browser view joins only the shown member; a plugin's
+  `into` opens hidden and unfocused.
