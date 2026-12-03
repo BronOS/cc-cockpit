@@ -10,6 +10,7 @@ import {
   isLeaf,
   isStack,
   stackSuccessor,
+  tookItsSpace,
   leavesOf,
   rectsOf,
   removeLeaf,
@@ -22,6 +23,8 @@ import {
 
 // The zoom rule itself is shared with main (a plugin's `beside` is placed by it): re-exported for the page's imports.
 export { PANE_CHROME, autoZoomed, holdsCells, needsAutoZoom, toPx, type Size } from '../../shared/pane-zoom'
+// "The pane that took its space" is main's too (a browser view's record follows the pane its page shows).
+export { tookItsSpace } from '../../shared/tab-groups'
 
 /**
  * About one cell of the terminal font, for the D5 thresholds only (never for sizing a pty: the
@@ -55,32 +58,6 @@ export function paneSizeIn(groups: readonly TabGroup[], tabId: string, area: { w
   if (!g || isStack(g)) return { w: area.width, h: area.height }
   const r = rectsOf(g.root).panes.find((p) => p.tab === tabId)
   return r ? { w: r.w * area.width, h: r.h * area.height } : { w: area.width, h: area.height }
-}
-
-/** Overlap area of two rects (any unit). */
-function overlap(a: PaneRect, b: PaneRect): number {
-  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)
-  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)
-  return w > 0 && h > 0 ? w * h : 0
-}
-
-/**
- * "The pane that took its space" (D3, the person's own close or move out): of the panes left in
- * `after` (undefined: the group dissolved), the one covering most of where `tabId` was in `before`.
- * A dissolved group leaves one tab, `remaining`, which is the answer. Undefined when `tabId` was
- * not in `before`.
- */
-export function tookItsSpace(before: PaneNode, after: PaneNode | undefined, tabId: string, remaining?: string): string | undefined {
-  const was = rectsOf(before).panes.find((p) => p.tab === tabId)
-  if (!was) return undefined
-  if (!after) return remaining
-  let best: { tab: string; area: number } | undefined
-  for (const p of rectsOf(after).panes) {
-    if (p.tab === tabId) continue
-    const a = overlap(was, p)
-    if (!best || a > best.area) best = { tab: p.tab, area: a }
-  }
-  return best?.tab
 }
 
 /**
