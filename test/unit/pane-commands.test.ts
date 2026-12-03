@@ -40,6 +40,7 @@ function harness(selected: string, extra: TabsAction[] = [], auto = false) {
     dissolve: (groupId) => (sent.push(['dissolve', groupId]), ok()),
     resize: (groupId, splitId, sizes) => (sent.push(['resize', { groupId, splitId, sizes }]), ok()),
     intend: (tabId, intent) => intents.push([tabId, intent]),
+    keptShown: (tabId) => () => sent.push(['kept', tabId]),
     openSplit: (tabId, edge) => sent.push(['split', { tabId, edge }]),
     openBeside: (tabId, edge) => sent.push(['beside', { tabId, edge }]),
     minShare: () => 0.1,
@@ -550,11 +551,18 @@ describe('pane commands on a tab group member: a plain tab, except Ungroup', () 
     ])
   })
 
-  it('Ungroup takes the member out and keeps it; Ungroup All dissolves the group', () => {
+  it('Ungroup takes the member out and keeps it; Ungroup All dissolves the group', async () => {
     const h = onStack('c')
     h.handlers['pane.moveOut']!()
     expect(h.intents).toEqual([['c', 'stay']])
     expect(h.sent).toEqual([['remove', 'c']])
+    // Once main took it out, main hears again that this view shows it (as the menu's Ungroup does).
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(h.sent).toEqual([
+      ['remove', 'c'],
+      ['kept', 'c']
+    ])
     h.handlers['pane.ungroup']!()
     expect(h.sent.at(-1)).toEqual(['dissolve', 'k'])
   })

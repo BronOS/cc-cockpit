@@ -25,6 +25,12 @@ export interface PaneCommandContext {
   resize(groupId: string, splitId: string, sizes: number[]): Promise<GroupsReply>
   /** This view's own edit of `tabId` is on the way (selectionAfterSnapshot's intent). */
   intend(tabId: string, intent: 'leave' | 'stay'): void
+  /**
+   * Read before this view's own edit that keeps showing `tabId` (its Ungroup): what to call once the
+   * edit is in, so main hears again that the view shows it (main moved its record of this view to the
+   * group's next member when the member left, as for a change made elsewhere).
+   */
+  keptShown(tabId: string): () => void
   /** Split right / down of `tabId`: the New tab menu at the new pane (D13). */
   openSplit(tabId: string, edge: 'right' | 'down'): void
   /** Show Tab Beside…: a tab picker; the pick goes beside `tabId`. */
@@ -297,7 +303,13 @@ export function paneCommandHandlers(ctx: PaneCommandContext): Record<string, Com
       const activeId = focused(run)
       if (activeId === null || !groupOf(ctx.state().groups, activeId)) return
       ctx.intend(activeId, 'stay')
-      done(ctx.remove(activeId))
+      const resend = ctx.keptShown(activeId)
+      done(
+        ctx.remove(activeId).then((r) => {
+          if (r.ok) resend()
+          return r
+        })
+      )
     },
     'pane.zoom': (run) => {
       const activeId = focused(run)

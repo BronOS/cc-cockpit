@@ -499,7 +499,11 @@ describe('tabs store: tab groups (stacks)', () => {
     const t = run([{ type: 'docked', tabId: 'b', dock: 'panel' }, { type: 'groups', snapshot: snap(2, ['a', 'b', 'c'], []) }], two)
     expect(t.activeId).toBe('a')
     expect(t.keysOff).toBe(true)
-    // A selection in between clears it: a later dock is a plain tab's (its strip neighbour).
+    // Any other event after the snapshot ends it: a later dock is a plain tab's (its strip neighbour).
+    const v = run([{ type: 'groups', snapshot: snap(2, ['a', 'b', 'c'], []) }, { type: 'zoom', groupId: 'x', tabId: null }], two)
+    expect(v.stackLeft).toBeUndefined()
+    expect(run([{ type: 'docked', tabId: 'b', dock: 'panel' }], v).activeId).toBe('c')
+    // A selection in between: the same.
     const u = run([{ type: 'groups', snapshot: snap(2, ['a', 'b', 'c'], []) }, { type: 'selected', tabId: 'b' }, { type: 'docked', tabId: 'b', dock: 'panel' }], two)
     expect(u.activeId).toBe('c')
   })
