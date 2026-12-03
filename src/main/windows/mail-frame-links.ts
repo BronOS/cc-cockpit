@@ -3,14 +3,16 @@
 // browser, and no other window-open request of a shell window does anything. Kept apart from create-window.ts, which
 // imports Electron, so vitest pins the rule (test/unit/mail-frame-links.test.ts).
 //
-// Why main and not the page: the mail is shown in `<iframe sandbox="allow-popups">` with no script, so nothing in it
-// can tell the overlay page which link was clicked, and the page may not look inside (no allow-same-origin). Each
+// Why main and not the page: the mail is shown in `<iframe sandbox="allow-popups">` with no script, or in the kit's
+// measured frame (`allow-scripts allow-popups`, where the only script its CSPs let run is the kit's own height script,
+// which reads nothing of the mail), so nothing in it can tell the overlay page which link was clicked, and the page may
+// not look inside (no allow-same-origin). Each
 // link there has `target="_blank"`, so a click asks Chromium for a popup, which reaches the window's
 // setWindowOpenHandler: the one place that sees the click. The window is ALWAYS denied (no BrowserWindow is ever
 // made, the frame never navigates); only the URL goes on, to the same checks as a plugin's ctx.openExternal.
 //
 // Chromium lets a frame open a popup only with transient user activation (a real click or Enter on the link, about
-// 5 s), so no click means no request at all; a mail has no script to ask without one anyway.
+// 5 s), so no click means no request at all; nothing of a mail runs to ask without one anyway.
 //
 // Any plugin's overlay page, not only the Reviewer's (shared/design.md §7, spec-review S9): each plugin draws its own
 // documents now. That grants a plugin nothing it did not have: its srcdoc child could run the plugin's own script
