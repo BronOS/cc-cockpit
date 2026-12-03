@@ -1,6 +1,7 @@
 # Tab groups: one strip tab per group or split
 
-Status: design, agreed with Oleg on 2026-12-03, not built. It replaces the backlog item `docs/backlog/one-tab-groups.md`
+Status: implemented (team run 007, 2026-12-03); §11 "As built" overrides the sections before it where they differ.
+Designed with Oleg on 2026-12-03. It replaced the backlog item `docs/backlog/one-tab-groups.md` (deleted when this was built)
 (2026-11-27), whose "one grouping concept" Oleg dropped in favour of the two kinds below. The visual spec is the
 approved mock-up `docs/mockups/tab-groups/index.html` (open it with `ccc browser open`); §9 lists where this design
 departs from it.
@@ -153,7 +154,22 @@ when any is busy, and a button that says `Close 3 tabs`. It is today's group clo
 - Group-level items read Ungroup all and Close all (G14). The mock-up has no Ungroup all.
 - The mock-up's Split ▸ stands alone beside the old items. Per G7 it replaces Split right, Split down and Show beside.
 
-## 10. Tests (sketch)
+Settled at spec review (2026-12-03):
+
+- Marks: a group or split tab carries its current member's own marks as a plain tab does; the others' marks are on
+  their ▾ rows. A split's tab has no status dot (as the mock-up); a tab group's has the shown member's.
+- The `!` on ▾ is raised only by a member this view does not show that **needs permission** (Oleg: waiting does not
+  count): a tab group's hidden members, every member of a split that is not the active strip tab, and a zoomed split's
+  hidden panes even while it is.
+- Split ▸ › <other tab> › right / below brings that tab beside the right-clicked one, which stays (Oleg).
+- The plain tab menu keeps its other items; Split ▸ is followed by Group ▸ on a plain tab or Ungroup on a member.
+- Words: the ▾ list's header `❐ Group "<label>"` / `◫ Split` (with its name when named); the current row says
+  `· shown` in a tab group and `· focused` in a split; a split's rename is **Rename split…**; the close item is
+  **Close all (n tabs)…**.
+- A zoomed split shows ⤢ on its tab ("zoomed, n hidden" in its description), where the old handle said
+  "zoomed (n hidden)".
+
+## 10. Tests (sketch; what was written is in §11)
 
 - Unit: `canonGroup`/`restoreGroups` keep `kind` and flatten a stack; `TabGroups.stack` refusals and caps; `place` takes a
   member out of its stack; `joinOrder` and `panesFit` for stacks; `paneView` for a stack; `stripRuns` one entry per
@@ -162,3 +178,34 @@ when any is busy, and a button that says `Close 3 tabs`. It is today's group clo
 - e2e: Group ▸ makes a group and the strip loses a tab; ▾ and Ctrl+Tab switch the shown member; Ungroup; Close all with
   its confirm; a split drawn as one tab whose ▾ moves focus; a browser view joins only the shown member; a plugin's
   `into` opens hidden and unfocused.
+
+## 11. As built
+
+- **Model** (`shared/tab-groups.ts`): `TabGroup.kind?: 'stack'`, `isStack`, `stackWith`, `stackJoin`, `stackSuccessor`;
+  refusals `grouped`, `not-a-stack`, `stack-full`, `in-stack`. `place` takes a stack member out of its stack before
+  placing it for the person and refuses a plugin's (`in-stack`).
+- **Main** (`main/tabs/tab-groups.ts`): `stack` (the `groups.stack` channel: REMOTE_CLASS `yes`, GUEST_CLASS `no`),
+  `createInto` (a plugin's `into`), `joinOrder` of a member is the member alone, `departedPanes` of a member is its
+  successor. Every snapshot change hands `groupsChanged` the successor of each tab that left a stack, decided by the
+  snapshots' shape (the stack still there or the tab closed → `stackSuccessor`; the stack gone with the tab open →
+  none), and `WebConnection` joins it for a browser view that had that tab selected, when the view may still see it.
+  Test hook `__ccTest.viewFollows` lists what each browser view selected and streams.
+- **Renderer**: one strip tab per group (`stripRuns`, `stripTabWords`), the ▾ list (`member-list.ts`), the tab menu's
+  Split ▸ and Group ▸ / Ungroup (`tab-menu.ts`), the group close question (`close-confirm.ts`), the switcher's hints,
+  a stack drawn as one full-area pane (`paneView`), `selectionAfterSnapshot` with the same shape rule as main. The
+  commands were renamed: Ungroup (was Move Pane Out of Group), Ungroup All (was Ungroup Panes), New … in Split (was
+  New … in Group).
+- **Plugins**: `into` on `ctx.sessions.open`, `openShell`, `openCommand` and `ctx.rooms.open` (`OpenBeside.into`,
+  `besideOf`, `HostApi.placement`); `placed: false` when the anchor is gone, in a split, in the Terminal panel or its
+  group has 16 members; a placed `into` is never selected (`pluginFocus`). `no-plugin-group-edits.test.ts` forbids
+  `groups.stack` on the plugin side and pins the one `createInto` call.
+- **Behaviour worth knowing**: while a view's keys are off the strip marks no tab as selected (the existing rule), so a
+  tab kept after a change elsewhere shows in the area but not outlined in the strip. A browser view keeps streaming
+  every tab it once joined until it goes (`ViewTerminals` never leaves a tab on a selection change); "only the shown
+  member" means a member it never showed is never joined.
+- **Tests**: unit tests beside each part (`tab-groups.test.ts`, `tab-groups-service.test.ts`, `host-api.test.ts`,
+  `host-sessions-into.test.ts`, `exit-focus.test.ts`, `web-protocol.test.ts`, the renderer's `strip-groups`,
+  `member-list`, `tab-menu`, `tabs-store-groups` tests); e2e `test/e2e/tab-groups.spec.ts` (Group ▸, ▾ and Ctrl+Tab,
+  Ungroup, Close all, a split's ▾, the `!`, a drag past a group, a plugin's `into` through the fixture plugin
+  `test/fixtures/plugins/group-into`, and a browser view's join, successor and kept tab), and the split specs moved
+  to the one-tab strip. The e2e ran on Linux only.

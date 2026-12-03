@@ -36,8 +36,14 @@ Claude's writes, Ask Claude, quick chat, `ccc edit`, `ctx.processes`) is impleme
 Its language servers were only run against fakes.
 
 Split groups (tabs side by side, tmux-like: `shared/tab-groups.ts`, main's `TabGroups`, the `groups.*` channels)
-are implemented; design in `docs/design.md` §3 "Split groups", user docs in `docs/features.md` ("Split view"). Page tabs
-are panes too (a file beside Claude); design in `docs/design-split-pages.md`.
+are implemented; design in `docs/design.md` §3 "Split groups", user docs in `docs/features.md` ("Tab groups and split
+view"). Page tabs are panes too (a file beside Claude); design in `docs/design-split-pages.md`.
+
+Tab groups (a second kind of group, `kind: 'stack'`: one member shown at a time; every group or split is one strip tab
+with a ▾ member list, Group ▸ and Split ▸ in the tab menu, `groups.stack`, a plugin's `into`) are implemented (team run
+007); design in `docs/design-tab-groups.md` (§11 "As built" overrides the rest), summary in `docs/design.md` §3 "Split
+groups", user docs in `docs/features.md` ("Tab groups and split view"). The e2e (`tab-groups.spec.ts`) has run on
+Linux only, never macOS.
 
 Downloads to the person's device (Files menu Download and `ccc download`, a file or a folder as a streamed `.zip`, to a browser view
 or the desktop's remote window: `main/files/downloads.ts`, `zip-writer.ts`, the gateway's `/d/<token>`, `main/remote/remote-downloads.ts`)
@@ -482,8 +488,16 @@ overrides the rest). The frame e2e ran on Linux only, never macOS.
   zoom and focus are per view. Nothing done elsewhere (another view, a plugin, an exit) moves a view's keys to another
   terminal: that view goes keys-off (one exception, decided by main: a pane that exits within 1.5 s of the person's own
   keys in that view hands that view the keys to its last used pane of the group, `ViewSelections.exitFocus`), and while keys-off no command acts on the active tab and a `tabs.select` naming a
-  visible pane is ignored. Plugins reach groups only through `beside` on `ctx.sessions.open*` (only the new tab is
-  placed, never focused; `no-plugin-group-edits.test.ts`). Every tab kind is a pane: `isPaneKind`
+  visible pane is ignored. Two kinds: a split (no `kind`) and a tab group (`kind: 'stack'`, one flat row, cap
+  `maxStack` 16; an absent or unknown `kind` reads as a split), made and joined only by `groups.stack`
+  (`TabGroups.stack`); a tab is in one group at most, and the person's split of a stack member takes it out in the same
+  step. When a view's shown member leaves its stack, the page and main both pick `stackSuccessor` by the snapshot's
+  shape, never by the op (main's `successorsOf` → `groupsChanged` → the browser view's join); it is keys-off unless
+  the view's own act (its close, Ungroup, move to the Terminal panel, an exit typed there). A stack member joins alone
+  (`joinOrder` is `[tabId]`). Plugins reach groups only through `beside` and `into` on `ctx.sessions.open*` and
+  `ctx.rooms.open` (only the new tab is placed, never focused; `into` goes through `TabGroups.createInto` with
+  `{ plugin: true }` and is never selected, `focus: true` included; `beside` on a stack member opens plain;
+  `no-plugin-group-edits.test.ts`). Every tab kind is a pane: `isPaneKind`
   (`shared/tab-groups.ts`) is the one rule, used by `TabGroups` (`not-a-pane` stays for the next kind, through its `kindOf`
   dep) and the strip; HostApi's `beside` check takes any tab of the window (`hasTab`); `joinOrder` lists terminal members only.
 - Rooms (design-rooms.md, `main/rooms/`): pull only. Hooks and the send gate carry the fixed pointer, never room text; text
