@@ -1,5 +1,6 @@
-// Discuss with Claude (design-next §3.5): the toolbar's split button and its menu. The main part
-// discusses in a new Claude session straight away (no picker); the ▾ part opens a popover
+// Discuss with Claude (design-next §3.5): the toolbar's split button and its menu, always the header's one primary
+// (accent) control, "→ Discuss with Claude ▾" as the mail window's mock-up draws it ("→ Discuss ▾" in a narrow header,
+// styles.css). The main part discusses in a new Claude session straight away (no picker); the ▾ part opens a popover
 // listing only this window's existing Claude tabs (name, status), the preselected one first (the
 // opener's `discuss.tabId`, else the active Claude tab: shared/discuss.ts), then waiting, then busy
 // ones marked queued, then not-ready (idle) ones, Send off for them. Send asks main (`overlays.discuss`), which builds
@@ -47,8 +48,6 @@ export function DiscussButton(props: {
   tabs: readonly DiscussTab[]
   /** The window's selected tab, if any. */
   activeTabId: string | null
-  /** The opener asked for the accent style (handle.setDiscussPrimary). */
-  primary?: boolean
   onOpenChange?: (open: boolean) => void
   /**
    * The page asked for the popover (OverlayStack's gate let it through): a new number opens it in page mode. Never
@@ -145,13 +144,14 @@ export function DiscussButton(props: {
   const preselected = preselectDiscussTarget(props.tabs, props.preferredTabId, props.activeTabId)
   // The menu mode starts on its first row (the preselected tab, ordered first); the page mode on this tab, or New session.
   const startTab = pageStartTab(preselected, mode === 'page' ? pagePreselect : undefined)
-  const primary = props.primary ? ' cc-primary' : ''
   return (
-    <div className={`overlay-discuss${primary ? ' overlay-discuss-primary' : ''}`} ref={root}>
+    <div className="overlay-discuss" ref={root}>
       <div className="overlay-discuss-split" role="group" aria-label="Discuss with Claude">
         <button
           type="button"
-          className={`cc-btn overlay-button overlay-discuss-button overlay-discuss-main${primary}`}
+          // Always the accent: it is what an overlay is for. The opener's setDiscussPrimary is still taken (older plugins
+          // call it) and changes nothing here.
+          className="cc-btn cc-primary overlay-button overlay-discuss-button overlay-discuss-main"
           title="Discuss in a new Claude session"
           aria-label="Discuss in a new Claude session"
           disabled={starting}
@@ -168,11 +168,16 @@ export function DiscussButton(props: {
           }}
         >
           {starting && <span className="cc-spinner overlay-button-spinner" aria-hidden="true" />}
-          <span className="overlay-button-label">Discuss</span>
+          <span className="overlay-discuss-arrow" aria-hidden="true">
+            →
+          </span>
+          <span className="overlay-button-label">
+            Discuss<span className="overlay-discuss-long"> with Claude</span>
+          </span>
         </button>
         <button
           type="button"
-          className={`cc-btn overlay-button overlay-discuss-button overlay-discuss-more${primary}`}
+          className="cc-btn cc-primary overlay-button overlay-discuss-button overlay-discuss-more"
           title={existingMenuTitle(props.tabs)}
           aria-label="Discuss in an existing session"
           aria-haspopup="menu"
