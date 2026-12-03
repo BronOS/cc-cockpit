@@ -354,10 +354,25 @@ export class WebConnections {
 
   /**
    * A project's split groups changed (TabGroups): every view of it whose selected tab is in a group
-   * joins the members it does not follow yet (a pane added in another view shows here too).
+   * joins the members it does not follow yet (a pane added in another view shows here too). A view whose
+   * selected tab left a tab group (`successors`: closed, ungrouped, moved out, from wherever) joins the member
+   * the group shows instead, as its page does.
    */
-  groupsChanged(projectId: string): void {
-    for (const conn of this.open.values()) conn.groupsChanged(projectId)
+  groupsChanged(projectId: string, successors: ReadonlyMap<string, string> = new Map()): void {
+    for (const conn of this.open.values()) conn.groupsChanged(projectId, successors)
+  }
+
+  /**
+   * Test hook (`viewFollows`): each bound browser view of the project, what it selected last and the terminals it
+   * streams now. Never read outside the e2e hooks.
+   */
+  follows(projectId: string): Record<string, { remote: true; selected: string | null; followed: string[] }> {
+    const out: Record<string, { remote: true; selected: string | null; followed: string[] }> = {}
+    for (const [viewId, conn] of this.open) {
+      const f = conn.follows(projectId)
+      if (f) out[viewId] = f
+    }
+    return out
   }
 
   /**
@@ -729,10 +744,24 @@ export class WebConnection {
     this.terminals?.select(tabId)
   }
 
-  /** The project's groups changed: join what the selected tab's group gained (WebConnections.groupsChanged). */
-  groupsChanged(projectId: string): void {
+  /**
+   * The project's groups changed: join what the selected tab's group gained (WebConnections.groupsChanged). When the
+   * selected tab left a tab group, the view's page now shows the group's next member (shared/tab-groups.ts
+   * stackSuccessor), so that one is joined and becomes the selection, from main's own record of what this view
+   * selected: no `tabs.selected` from the page is needed. A successor this view may not see, or one gone meanwhile,
+   * changes nothing.
+   */
+  groupsChanged(projectId: string, successors: ReadonlyMap<string, string> = new Map()): void {
     if (this.closed || this.caller?.context.projectId !== projectId || this.selected === undefined) return
-    this.terminalSelect(this.selected)
+    const next = successors.get(this.selected)
+    const follow = next !== undefined && this.deps.hasTab(projectId, next) && this.canSee(next)
+    this.terminalSelect(follow ? next : this.selected)
+  }
+
+  /** What this view selected and streams, when it is a bound view of `projectId` (WebConnections.follows). */
+  follows(projectId: string): { remote: true; selected: string | null; followed: string[] } | undefined {
+    if (this.closed || this.caller?.context.projectId !== projectId) return undefined
+    return { remote: true, selected: this.selected ?? null, followed: this.terminals?.following() ?? [] }
   }
 
   /** The tab's process started (WebConnections.tabStarted). */
