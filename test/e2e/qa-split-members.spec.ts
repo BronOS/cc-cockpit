@@ -178,12 +178,23 @@ test('Split ▸ on a tab member keeps it in the group; another tab comes beside 
   await expect(count(page, gid)).toContainText('▾ 2')
   await expect((await openMembers(page, gid)).locator('[data-member-split]')).toHaveCount(2)
   await page.keyboard.press('Escape')
-  // From a pane of c|fresh: d comes below, inside this member; the member count stays, the tab count grows.
+  // From a pane of c|fresh: a tab from outside (named, so it is not one of the sibling split's panes) comes below,
+  // inside this member; the member count stays, the tab count grows.
+  const had = new Set(await order(page))
+  await cockpit.newTab('claude')
+  await expect.poll(async () => (await order(page)).length).toBe(had.size + 1)
+  const outside = (await order(page)).find((i) => !had.has(i))!
+  await waitPaneText(paneOf(page, outside), 'hook SessionStart')
+  await invoke(page, 'tabs.rename', { tabId: outside, name: 'OUTSIDE' })
+  // Back to the member c is in: its row is the second split row.
+  await (await openMembers(page, gid)).locator('[data-member-split]').nth(1).click()
+  await expectShown(page, [c, fresh])
   await groupTabMenu(page, gid).then((m) => m.getByRole('menuitem', { name: 'Split ▸', exact: true }).click())
   const sub = page.getByRole('menu', { name: 'Split' })
-  await sub.getByRole('menuitem', { name: / below$/ }).nth(1).click()
+  await sub.getByRole('menuitem', { name: 'OUTSIDE below' }).click()
   await expect.poll(async () => (await shown(page)).length).toBe(3)
   expect(leaves(groupOfTab(await groupsOf(page), c)!.root)).toHaveLength(5)
+  expect(groupOfTab(await groupsOf(page), outside)?.id).toBe(gid)
   await expect(count(page, gid)).toContainText('▾ 2')
 })
 
