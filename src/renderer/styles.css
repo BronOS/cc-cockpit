@@ -2368,6 +2368,14 @@ body.shell-dragging .page-tab-frame {
   color: var(--cc-fg-subtle);
   opacity: 0.55;
 }
+/* A tab group's split member in the ▾ list: its "◫ Split" heading, then its panes' rows indented under it, so the
+   shape says which rows belong to the split (not a shade). */
+.member-row.member-split-heading .member-name {
+  font-weight: 600;
+}
+.member-row.member-pane {
+  padding-left: 27px;
+}
 /* The ✕'s place on a row that has none: same width, so every row's flag sits in one column. */
 .menu .member-close-slot {
   flex: none;
