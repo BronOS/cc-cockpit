@@ -102,6 +102,32 @@ test('Close all from a browser while the desktop and another browser show member
   }
 })
 
+test('Close all of the last group in the strip from a browser: the watching views move left to a live tab, keys off', async ({ cockpit }) => {
+  test.setTimeout(120_000)
+  const { page } = cockpit
+  const [d, a, b, c] = await shells(cockpit, ['pd', 'pa', 'pb', 'pc'])
+  const gid = await stackOf(page, [a!, b!, c!])
+  const [one, two] = await browsers(cockpit, 2)
+  try {
+    await pickMember(page, gid, b!)
+    await pickMember(two!.page, gid, c!)
+    await focusPane(page, b!)
+    await focusPane(two!.page, c!)
+    await (await openMembers(one!.page, gid)).getByRole('menuitem', { name: /^Close all/ }).click()
+    await one!.page.getByRole('dialog').or(one!.page.getByRole('alertdialog')).getByRole('button', { name: 'Close 3 tabs' }).click()
+    await expect.poll(async () => (await tabsOf(page)).map((t) => t.id)).toEqual([d])
+    for (const view of [page, two!.page]) {
+      await expect(paneOf(view, d!)).toBeVisible()
+      await expectKeysOff(view, 'kc', [d!])
+    }
+    await live(page, two!.page, d!, 'after')
+    await expect.poll(async () => Object.values(await follows(cockpit)).every((f) => f.followed.includes(d!))).toBe(true)
+  } finally {
+    await one!.close()
+    await two!.close()
+  }
+})
+
 test('a two-member group’s shown tab split from another view: the other view keeps showing it, in the new split, live, keys off', async ({ cockpit }) => {
   test.setTimeout(120_000)
   const { page } = cockpit
