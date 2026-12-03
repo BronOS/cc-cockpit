@@ -858,7 +858,7 @@ Claude tabs (status; preselected first, then waiting, then busy as queued, `disc
 the preselection is the opener's `discuss.tabId`, else the active Claude tab (`src/shared/discuss.ts`,
 used by renderer and main). Send is the renderer
 call `overlays.discuss`; main asks the opener's host for context (`onDiscuss`, 5 s), builds `About:
-<title>`, the type line, the context and the note (at most 20,000 characters, the context cut first, the
+<the spec's about, else the title>`, the type line, the context and the note (at most 20,000 characters, the context cut first, the
 note never), re-checks that the target is a Claude tab of this window, then sends through the send gate
 (queued when the tab is busy) or opens a Claude tab in the project folder with the text as its first
 prompt (5 a minute per window), closes the overlay with `{ kind: 'discussed', tabId, queued }` and selects

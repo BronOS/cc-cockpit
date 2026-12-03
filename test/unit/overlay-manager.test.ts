@@ -2398,6 +2398,19 @@ describe('Discuss with Claude (design-next §3.5)', () => {
     expect(sessions.opened[0]!.prompt).toBe('About: Review src/x.ts\nFile: src/x.ts\n\nAnswer first.')
   })
 
+  it("names the overlay to Claude by the spec's about (a title that names the source says nothing of the item)", async () => {
+    const sessions = fakeSessions()
+    const m = withDiscuss(sessions)
+    void m.open(W1, { ...fileSpec, title: '✉ Gmail', titleStyle: 'source', about: ' Re: Q1 hosting\nbudget ' }, 'plugin p.rev', undefined, undefined, 'p.rev')
+    expect(m.infos(W1)[0]!.title).toBe('✉ Gmail')
+    await m.discuss(W1, m.infos(W1)[0]!.id, { kind: 'tab', tabId: 't1' })
+    // Plain text, trimmed: the newline became a space.
+    expect(sessions.sent[0]!.text).toBe('About: Re: Q1 hosting budget\nFile: src/x.ts')
+    expect(() => parseOverlaySpec({ ...fileSpec, about: 'x'.repeat(201) })).toThrow('overlay: about must be 1 to 200 characters of text')
+    expect(() => parseOverlaySpec({ ...fileSpec, about: '  ' })).toThrow('overlay: about must be 1 to 200 characters of text')
+    expect(() => parseOverlaySpec({ ...fileSpec, about: 7 })).toThrow('overlay: about must be a string')
+  })
+
   it('a busy tab queues it: the result says queued', async () => {
     const sessions = fakeSessions()
     sessions.delivered = false

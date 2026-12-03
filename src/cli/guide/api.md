@@ -250,7 +250,7 @@ with full Node access.
   the window's existing Claude tabs (the preselected one first, then waiting, then busy ones, queued
   until free; disabled with none); there is no note field, so a page that wants the person's words first keeps its own and returns them from `onDiscuss`; `onDiscuss(fn)` answers
   `{ text }` (the context, within 5 s) or `null` for none, and a throw shows its error and sends
-  nothing. `setDiscussPrimary(on)` is still accepted and changes nothing: Discuss is always the accent button. The app sends `About: <title>`, the type, your text (20,000 characters at
+  nothing. `setDiscussPrimary(on)` is still accepted and changes nothing: Discuss is always the accent button. The app sends `About: <about, else the title>`, the type, your text (20,000 characters at
   most, your text cut first; the person may add a closing prompt in Settings, which comes after your text and is never cut), closes the overlay with `{ kind: 'discussed', tabId, queued }` and
   shows the tab.
 - Who acted, on every overlay: `onMessage((message, from) => …)`, `onButton(id, (from) => …)`,
@@ -328,7 +328,9 @@ with full Node access.
   plain noun `^[a-z][a-z0-9-]{0,63}$`, `data` plain JSON of at most 4,096 characters), `buttons` (the
   opener's own, at most 4), `discuss` (`false` or `{ tabId }`, above), `titleStyle: 'source'` (the title names the
   source, "✉ Gmail", not the item: drawn small and subtle, your page shows the item's heading; any other value throws,
-  an older app ignores it) and, for `html` only, `ready: 'load' | 'manual'`. Well-known types, so plugins agree on them: `file` `{ path, mime? }`
+  an older app ignores it), `about` (plain text, 1-200 characters: what the overlay is about, which Discuss sends as
+  `About: <about>`; absent, the title; send the item's name, a mail's subject, when the title names the source; an older
+  app ignores it) and, for `html` only, `ready: 'load' | 'manual'`. Well-known types, so plugins agree on them: `file` `{ path, mime? }`
   (`path` relative to the project folder; the editor adds Edit, the reviewer's file reviews have it) and
   `inbox-item` `{ source, id, closeOnAction? }` (`source` is the providing plugin's id; Discuss names it
   `Item: <source> <id>`; `closeOnAction: false`, set from the Inbox's switch, asks a source's Mark read and Done
