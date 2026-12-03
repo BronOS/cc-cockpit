@@ -1764,7 +1764,9 @@ export function TabBar(props: {
                   )}
                   <PresenceAvatars avatars={avatarsForTab(presence, row.tabId, selfId)} />
                   {row.flag && <FlagSwatch color={row.flag} />}
-                  {closeRow && (
+                  {/* A row with no ✕ (a guest's, a split member's until it can close) keeps the ✕'s slot empty, so its flag
+                      stays in the flag column and never reads as the close control. */}
+                  {closeRow ? (
                     <button type="button" className="member-close" tabIndex={-1} aria-label={`Close ${row.label}`}
                       onClick={(e) => {
                         // Its own click only: bubbling to the row would pick (show) the member it is closing.
@@ -1782,6 +1784,8 @@ export function TabBar(props: {
                     >
                       <CloseGlyph size={11} />
                     </button>
+                  ) : (
+                    <span className="member-close-slot" aria-hidden="true" />
                   )}
                 </div>
               )

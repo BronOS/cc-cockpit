@@ -2368,6 +2368,11 @@ body.shell-dragging .page-tab-frame {
   color: var(--cc-fg-subtle);
   opacity: 0.55;
 }
+/* The ✕'s place on a row that has none: same width, so every row's flag sits in one column. */
+.menu .member-close-slot {
+  flex: none;
+  width: 20px;
+}
 .member-row:hover .member-close,
 .member-row:focus .member-close {
   opacity: 1;
