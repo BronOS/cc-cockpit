@@ -123,6 +123,12 @@ describe('a split member row', () => {
     expect(memberRowName(r, 'shown')).toBe('Tb + Tc, waiting for input, flagged red on Tc, not seen yet on Tc')
   })
 
+  it("names the pane its held room messages are on", () => {
+    const r = memberRows(withSplit(), tabs, 'a', new Map([named('b', 'waiting'), named('c', 'waiting')]), null)[1]!
+    const held = { ...r, held: { text: '2', words: '2 room messages waiting' }, markPanes: { held: 'Tc' } }
+    expect(memberRowName(held, 'shown')).toContain('2 room messages waiting on Tc')
+  })
+
   it('a split keeps one row per pane', () => {
     const s: TabGroup = { id: 's', root: { id: 's-root', dir: 'row', children: [{ tab: 'a' }, { tab: 'b' }], sizes: [0.5, 0.5] } }
     expect(memberRows(s, tabs, 'a', new Map(), null).map((r) => [r.tabId, r.split])).toEqual([

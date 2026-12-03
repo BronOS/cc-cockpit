@@ -100,7 +100,7 @@ export interface StripTabWords {
  * shown member; in a split, its focused or last focused pane). `view`: what this view draws (see below).
  *
  * The alert is raised only by a tab the view does NOT show that needs permission: a tab group's other members' tabs,
- * and the hidden panes of its shown split member while this view zooms it; a split's every pane while the view draws
+ * and the panes of its shown split member other than the current one while this view zooms it or draws another group; a split's every pane while the view draws
  * something else, and a zoomed split's hidden panes while it draws it. Waiting for input does not count: it is a
  * Claude tab's resting state, and an alert lit by it would be lit nearly always (a team run's every member).
  */
@@ -135,7 +135,8 @@ export function stripTabWords(
     // A zoom names a pane of the shown member only when that member is a split.
     zoomed = shown !== undefined && isSplitMember(shown) && zoomTab !== undefined && shownTabs.includes(zoomTab)
     zoomHidden = zoomed ? shownTabs.length - 1 : 0
-    hidden = tabs.filter((t) => !shownTabs.includes(t) || (zoomed && t !== zoomTab))
+    // Off screen, the strip tab stands for one pane: its shown split member's other panes are hidden too.
+    hidden = tabs.filter((t) => !shownTabs.includes(t) || (zoomed && t !== zoomTab) || (!onScreen && t !== opts.current))
     count = members.length
     if (at > 0 && shown) text = `${label} · ${memberLabel(shown, opts.titleOf)}`
   } else {
