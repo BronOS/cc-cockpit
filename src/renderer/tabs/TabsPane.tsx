@@ -865,20 +865,20 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
   }
   /**
    * Ungroup split (a split member's row, or the strip tab's while it shows that split): the whole split
-   * leaves its tab group, a split of its own after the group's block. The person's own edit: a view
-   * showing one of its panes keeps showing it, with its keys, as for a pane's Ungroup.
+   * leaves its tab group, a split of its own after the group's block. The person's own edit, whatever
+   * this view shows: a pane of that split stays shown with its keys, as for a pane's Ungroup, and so
+   * does another member (the group dissolving under it, when the split was its one other member).
    */
   const ungroupSplit = (groupId: string, memberId: string): void => {
     if (!allows.arrange) return
     const m = splitMemberById(stateRef.current.groups, memberId)
     if (!m || m.group.id !== groupId) return
-    const active = stateRef.current.activeId
-    const shown = active !== null && leavesOf(m.member).includes(active) ? active : undefined
-    if (shown) intents.current.set(shown, 'stay')
-    const resend = shown ? keptShown(shown) : () => {}
-    void groupEdit(window.cockpit.invoke('groups.remove', { member: memberId }), shown).then((r) => {
-      if (!r.ok || !shown) return
-      pickTab(shown)
+    const active = stateRef.current.activeId ?? undefined
+    if (active !== undefined) intents.current.set(active, 'stay')
+    const resend = active !== undefined ? keptShown(active) : () => {}
+    void groupEdit(window.cockpit.invoke('groups.remove', { member: memberId }), active).then((r) => {
+      if (!r.ok || active === undefined) return
+      pickTab(active)
       resend()
     })
   }
