@@ -600,7 +600,9 @@ everything below) or a *tab group* (`kind: 'stack'`, one member shown at a time)
   joins alone (`joinOrder` is `[tabId]`): a view streams only the member it shows. When that member leaves its stack
   elsewhere, main joins the successor for that view from its own record of the view's selection (`WebConnection`
   walks the candidates `groupsChanged` carries and takes the first that view may see), so stream and page agree with
-  no message from the page.
+  no message from the page. A view whose selected tab closes with no such successor (a plain tab, or the last tab of a
+  group closed by Close all) joins the tab its page slides in: the nearest main-area tab to the right, else the left,
+  among those it may see (`WebConnection.terminalClosed`); a split's pane is left to the page.
 - *Plugins.* `ctx.sessions.open` / `openShell` / `openCommand` take `beside` (a tab of the host's own
   window, looked up in host-api before the open budget is spent; unknown and foreign are one error) and
   `side` (`right` or `down`); only the new tab is placed (`TabGroups.createBeside` with `plugin` and

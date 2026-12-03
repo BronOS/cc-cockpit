@@ -39,8 +39,9 @@ whole group with dropdown icon with tabs in group, this will save tons of space"
   plus ` · dev-1` when the shown member is not the first. `▾ 3` opens the member list.
 - Split: `◫ editor + shell ▾ 2 ✕`. The ◫ glyph marks a split. The label is the person's name for the split, else its
   members' names joined with ` + `, cut with an ellipsis past the tab's width.
-- An alert mark `!` on `▾ n` when a member the view does not show is waiting for input or needs permission, and only
-  then (Oleg: unsaved files, unseen edits and held room messages show on the member's ▾ row, not as `!`). The tab
+- An alert mark `!` on `▾ n` when a member the view does not show needs permission, and only then (Oleg: waiting for
+  input does not count, as settled at spec review in §9; unsaved files, unseen edits and held room messages show on the
+  member's ▾ row, not as `!`). The tab
   itself carries the shown member's own marks as a plain tab does. It is a
   shape, never only a colour (role 6 of today's handle; Oleg finds near shades hard to tell apart). A split shows it
   for any member while the split is not the active strip tab. The tab's accessible description names each such member
@@ -143,8 +144,7 @@ when any is busy, and a button that says `Close 3 tabs`. It is today's group clo
   guests (`groups.*` writes are `no` today, and the close of a tab is the owner's). A write guest's tab menu shows none of
   them.
 - Restore: `kind` round-trips through `restoreGroups`. The desktop shows the first member of each group after a
-  restart, since the shown member is not saved (G10). The selected tab does come back, and if it is a member its group
-  shows it.
+  restart, since the shown member is not saved (G10).
 
 ## 9. Departures from the mock-up
 
@@ -190,7 +190,9 @@ Settled at spec review (2026-12-03):
   snapshots' shape (the stack still there, or the tab gone: closed or moved to the Terminal panel → the other members
   still open, next then previous, nearest first; the stack gone with the tab open in the main area → none), and
   `WebConnection` joins, for a browser view that had that tab selected, the first candidate that view may see (a
-  guest walks past the members hidden from it, as its page does).
+  guest walks past the members hidden from it, as its page does). A selected tab that closes with no successor (the
+  last of a group closed by Close all) moves the view to the page's neighbour pick instead, since a page left keys off
+  reports no selection; `index.ts` runs the groups' close before the views' for this.
   Test hook `__ccTest.viewFollows` lists what each browser view selected and streams.
 - **Renderer**: one strip tab per group (`stripRuns`, `stripTabWords`), the ▾ list (`member-list.ts`), the tab menu's
   Split ▸ and Group ▸ / Ungroup (`tab-menu.ts`), the group close question (`close-confirm.ts`), the switcher's hints,
