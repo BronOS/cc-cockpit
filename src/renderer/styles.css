@@ -2392,13 +2392,16 @@ body.shell-dragging .page-tab-frame {
   background: rgb(0 0 0 / 0.45);
   color: var(--cc-fg);
 }
-/* A type button's notice (`overlays.notice`), as the mock-up's toast: bottom centre, above the overlays. */
+/* A type button's notice (`overlays.notice`), as the mock-up's toast: bottom centre, above the overlays. The stack
+   is 200 + i (OverlayStack), so the toast's first 50 drew it under the open overlay it was about, mostly hidden;
+   900 clears any stack a window holds, and stays under the portalled confirm (1000), which must cover everything.
+   A url overlay's native view still paints above the whole renderer, the toast included. */
 .overlay-notice {
   position: fixed;
   bottom: 22px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 50;
+  z-index: 900;
   max-width: min(560px, calc(100vw - 32px));
   padding: 10px 14px;
   border: 1px solid var(--cc-border-strong);
