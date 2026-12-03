@@ -30,8 +30,7 @@ export interface TabMenuItemSpec {
 }
 
 /**
- * The items of a tab's own menu. `canStack`: the view can make groups (TabBar has the handler);
- * `canDock`: Move to Terminal panel is offered; `step`: whether Move left / right has somewhere to go
+ * The items of a tab's own menu. `canDock`: Move to Terminal panel is offered; `step`: whether Move left / right has somewhere to go
  * (by strip entries: a member's menu moves its whole group). Room, toggles and share are listed
  * whenever the view's controls have them: they draw nothing for a tab with no entries of their kind.
  */
@@ -39,7 +38,7 @@ export function tabMenuItems(
   tab: TabInfo,
   groups: readonly TabGroup[],
   controls: TabControls,
-  opts: { canStack: boolean; canDock: boolean; step: { left: boolean; right: boolean } }
+  opts: { canDock: boolean; step: { left: boolean; right: boolean } }
 ): TabMenuItemSpec[] {
   const items: TabMenuItemSpec[] = []
   const has = (id: Parameters<TabControls['menu']['has']>[0]): boolean => controls.menu.has(id)
@@ -52,7 +51,7 @@ export function tabMenuItems(
   // Grouping is the owner's (an arrangement, like the group items): a member gets Ungroup, a plain
   // pane tab Group ▸ (to make or join a tab group; a split is joined with Split ▸).
   if (controls.groupMenu && group) items.push({ id: 'ungroup' })
-  else if (controls.groupMenu && opts.canStack && isPaneKind(tab.kind)) items.push({ id: 'group' })
+  else if (controls.groupMenu && isPaneKind(tab.kind)) items.push({ id: 'group' })
   if (opts.canDock && (tab.kind === 'shell' || tab.kind === 'command')) items.push({ id: 'dock' })
   for (const id of ['room', 'toggles', 'share', 'flag', 'close'] as const) if (has(id)) items.push({ id })
   return items
