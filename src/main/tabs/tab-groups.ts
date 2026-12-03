@@ -132,6 +132,11 @@ export interface PlaceOpts {
   plugin?: boolean
   /** The plugin the open is for (HostApi's checked host plugin, never a payload's), whose `panesPerGroup` applies. */
   pluginId?: string
+  /**
+   * `createInto` only: the name for the tab group when this open makes it (a plain anchor). HostApi checked it; a
+   * group that already exists keeps its own name (or none): a plugin never renames the person's group.
+   */
+  groupName?: string
 }
 
 interface ProjectGroups {
@@ -425,7 +430,8 @@ export class TabGroups {
    * placed, the tab staying plain: the anchor closed meanwhile, is in a split, in the Terminal panel or not a pane, or
    * its stack is full. No size check: a stack's members are never side by side. Only plugins reach this, with
    * `{ plugin: true }` (pinned by no-plugin-group-edits.test.ts; without it nothing is placed): the person's Group ▸ is
-   * `stack`, on tabs that already exist.
+   * `stack`, on tabs that already exist. `opts.groupName` names the stack in the same snapshot, only when this open
+   * made it; appended to a stack that exists, the name is ignored, and a name the rule refuses leaves it unnamed.
    */
   createInto<T extends { id: string } | null>(
     projectId: string,
@@ -444,7 +450,13 @@ export class TabGroups {
       if (group && !isStack(group)) return { tab, placed: false }
       const result = group ? stackJoin(groups, order, tab.id, group.id) : stackWith(groups, order, anchor, tab.id, { mint: this.mint })
       if (!result.ok) return { tab, placed: false }
-      this.apply(projectId, result.groups, order, result.order)
+      let next = result.groups
+      if (!group && opts.groupName !== undefined) {
+        const made = groupOf(next, anchor)
+        const named = made ? rename(next, made.id, opts.groupName) : undefined
+        if (named?.ok) next = named.groups
+      }
+      this.apply(projectId, next, order, result.order)
       return { tab, placed: true }
     })
   }

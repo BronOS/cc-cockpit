@@ -33,6 +33,15 @@ describe('besideOf with into', () => {
     expect(besideOf('sessions.open', { beside: 't1', side: 'down' })).toEqual({ beside: 't1', side: 'down' })
   })
 
+  it('passes groupName with into, trimmed; refuses it without into or against the group name rule', () => {
+    expect(besideOf('rooms.open', { into: 't1', groupName: '  Build it ' })).toEqual({ into: 't1', groupName: 'Build it' })
+    expect(() => besideOf('rooms.open', { groupName: 'Team' })).toThrow('rooms.open: groupName needs into')
+    expect(() => besideOf('sessions.open', { beside: 't1', groupName: 'Team' })).toThrow('sessions.open: groupName needs into')
+    expect(() => besideOf('rooms.open', { into: 't1', groupName: 3 })).toThrow('rooms.open: groupName must be a string')
+    expect(() => besideOf('rooms.open', { into: 't1', groupName: ' ' })).toThrow('rooms.open: groupName: name must not be empty')
+    expect(() => besideOf('rooms.open', { into: 't1', groupName: 'x'.repeat(61) })).toThrow('rooms.open: groupName: name is longer than 60 characters')
+  })
+
   it('refuses into with beside or side, and a bad into, naming the method', () => {
     expect(() => besideOf('sessions.open', { into: 't1', beside: 't2' })).toThrow('sessions.open: into cannot go with beside or side')
     expect(() => besideOf('sessions.openShell', { into: 't1', side: 'down' })).toThrow('sessions.openShell: into cannot go with beside or side')
@@ -53,6 +62,14 @@ describe('ctx.sessions opens with into', () => {
       { method: 'sessions.openShell', params: { pluginId: 'example.team', into: 'lead' } },
       { method: 'sessions.openCommand', params: { pluginId: 'example.team', argv: ['glow'], into: 'lead' } }
     ])
+  })
+
+  it('sends groupName with into on each open', async () => {
+    const { sessions, calls } = harness()
+    await sessions.openShell({ into: 'lead', groupName: 'Build it' })
+    expect(calls).toEqual([{ method: 'sessions.openShell', params: { pluginId: 'example.team', into: 'lead', groupName: 'Build it' } }])
+    await expect(sessions.open({ groupName: 'Build it' })).rejects.toThrow('sessions.open: groupName needs into')
+    expect(calls).toHaveLength(1)
   })
 
   it('a bad into rejects before any round trip', async () => {
