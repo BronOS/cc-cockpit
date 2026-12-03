@@ -143,6 +143,9 @@ test('header slots: start after the title, Discuss, labelled, a divider, icons i
   expect(await x('[data-button-id="done"]')).toBeLessThan(await x('[data-button-id="read"]'))
   expect(await x('[data-button-id="more"]')).toBeLessThan(await x('.overlay-close'))
 
+  // A title with no titleStyle stays bold.
+  await expect(header.locator('.overlay-title')).not.toHaveAttribute('data-title-style')
+  expect(await header.locator('.overlay-title').evaluate((e) => getComputedStyle(e).fontWeight)).toBe('600')
   // Icon only: the label is the tooltip and the accessible name, no visible text.
   const read = header.getByRole('button', { name: 'Mark read' })
   await expect(read).toHaveAttribute('title', 'Mark read')
@@ -202,6 +205,21 @@ test('toggles and the switch: pressed state, one segmented control, Discuss the 
     'divider:close',
     'overlay-close'
   ])
+  // The title names the source (titleStyle 'source'): small and subtle, not the bold of an item's title.
+  const title = header.locator('.overlay-title')
+  await expect(title).toHaveText('◆ Jira')
+  await expect(title).toHaveAttribute('data-title-style', 'source')
+  expect(await title.evaluate((e) => [getComputedStyle(e).fontSize, getComputedStyle(e).fontWeight])).toEqual(['12px', '400'])
+  expect(
+    await title.evaluate((e) => {
+      const probe = document.createElement('span')
+      probe.style.color = 'var(--cc-fg-subtle)'
+      e.append(probe)
+      const subtle = getComputedStyle(probe).color
+      probe.remove()
+      return getComputedStyle(e).color === subtle
+    })
+  ).toBe(true)
   // Pressed reads in the text colour too (the accent), not only a faint fill.
   const color = (sel: string): Promise<string> => header.locator(sel).evaluate((e) => getComputedStyle(e).color)
   const accent = await header.locator('.overlay-discuss-main').evaluate((e) => getComputedStyle(e).backgroundColor)

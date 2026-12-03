@@ -1130,6 +1130,18 @@ describe('overlay.open', () => {
     expect(last.results).toEqual([{ kind: 'dismissed' }])
   })
 
+  it("forwards the spec's titleStyle to the manager, which shows it and refuses another value", async () => {
+    const call = hostA()
+    const t = track(call('overlay.open', { pluginId: 'a.one', spec: { kind: 'url', url: 'https://example.com/s', title: '✉ Gmail', titleStyle: 'source' } }))
+    await waitOpen(WIN_A, 1)
+    expect(overlays.infos(WIN_A)[0]!.titleStyle).toBe('source')
+    overlays.close(WIN_A, overlays.infos(WIN_A)[0]!.id)
+    await settled(t)
+    await expect(call('overlay.open', { pluginId: 'a.one', spec: { kind: 'url', url: 'https://example.com/b', titleStyle: 'big' } })).rejects.toThrow(
+      'titleStyle must be "source"'
+    )
+  })
+
   it('opens http(s) urls only', async () => {
     const call = hostA()
     await expect(call('overlay.open', { pluginId: 'a.one', spec: { kind: 'url', url: 'file:///etc/passwd' } })).rejects.toThrow(

@@ -326,8 +326,9 @@ with full Node access.
   `typeof ctx.overlay.buttons === 'function'` first: an older app has none.
 - Overlay extras, in the spec of any kind: `type: { name, data }` (what the overlay shows: `name` a
   plain noun `^[a-z][a-z0-9-]{0,63}$`, `data` plain JSON of at most 4,096 characters), `buttons` (the
-  opener's own, at most 4), `discuss` (`false` or `{ tabId }`, above) and, for `html` only,
-  `ready: 'load' | 'manual'`. Well-known types, so plugins agree on them: `file` `{ path, mime? }`
+  opener's own, at most 4), `discuss` (`false` or `{ tabId }`, above), `titleStyle: 'source'` (the title names the
+  source, "✉ Gmail", not the item: drawn small and subtle, your page shows the item's heading; any other value throws,
+  an older app ignores it) and, for `html` only, `ready: 'load' | 'manual'`. Well-known types, so plugins agree on them: `file` `{ path, mime? }`
   (`path` relative to the project folder; the editor adds Edit, the reviewer's file reviews have it) and
   `inbox-item` `{ source, id, closeOnAction? }` (`source` is the providing plugin's id; Discuss names it
   `Item: <source> <id>`; `closeOnAction: false`, set from the Inbox's switch, asks a source's Mark read and Done

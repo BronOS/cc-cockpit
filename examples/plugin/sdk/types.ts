@@ -267,6 +267,12 @@ export interface OverlayExtras {
    * button on this overlay. Absent: shown for an overlay with a `type` or an `onDiscuss` handler.
    */
   discuss?: { tabId?: string } | false
+  /**
+   * `'source'`: the title names where the item comes from ("✉ Gmail", "◆ Jira"), not the item, and the header draws
+   * it small and subtle (your page shows the item's own heading). Absent: the title in bold. Any other value throws.
+   * An older app ignores the key, so send it always.
+   */
+  titleStyle?: 'source'
 }
 
 /** A button in an overlay's toolbar. `id` 1-40 of `A-Z a-z 0-9 . _ -`; `label` 1-40 characters of plain text. */

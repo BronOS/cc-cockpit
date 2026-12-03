@@ -2750,6 +2750,7 @@ function infoOf(id: string, spec: OverlaySpec, pluginId: string | undefined): Ov
   const size = spec.size ?? 'default'
   const info: OverlayInfo = { ...infoBody(id, spec), size, loading: true }
   if (spec.buttons && spec.buttons.length > 0) info.buttons = buttonInfos(spec.buttons, pluginId)
+  if (spec.titleStyle !== undefined) info.titleStyle = spec.titleStyle
   return info
 }
 

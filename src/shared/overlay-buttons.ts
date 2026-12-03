@@ -89,7 +89,16 @@ export interface CleanOverlayExtras {
   discuss?: false | { tabId?: string }
   /** The overlay's notes key (shared/design.md §3), as the opener gave it: main namespaces it with the opener's plugin. */
   notes?: { key: string }
+  /** How the header draws the title: `'source'`, small and subtle (it names where the item comes from); absent, bold. */
+  titleStyle?: OverlayTitleStyle
 }
+
+/**
+ * `'source'`: the title names the source ("✉ Gmail", "◆ Jira"), not the item, which the page shows itself; the header
+ * draws it small and subtle so the item's own heading is not said twice. An older app drops the key with the others it
+ * does not know (main's parse keeps only known keys, host-api forwards a fixed list), so a plugin may always send it.
+ */
+export type OverlayTitleStyle = 'source'
 
 /** What the caller knows about the opener beyond the spec (main's own word, never the spec's). */
 export interface OverlayExtrasContext {
@@ -202,6 +211,10 @@ export function parseOverlayExtras(s: Record<string, unknown>, kind: string, con
       }
       out.discuss = tabId === undefined ? {} : { tabId }
     }
+  }
+  if (s.titleStyle !== undefined) {
+    if (s.titleStyle !== 'source') fail('titleStyle must be "source"')
+    out.titleStyle = s.titleStyle
   }
   // Fail closed (00 contract): any doubt refuses the whole open, never an overlay opened without its notes, whose
   // page would then lose what the person writes.

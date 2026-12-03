@@ -11,7 +11,8 @@
 //            a labelled and an icon button to that type. Clicks are told as `slot <id> clicked`.
 //   switch   an html overlay of the type `e2e-switch`: the opener's `start` toggle "Issue" (pressed) and a labelled
 //            toggle "Ask" that a click flips through setButtons; test.typebuttons adds the toggle "The mail" (not
-//            pressed) as a `start` button, so the two halves draw as one segmented control.
+//            pressed) as a `start` button, so the two halves draw as one segmented control. Its title is a source's
+//            name (`titleStyle: 'source'`).
 exports.activate = (ctx) => {
   let manual = null
   ctx.commands.register('manual', () => {
@@ -74,7 +75,8 @@ exports.activate = (ctx) => {
     const handle = ctx.overlay.start({
       kind: 'html',
       file: 'page.html',
-      title: 'Switch',
+      title: '◆ Jira',
+      titleStyle: 'source',
       type: { name: 'e2e-switch', data: { id: 'w1' } },
       buttons: buttons()
     })

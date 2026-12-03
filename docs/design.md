@@ -782,7 +782,9 @@ Ownership: only the plugin whose host opened the overlay can post to it or hear 
 overlay up by its own plugin and handle).
 
 **Overlay toolbar** (`OverlayToolbar.tsx`, design-next §3). One header row on every overlay kind, left to right:
-the title (as wide as its text, ellipsis, full text in the tooltip), the `start` buttons, a spacer, Discuss with
+the title (as wide as its text, ellipsis, full text in the tooltip; bold, or small and subtle with the spec's
+`titleStyle: 'source'`, for a title that names the source, "✉ Gmail", while the page names the item; an older app
+drops the key), the `start` buttons, a spacer, Discuss with
 Claude, the buttons with no slot (labelled), "…" when buttons folded, a divider, the `icon` buttons (icon only, the
 label as tooltip and accessible name; one whose icon fails to draw shows its label), and ✕ on the side the tab
 close side setting names (first, before the title, when it is the left). The buttons are the opener's (`buttons` in
