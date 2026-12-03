@@ -24,17 +24,17 @@
 //   sessions.rename { pluginId, tabId, name }  -> null           name (1-60 chars, no control/bidi/format chars) or
 //                                                                null for Claude's title; a tab of THIS project
 //   sessions.send   { pluginId, tabId, text }  -> SendResult     a tab of THIS project, through the gate
-//   sessions.open   { pluginId, cwd?, prompt?, focus?, model?, effort?, beside?, side?, into? } -> { tabId, placed? }
+//   sessions.open   { pluginId, cwd?, prompt?, focus?, model?, effort?, beside?, side?, into?, groupName? } -> { tabId, placed? }
 //                                                                a new Claude tab in this project;
 //                                                                `focus: true` selects it in the window
-//   sessions.openShell { pluginId, cwd?, focus?, beside?, side?, into? } -> { tabId, placed? }  a plain shell tab
+//   sessions.openShell { pluginId, cwd?, focus?, beside?, side?, into?, groupName? } -> { tabId, placed? }  a plain shell tab
 //   tabToggles.setBusy { pluginId, tabId, toggleId, busy } -> boolean   the marker pulses; only where the person
 //                                                                switched that toggle on (false: ignored)
 //   tabToggles.setUnavailable { pluginId, toggleId, reason } -> null   greys the menu item in this window (null clears)
 //                                                                in this project, the person's "+" > shell:
 //                                                                no command, argv or env from the plugin;
 //                                                                the open budget
-//   sessions.openCommand { pluginId, argv, cwd?, title?, focus?, beside?, side?, into? } -> { tabId, placed? }
+//   sessions.openCommand { pluginId, argv, cwd?, title?, focus?, beside?, side?, into?, groupName? } -> { tabId, placed? }
 //                                                                a command tab in this project running
 //                                                                `argv` with no shell, marked with the
 //                                                                plugin; the open budget
@@ -42,7 +42,9 @@
 //                                                                placed beside a tab of THIS window (split
 //                                                                groups, D7), fails soft to a plain tab;
 //                                                                `into` instead: the new tab joins that
-//                                                                tab's tab group, never selected
+//                                                                tab's tab group, never selected;
+//                                                                `groupName` names the group only when
+//                                                                that open makes it
 //   badge           { pluginId, panelId, value}-> null           a panel the plugin itself declares
 //   panels.show     { pluginId, panelId }      -> null           a panel the plugin itself declares (any kind)
 //   panels.header   { pluginId, panelId, header } -> null        the title bar of a panel the plugin itself
@@ -156,7 +158,7 @@
 //   rooms.delete     { pluginId, id }          -> null            the owner is main's (the plugin this host runs,
 //   rooms.open      { pluginId, id, name, coordinator?, cwd?,     the project it was spawned for), another
 //                     prompt?, model?, effort?, beside?, side?,   plugin's or window's room is "no such room";
-//                     into? }
+//                     into?, groupName? }
 //                     -> { tabId, placed? }
 //   rooms.invite    { pluginId, id, name, coordinator? } -> { code, expiresAt }   open is sessions.open (its
 //   rooms.members   { pluginId, id }           -> RoomMember[]    checks and its budget) plus the membership;
@@ -353,7 +355,8 @@ export const MAX_SENDS_PER_WINDOW = DEFAULT_PLUGIN_LIMITS.sendsPerMinute
  * of the host's own window (looked up before the open budget is spent), `side` its edge. `view` is
  * the origin view (a hint: where `focus: true` shows the group), never trusted for anything else.
  * Or `into`: a tab of the host's own window whose tab group the new tab joins (or which becomes one with it), looked
- * up the same way; a placed `into` is never selected anywhere, so it carries no view.
+ * up the same way; a placed `into` is never selected anywhere, so it carries no view. `groupName` (checked, trimmed)
+ * names the group only when this open makes it (a plain anchor): never a rename of a group that exists.
  */
 export type PluginPlacement =
   | {
@@ -363,7 +366,7 @@ export type PluginPlacement =
       pluginId: string
       view?: ViewId
     }
-  | { into: string; pluginId: string }
+  | { into: string; pluginId: string; groupName?: string }
 
 /**
  * ctx.sessions.open per plugin: each one starts a `claude` process. The default; the person's `opensPerMinute` limit
@@ -1894,7 +1897,7 @@ export class HostApi {
    * before the shared open budget is spent, then the spawn in the host's own window.
    */
   private async openClaude(what: string, plugin: HostApiPlugin, options: Record<string, unknown>, meta?: RpcMeta): Promise<OpenResult> {
-    const { cwd, prompt, focus, model, effort, env, beside, side, into } = options
+    const { cwd, prompt, focus, model, effort, env, beside, side, into, groupName } = options
     if (cwd !== undefined && typeof cwd !== 'string') throw new Error(`${what}: cwd must be a string`)
     if (focus !== undefined && typeof focus !== 'boolean') throw new Error(`${what}: focus must be a boolean`)
     // Closed lists (shared/session-options.ts), checked before the budget is spent; the values end up
@@ -1927,7 +1930,7 @@ export class HostApi {
         throw new Error(`${what}: prompt: ${errorText(err)}`, { cause: err })
       }
     }
-    const place = this.placement(what, plugin, { beside, side, into }, meta)
+    const place = this.placement(what, plugin, { beside, side, into, groupName }, meta)
     // One budget for every open of the plugin (sessions.open, openShell, openCommand, rooms.open).
     if (!this.opens.take(plugin.id)) {
       throw new Error(`${what}: ${capHit(this.opens.limit(plugin.id), 'tabs', 'opensPerMinute')}`)
@@ -1965,7 +1968,7 @@ export class HostApi {
    */
   private async openShell(params: unknown, meta?: RpcMeta): Promise<OpenResult> {
     this.alive()
-    const { pluginId, cwd, focus, beside, side, into } = (params ?? {}) as Record<string, unknown>
+    const { pluginId, cwd, focus, beside, side, into, groupName } = (params ?? {}) as Record<string, unknown>
     const plugin = this.plugin(pluginId, 'sessions.openShell')
     if (cwd !== undefined && typeof cwd !== 'string') throw new Error('sessions.openShell: cwd must be a string')
     if (focus !== undefined && typeof focus !== 'boolean') throw new Error('sessions.openShell: focus must be a boolean')
@@ -1976,7 +1979,7 @@ export class HostApi {
     } catch (err) {
       throw new Error(`sessions.openShell: ${errorText(err)}`, { cause: err })
     }
-    const place = this.placement('sessions.openShell', plugin, { beside, side, into }, meta)
+    const place = this.placement('sessions.openShell', plugin, { beside, side, into, groupName }, meta)
     if (!this.opens.take(plugin.id)) {
       throw new Error(`sessions.openShell: ${capHit(this.opens.limit(plugin.id), 'tabs', 'opensPerMinute')}`)
     }
@@ -2012,10 +2015,10 @@ export class HostApi {
   private placement(
     method: string,
     plugin: HostApiPlugin,
-    asked: { beside: unknown; side: unknown; into: unknown },
+    asked: { beside: unknown; side: unknown; into: unknown; groupName: unknown },
     meta: RpcMeta | undefined
   ): PluginPlacement | undefined {
-    const { beside, side, into } = asked
+    const { beside, side, into, groupName } = asked
     if (into !== undefined) {
       // A tab is in a tab group or in a split, never both: `into` goes alone. The anchor is checked as `beside`'s,
       // before the budget; whether the tab joins (the anchor closed meanwhile, is in a split, the group is full) is
@@ -2023,9 +2026,19 @@ export class HostApi {
       if (beside !== undefined || side !== undefined) throw new Error(`${method}: into cannot go with beside or side`)
       if (typeof into !== 'string' || into.length === 0 || into.length > 128) throw new Error(`${method}: into must be a tab id`)
       if (!this.deps.hasTab) throw new Error(`${method}: into is not available`)
+      // The group name rule is the tab name rule (shared/tab-groups.ts checkGroupName is checkSessionName), checked
+      // here before the budget; TabGroups uses it only when this open makes the group, never renaming one that exists.
+      let name: string | undefined
+      if (groupName !== undefined) {
+        if (typeof groupName !== 'string') throw new Error(`${method}: groupName must be a string`)
+        const checked = checkSessionName(groupName)
+        if (!checked.ok || checked.value === null) throw new Error(`${method}: groupName: ${checked.ok ? 'name must not be empty' : checked.reason}`)
+        name = checked.value
+      }
       if (!this.deps.hasTab(this.scope.projectId, into)) throw new Error(`${method}: into: no such tab in this window`)
-      return { into, pluginId: plugin.id }
+      return { into, pluginId: plugin.id, ...(name !== undefined ? { groupName: name } : {}) }
     }
+    if (groupName !== undefined) throw new Error(`${method}: groupName needs into`)
     if (beside === undefined) {
       if (side !== undefined) throw new Error(`${method}: side needs beside`)
       return undefined
@@ -2209,7 +2222,7 @@ export class HostApi {
    */
   private async openCommand(params: unknown, meta?: RpcMeta): Promise<OpenResult> {
     this.alive()
-    const { pluginId, argv, cwd, title, focus, beside, side, into } = (params ?? {}) as Record<string, unknown>
+    const { pluginId, argv, cwd, title, focus, beside, side, into, groupName } = (params ?? {}) as Record<string, unknown>
     const plugin = this.plugin(pluginId, 'sessions.openCommand')
     const checked = checkCommandArgv(argv)
     if (!checked.ok) throw new Error(`sessions.openCommand: ${checked.reason}`)
@@ -2230,7 +2243,7 @@ export class HostApi {
     } catch (err) {
       throw new Error(`sessions.openCommand: ${errorText(err)}`, { cause: err })
     }
-    const place = this.placement('sessions.openCommand', plugin, { beside, side, into }, meta)
+    const place = this.placement('sessions.openCommand', plugin, { beside, side, into, groupName }, meta)
     if (!this.opens.take(plugin.id)) {
       throw new Error(`sessions.openCommand: ${capHit(this.opens.limit(plugin.id), 'tabs', 'opensPerMinute')}`)
     }
@@ -3593,7 +3606,7 @@ export class HostApi {
    */
   private async roomsOpen(params: unknown, meta?: RpcMeta): Promise<OpenResult> {
     this.alive()
-    const { pluginId, id, name, coordinator, cwd, prompt, model, effort, env, beside, side, into } = (params ?? {}) as Record<string, unknown>
+    const { pluginId, id, name, coordinator, cwd, prompt, model, effort, env, beside, side, into, groupName } = (params ?? {}) as Record<string, unknown>
     const plugin = this.plugin(pluginId, 'rooms.open')
     const rooms = this.deps.rooms
     if (!rooms) throw new Error('rooms.open: rooms are not available')
@@ -3607,7 +3620,7 @@ export class HostApi {
     } catch (err) {
       throw withMethod('rooms.open', err)
     }
-    const tab = await this.openClaude('rooms.open', plugin, { cwd, prompt, model, effort, env, beside, side, into }, meta)
+    const tab = await this.openClaude('rooms.open', plugin, { cwd, prompt, model, effort, env, beside, side, into, groupName }, meta)
     try {
       // Again: the plugin may have been switched off while the tab was starting, and the sweep then found no member.
       const why = this.deps.roomsOff?.(owner)

@@ -1143,6 +1143,43 @@ describe('tab groups (stacks) in main', () => {
     expect(t.groups.createInto('p', 'a', () => null, { plugin: true }).placed).toBe(false)
   })
 
+  it('createInto: groupName names the stack the open makes, in the same snapshot; never an existing stack; plain ignores it', () => {
+    const t = stackSetup(['a', 'b', 'c', 'd', 'e'])
+    const open = (anchor: string, id: string, groupName?: string): boolean => {
+      t.orders.get('p')!.push(id)
+      return t.groups.createInto('p', anchor, () => ({ id }), { plugin: true, pluginId: 'x.y', ...(groupName !== undefined ? { groupName } : {}) }).placed
+    }
+    const nameOf = (tab: string): string | undefined => t.groups.groupsOf('p').find((g) => leavesOf(g.root).includes(tab))?.name
+    const n = t.published.length
+    expect(open('a', 'n1', 'Checkout')).toBe(true)
+    // One snapshot: the stack and its name together, never an unnamed group first.
+    expect(t.published).toHaveLength(n + 1)
+    expect(t.published.at(-1)!.groups.find((g) => leavesOf(g.root).includes('n1'))!.name).toBe('Checkout')
+    // Appended to a stack that exists: its name stays.
+    expect(open('n1', 'n2', 'Other')).toBe(true)
+    expect(nameOf('n2')).toBe('Checkout')
+    // The person's stack with no name stays unnamed; one the person named keeps that name.
+    expect(t.groups.stack('p', { tabId: 'b', with: 'c' }).ok).toBe(true)
+    expect(open('b', 'n3', 'Team')).toBe(true)
+    expect(nameOf('n3')).toBeUndefined()
+    const bc = t.groups.groupsOf('p').find((g) => leavesOf(g.root).includes('b'))!
+    expect(t.groups.rename('p', bc.id, 'Mine').ok).toBe(true)
+    expect(open('c', 'n4', 'Team')).toBe(true)
+    expect(nameOf('n4')).toBe('Mine')
+    // Not placed (the anchor is in a split): no group made, nothing named.
+    expect(t.groups.place('p', { tabId: 'e', at: 'd', edge: 'right' }).ok).toBe(true)
+    const before = structuredClone(t.groups.groupsOf('p'))
+    expect(open('d', 'n5', 'Team')).toBe(false)
+    expect(t.groups.groupsOf('p')).toEqual(before)
+    // A name the rule refuses (HostApi refuses it first): the stack is made, unnamed.
+    expect(open('n5', 'n6', '   ')).toBe(true)
+    expect(nameOf('n6')).toBeUndefined()
+    // No name asked: unnamed, as before.
+    t.orders.get('p')!.push('n7')
+    expect(open('n7', 'n8')).toBe(true)
+    expect(nameOf('n8')).toBeUndefined()
+  })
+
   it('a split member in main: join order, resize, a pane’s close, Ungroup split and a split joining whole', () => {
     const docked = new Set<string>()
     const t = stackSetup(['a', 'b', 'c', 'x', 'y', 'd', 'n'], { docked })
@@ -1208,6 +1245,28 @@ describe('tab groups (stacks) in main', () => {
     expect(t.stacks()[1]).toEqual([undefined, ['b', 'x', 'y']])
   })
 
+  it('a pane leaving a split member that stays: docked or moved into another group elsewhere, the pane that took its space; Ungrouped, it stays', () => {
+    const docked = new Set<string>()
+    const t = stackSetup(['a', 'b', 'x', 'y', 'c', 'd'], { docked })
+    t.groups.stack('p', { tabId: 'a', with: 'b' })
+    expect(t.groups.place('p', { tabId: 'x', at: 'b', edge: 'right' }).ok).toBe(true)
+    expect(t.groups.place('p', { tabId: 'y', at: 'x', edge: 'down' }).ok).toBe(true)
+    expect(t.groups.place('p', { tabId: 'c', at: 'd', edge: 'right' }).ok).toBe(true)
+    expect(membersOf(t.groups.groupsOf('p')[0]!).map(leavesOf)).toEqual([['a'], ['b', 'x', 'y']])
+    // y moved into the split [d, c] from another view: x took its space in the member.
+    expect(t.groups.place('p', { tabId: 'y', at: 'c', edge: 'down' }).ok).toBe(true)
+    expect(t.successors.at(-1)).toEqual({ y: ['x'] })
+    // A guest that cannot see x: on its page the member was [b, y] and b took y's space.
+    expect(Object.fromEntries(t.changes.at(-1)!((tab) => tab !== 'x'))).toEqual({ y: ['b'] })
+    // x moved to the Terminal panel (the dock path's remove): b took its space.
+    expect(t.groups.remove('p', 'x', { docking: true }).ok).toBe(true)
+    expect(t.successors.at(-1)).toEqual({ x: ['b'] })
+    // Ungrouped elsewhere while the member stays: the tab stays shown, no entry.
+    expect(t.groups.place('p', { tabId: 'x', at: 'b', edge: 'right' }).ok).toBe(true)
+    expect(t.groups.remove('p', 'x').ok).toBe(true)
+    expect(t.successors.at(-1)).toEqual({})
+  })
+
   it('names the candidates by the snapshots’ shape: the stack still there or the tab gone; a gone stack keeps an open tab', () => {
     const docked = new Set<string>()
     const t = stackSetup(['a', 'b', 'c', 'd', 'e'], { docked })
@@ -1233,11 +1292,12 @@ describe('tab groups (stacks) in main', () => {
     docked.add('d')
     t.groups.sync('p')
     expect(t.successors.at(-1)).toEqual({ d: ['c', 'a'] })
-    // A pane of a split member closing: the split rule inside the member, no successor; its departed panes are the
-    // rest of that member (c, now a tab member), by the view's most recently used.
+    // A pane of a split member closing: the split rule inside the member, the pane that took its space (c, now a tab
+    // member, as the page's selectionAfterSnapshot); its departed panes are the rest of that member, by the view's most
+    // recently used, and the other members' panes for a view that sees none of them.
     t.groups.tabClosed('e')
-    expect(t.successors.at(-1)).toEqual({})
-    expect(t.groups.departure('e')).toEqual({ panes: ['c'], ordered: false })
+    expect(t.successors.at(-1)).toEqual({ e: ['c'] })
+    expect(t.groups.departure('e')).toEqual({ panes: ['c'], ordered: false, fallback: ['a'] })
     // Ungroup all: every member keeps showing itself.
     const u = stackSetup(['a', 'b', 'c'])
     u.groups.stack('p', { tabId: 'a', with: 'b' })

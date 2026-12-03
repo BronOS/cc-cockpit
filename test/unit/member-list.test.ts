@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionDetail, TabInfo } from '../../src/shared/ipc'
 import type { TabGroup } from '../../src/shared/tab-groups'
-import { currentWord, memberListHeader, memberRows, memberStatusWords, memberRowName } from '../../src/renderer/tabs/member-list'
+import { currentWord, isHeading, memberListHeader, memberRows, memberStatusWords, memberRowName, splitHeadingName, type MemberRow } from '../../src/renderer/tabs/member-list'
 
 const row = (id: string, members: string[]): TabGroup['root'] => ({
   id: `${id}-root`,
@@ -13,6 +13,9 @@ const stack = (members: string[], name?: string): TabGroup =>
   ({ id: 'g', root: row('g', members), kind: 'stack', ...(name !== undefined ? { name } : {}) })
 const split = (members: string[], name?: string): TabGroup => ({ id: 's', root: row('s', members), ...(name !== undefined ? { name } : {}) })
 const detail = (status: SessionDetail['status'], extra: Partial<SessionDetail> = {}): SessionDetail => ({ status, queue: [], ...extra }) as unknown as SessionDetail
+
+/** The member rows of a list, its split headings left out. */
+const plain = (rows: ReturnType<typeof memberRows>): MemberRow[] => rows.filter((r): r is MemberRow => !isHeading(r))
 
 describe('memberListHeader', () => {
   it('names a tab group by its label, quoted', () => {
@@ -54,7 +57,7 @@ describe('memberRows', () => {
   ])
 
   it('one row per member in member order, the current one marked, each with its own marks', () => {
-    const rows = memberRows(stack(['b', 'a', 'c']), tabs, 'a', sessions, null)
+    const rows = plain(memberRows(stack(['b', 'a', 'c']), tabs, 'a', sessions, null))
     expect(rows.map((r) => r.tabId)).toEqual(['b', 'a', 'c'])
     expect(rows.map((r) => r.current)).toEqual([false, true, false])
     const [b, a, c] = rows
@@ -65,7 +68,7 @@ describe('memberRows', () => {
   })
 
   it('leaves out a member this view cannot see', () => {
-    expect(memberRows(split(['a', 'x']), tabs, 'a', sessions, null).map((r) => r.tabId)).toEqual(['a'])
+    expect(plain(memberRows(split(['a', 'x']), tabs, 'a', sessions, null)).map((r) => r.tabId)).toEqual(['a'])
   })
 })
 
@@ -94,40 +97,33 @@ const withSplit = (name?: string): TabGroup => ({
   }
 })
 
-describe('a split member row', () => {
+describe('a split member in the list', () => {
   const tabs: TabInfo[] = ['a', 'b', 'c', 'd'].map((id) => ({ id, kind: 'claude', cwd: '/', gen: 1 }))
   const named = (id: string, status: SessionDetail['status']) => [id, detail(status, { title: `T${id}` })] as const
 
-  it('one row "B + C" for the split, standing for its first pane, with its most urgent pane\'s status named', () => {
+  it('is a "Split" heading for the member, then one row per pane, each with its own status and marks', () => {
+    const marked = tabs.map((t) => (t.id === 'c' ? { ...t, unseen: true as const } : t))
     const sessions = new Map([named('a', 'waiting'), named('b', 'working'), named('c', 'needs-permission'), named('d', 'waiting')])
-    const rows = memberRows(withSplit(), tabs, 'c', sessions, null)
-    expect(rows.map((r) => r.tabId)).toEqual(['a', 'b', 'd'])
-    expect(rows[1]).toMatchObject({
-      label: 'Tb + Tc',
-      status: 'needs-permission',
-      statusWords: 'needs permission (Tc)',
-      current: true,
-      split: { node: 'sm', panes: ['b', 'c'], lead: 'c' }
-    })
+    const rows = memberRows(withSplit(), marked, 'c', sessions, null)
+    expect(rows.map((r) => (isHeading(r) ? `split:${r.heading.node}` : r.tabId))).toEqual(['a', 'split:sm', 'b', 'c', 'd'])
+    const heading = rows[1]!
+    expect(isHeading(heading) && heading).toMatchObject({ heading: { node: 'sm', panes: ['b', 'c'] }, label: 'Tb + Tc', current: true })
+    expect(isHeading(heading) && splitHeadingName(heading, 'shown')).toBe('Split Tb + Tc, shown')
+    expect(rows[2]).toMatchObject({ tabId: 'b', inSplit: 'sm', statusWords: 'working', current: false })
+    expect(rows[3]).toMatchObject({ tabId: 'c', inSplit: 'sm', statusWords: 'needs permission', current: true, unseen: true })
+    expect(rows[0]).not.toHaveProperty('inSplit')
   })
 
-  it('says the status plainly when every pane has it', () => {
-    const sessions = new Map([named('b', 'waiting'), named('c', 'waiting')])
-    expect(memberRows(withSplit(), tabs, 'a', sessions, null)[1]).toMatchObject({ statusWords: 'waiting for input', current: false })
+  it('names a heading without the current word when another member is shown', () => {
+    const rows = memberRows(withSplit(), tabs, 'a', new Map([named('b', 'waiting'), named('c', 'waiting')]), null)
+    const heading = rows.find(isHeading)!
+    expect(splitHeadingName(heading, 'shown')).toBe('Split Tb + Tc')
   })
 
-  it("shows a pane's marks once, and its name says the pane", () => {
-    const marked = tabs.map((t) => (t.id === 'c' ? { ...t, unseen: true as const, flag: { color: 'red' as const } } : t))
-    const r = memberRows(withSplit(), marked, 'a', new Map([named('b', 'waiting'), named('c', 'waiting')]), null)[1]!
-    expect(r).toMatchObject({ unseen: true, flag: 'red', markPanes: { flag: 'Tc', unseen: 'Tc' } })
-    expect(memberRowName(r, 'shown')).toBe('Tb + Tc, waiting for input, flagged red on Tc, not seen yet on Tc')
-  })
-
-  it('a split keeps one row per pane', () => {
+  it('a split keeps one plain row per pane, no heading', () => {
     const s: TabGroup = { id: 's', root: { id: 's-root', dir: 'row', children: [{ tab: 'a' }, { tab: 'b' }], sizes: [0.5, 0.5] } }
-    expect(memberRows(s, tabs, 'a', new Map(), null).map((r) => [r.tabId, r.split])).toEqual([
-      ['a', undefined],
-      ['b', undefined]
-    ])
+    const rows = memberRows(s, tabs, 'a', new Map(), null)
+    expect(rows.some(isHeading)).toBe(false)
+    expect(rows.map((r) => !isHeading(r) && r.inSplit)).toEqual([undefined, undefined])
   })
 })

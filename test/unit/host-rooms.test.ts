@@ -112,6 +112,15 @@ describe('ctx.rooms (host side)', () => {
     expect(calls).toHaveLength(1)
   })
 
+  it('sends groupName with into (the team’s name for the group the first member makes), with its fast errors', async () => {
+    const { rooms, calls } = harness()
+    await rooms.open('r1', { name: 'bob', into: 'lead', groupName: 'Build it' })
+    expect(calls).toEqual([{ method: 'rooms.open', params: { pluginId: 'example.team', id: 'r1', name: 'bob', into: 'lead', groupName: 'Build it' } }])
+    await expect(rooms.open('r1', { name: 'b', groupName: 'Build it' })).rejects.toThrow('rooms.open: groupName needs into')
+    await expect(rooms.open('r1', { name: 'b', into: 'lead', groupName: '' })).rejects.toThrow('rooms.open: groupName: name must not be empty')
+    expect(calls).toHaveLength(1)
+  })
+
   it('answers what main answered, and void for the calls that return nothing', async () => {
     const { rooms } = harness({ id: 'r1' })
     await expect(rooms.create({ title: 'x' })).resolves.toEqual({ id: 'r1' })

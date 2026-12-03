@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { SessionDetail, TabInfo } from '../../shared/ipc'
 import type { ViewAccess } from '../../shared/views'
 import { rectsOf, type PaneEdge, type PaneRect, type PaneSplit } from '../../shared/tab-groups'
@@ -25,6 +25,8 @@ import { mainPaneFocused } from './panel-keys'
 import { openedByLine, pageTabMarks, tabLabel } from './tab-label'
 import type { SessionRegistry } from './terminal-session'
 import { TerminalView } from './TerminalView'
+import { acquireDrag } from '../zones/shell-layers'
+import { DRAG_THRESHOLD } from './tab-drag'
 
 /** How long a pane waits for its tab before it stops drawing as "Starting…" (design.md §1). */
 const STARTING_MS = 2000
@@ -108,10 +110,17 @@ export function SplitArea(props: {
    * shared. Absent: the owner.
    */
   access?: ViewAccess
+  /**
+   * A pane dragged by its header bar (the owner's arrangement): the pointer's moves (null: cancelled) and
+   * its release, as a strip tab's drag in pane mode. Absent: headers do not drag.
+   */
+  onHeaderDrag?: (tabId: string, point: { x: number; y: number } | null) => void
+  onHeaderDrop?: (tabId: string) => void
 }): React.JSX.Element {
   const { tabs, activeId, view, keysOff, sessions, details } = props
   const access = props.access ?? 'owner'
   const allows = shellAllows(access)
+  const headerDrag = useHeaderDrag(props.onHeaderDrag, props.onHeaderDrop)
   const areaRef = useRef<HTMLDivElement>(null)
   const [area, setArea] = useState<Size>({ width: 0, height: 0 })
   const onArea = props.onArea
@@ -269,7 +278,7 @@ export function SplitArea(props: {
             // the keyboard from the frame just given it, by the press above or the select effect.
             onMouseDown={tab.kind === 'page' ? (e) => e.preventDefault() : undefined}
           >
-            {many && <PaneHeader tab={tab} label={label} detail={detail} asking={asking} focused={focused} />}
+            {many && <PaneHeader tab={tab} label={label} detail={detail} asking={asking} focused={focused} drag={headerDrag?.(tab.id)} />}
             {tab.kind === 'page' ? (
               // A page pane's body is empty: its frame lies over it, in PageTabArea's layer
               // (design-split-pages.md §2), and moves live with a divider (no CSS scaling: a scaled
@@ -371,6 +380,84 @@ export function SplitArea(props: {
   )
 }
 
+/** A pane header's pointer handlers for its drag (useHeaderDrag). */
+interface HeaderDragHandlers {
+  onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => void
+  onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => void
+  onPointerUp: (e: React.PointerEvent<HTMLDivElement>) => void
+  onPointerCancel: (e: React.PointerEvent<HTMLDivElement>) => void
+}
+
+/**
+ * A pane dragged by its header bar to rearrange the split: under the threshold a press stays a click
+ * (the pane's own press picks it); past it the header holds the pointer and every move goes to
+ * `onDrag`, which previews the drop zone as for a strip tab's drag. The release drops (`onDrop`; no zone
+ * under it, nothing happens); Esc or a cancelled pointer ends it with no drop. Esc is taken on the way
+ * down (capture) and goes no further: it must never reach the terminal below, where it would interrupt
+ * a Claude turn. Page frames let the pointer through while it lasts. Absent callbacks (a guest): none.
+ */
+function useHeaderDrag(
+  onDrag: ((tabId: string, point: { x: number; y: number } | null) => void) | undefined,
+  onDrop: ((tabId: string) => void) | undefined
+): ((tabId: string) => HeaderDragHandlers) | undefined {
+  const press = useRef<{ tabId: string; pointerId: number; x: number; y: number; moving: boolean } | null>(null)
+  const [moving, setMoving] = useState<string | null>(null)
+  useEffect(() => (moving === null ? undefined : acquireDrag()), [moving])
+  useEffect(() => {
+    if (moving === null) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      press.current = null
+      setMoving(null)
+      onDrag?.(moving, null)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [moving, onDrag])
+  const handlers = useCallback(
+    (tabId: string): HeaderDragHandlers => ({
+      onPointerDown: (e) => {
+        if (e.button !== 0) return
+        press.current = { tabId, pointerId: e.pointerId, x: e.clientX, y: e.clientY, moving: false }
+        // Held from the press: a quick move leaves the thin header before it passes the threshold, and
+        // the release is seen here wherever it happens, over a terminal or a frame included. A release
+        // without a move is still this header's click.
+        e.currentTarget.setPointerCapture(e.pointerId)
+      },
+      onPointerMove: (e) => {
+        const p = press.current
+        if (!p || p.pointerId !== e.pointerId || !onDrag) return
+        if (!p.moving) {
+          if (Math.abs(e.clientX - p.x) < DRAG_THRESHOLD && Math.abs(e.clientY - p.y) < DRAG_THRESHOLD) return
+          p.moving = true
+          setMoving(p.tabId)
+        }
+        onDrag(p.tabId, { x: e.clientX, y: e.clientY })
+      },
+      onPointerUp: (e) => {
+        const p = press.current
+        if (!p || p.pointerId !== e.pointerId) return
+        press.current = null
+        if (!p.moving) return
+        setMoving(null)
+        onDrop?.(p.tabId)
+      },
+      onPointerCancel: (e) => {
+        const p = press.current
+        if (!p || p.pointerId !== e.pointerId) return
+        press.current = null
+        if (!p.moving) return
+        setMoving(null)
+        onDrag?.(p.tabId, null)
+      }
+    }),
+    [onDrag, onDrop]
+  )
+  return onDrag && onDrop ? handlers : undefined
+}
+
 /**
  * The thin pane header (D8): label, status dot, and "Opened by <plugin>" for a tab a plugin opened,
  * so a look-alike pane cannot pass for another. A waiting or needs-permission state is spelled out
@@ -382,6 +469,8 @@ function PaneHeader(props: {
   detail: SessionDetail | undefined
   asking: string | undefined
   focused: boolean
+  /** Its drag handlers (the owner's arrangement); absent: the header only picks the pane. */
+  drag?: HeaderDragHandlers | undefined
 }): React.JSX.Element {
   const { tab, detail } = props
   // A page tab's plugin is named from TabInfo.page (and its name from TabInfo.pluginName): a page can
@@ -389,7 +478,7 @@ function PaneHeader(props: {
   const by = openedByLine(tab)
   const marks = pageTabMarks(tab)
   return (
-    <div className="pane-header" data-pane-header="" data-focused={props.focused || undefined}>
+    <div className="pane-header" data-pane-header="" data-focused={props.focused || undefined} {...props.drag} {...(props.drag ? { style: { cursor: 'grab' } } : {})}>
       {detail && <StatusDot status={detail.status} {...(detail.tool ? { tool: detail.tool } : {})} />}
       {tab.kind === 'shell' && <ShellGlyph size={12} className="tab-kind" />}
       {tab.kind === 'command' && <CommandGlyph size={12} className="tab-kind" />}

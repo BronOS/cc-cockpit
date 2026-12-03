@@ -29,14 +29,15 @@ import { fullIndexOf, isDocked, stepIndex } from './dock-order'
 import { TerminalPanelContext, type TerminalPanelApi } from './terminal-panel-context'
 import { PanelFocusAsks } from './panel-focus'
 import { mainSelectHandlers, ownerOfFocus, panelCommandHandlers, type KeysOwner } from './panel-keys'
-import { currentMembers, ignoresMainSelect, inStack, paneDropAllowed, paneView, rememberedPane, stripTargets, type PaneView } from '../state/groups-state'
+import { currentMembers, headerDropAllowed, ignoresMainSelect, inStack, paneDropAllowed, paneView, rememberedPane, stripTargets, type PaneView } from '../state/groups-state'
 import { usePrefs } from '../prefs/prefs-store'
 import type { GroupsReply } from '../../shared/ipc'
 import type { TabToggleCatalog } from '../../shared/tab-toggles'
 import { groupOf, isPaneKind, isSplitMember, isStack, leavesOf, memberOf, membersOf, rectsOf, type GroupsSnapshot, type PaneEdge, type StackIntent, type TabGroup } from '../../shared/tab-groups'
 import { autoZoomed, cellEstimate, dragMinShare, edgePreview, edgeZone, equalizeSplits, paneSizeIn, splitFits, splitMemberById, tilingOf, type Size } from './pane-layout'
 import { paneAtPoint } from './SplitArea'
-import { activeTabHandlers, HeldChordKeys, inGroupHandlers, paneCommandHandlers, refusalText, TOO_SMALL_TO_SPLIT, type NewTabKind } from './pane-commands'
+import { splitTargets } from './tab-menu'
+import { activeTabHandlers, HeldChordKeys, inGroupHandlers, paneCommandHandlers, refusalText, splitCapRefusal, TOO_SMALL_TO_SPLIT, type NewTabKind } from './pane-commands'
 import { SplitArea, type PaneDrop } from './SplitArea'
 import { lastSplitChoice, NewPaneMenu, rememberSplitChoice, type NewPaneChoice, type SplitMenu } from './NewPaneMenu'
 import { tabLabel } from './tab-label'
@@ -819,22 +820,29 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
   // Pane mode of a strip drag (TabBar): the edge zone under the pointer, previewed in the area.
   const [paneDrop, setPaneDrop] = useState<PaneDrop | null>(null)
   const paneDropRef = useRef<PaneDrop | null>(null)
-  const dragToPane = (tabId: string, point: { x: number; y: number } | null): void => {
+  // `header`: a pane dragged by its header bar (SplitArea) rather than a strip tab: a pane of a split may
+  // drop within its own split, or out of it onto another pane as a tab drop does.
+  const dragToPane = (tabId: string, point: { x: number; y: number } | null, header = false): void => {
     let next: PaneDrop | null = null
     const s = stateRef.current
     if (point && allows.arrange && isPaneKind(s.tabs.find((t) => t.id === tabId)?.kind)) {
       const hit = paneAtPoint(document.querySelector<HTMLElement>('[data-split-area]'), point.x, point.y)
-      const edge = hit && paneDropAllowed(s.groups, tabId, hit.tabId) ? edgeZone(hit.rect, point) : null
+      const allowed = hit && (header ? headerDropAllowed(s.groups, tabId, hit.tabId) : paneDropAllowed(s.groups, tabId, hit.tabId))
+      const edge = hit && allowed ? edgeZone(hit.rect, point) : null
       if (hit && edge) next = { at: hit.tabId, edge, label: labelOf(hit.tabId) }
     }
     paneDropRef.current = next
     setPaneDrop((d) => (d?.at === next?.at && d?.edge === next?.edge ? d : next))
   }
-  const dropOnPane = (tabId: string): void => {
+  const dropOnPane = (tabId: string, header = false): void => {
     const d = paneDropRef.current
     paneDropRef.current = null
     setPaneDrop(null)
-    if (d) placeTab(tabId, d.at, d.edge, true)
+    if (!d) return
+    // A header's pane keeps the keys only if it had them (its press picked it, so it normally does);
+    // a strip tab dropped is the person's pick of it.
+    const s = stateRef.current
+    placeTab(tabId, d.at, d.edge, !header || (s.activeId === tabId && !s.keysOff))
   }
   /** A group's strip tab clicked with no current member here: its last focused member in this view, else its first. */
   const selectGroup = (groupId: string): void => {
@@ -856,29 +864,33 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
    * A split member's ▾ row: the pane last focused in it in this view (a page-only memory, kept by node
    * id), else its first; the same pane an own close onto that member lands on.
    */
-  const selectMember = (groupId: string, memberId: string): void => {
+  const memberPane = (memberId: string, groupId?: string): string | undefined => {
     const m = splitMemberById(state.groups, memberId)
-    if (!m || m.group.id !== groupId) return
+    if (!m || (groupId !== undefined && m.group.id !== groupId)) return undefined
     const open = (id: string): boolean => state.tabs.some((t) => t.id === id)
     const first = leavesOf(m.member).find(open)
-    if (first) pickTab(rememberedPane(state.groups, state.lastFocus, first, open))
+    return first === undefined ? undefined : rememberedPane(state.groups, state.lastFocus, first, open)
+  }
+  const selectMember = (groupId: string, memberId: string): void => {
+    const pane = memberPane(memberId, groupId)
+    if (pane !== undefined) pickTab(pane)
   }
   /**
    * Ungroup split (a split member's row, or the strip tab's while it shows that split): the whole split
-   * leaves its tab group, a split of its own after the group's block. The person's own edit: a view
-   * showing one of its panes keeps showing it, with its keys, as for a pane's Ungroup.
+   * leaves its tab group, a split of its own after the group's block. The person's own edit, whatever
+   * this view shows: a pane of that split stays shown with its keys, as for a pane's Ungroup, and so
+   * does another member (the group dissolving under it, when the split was its one other member).
    */
   const ungroupSplit = (groupId: string, memberId: string): void => {
     if (!allows.arrange) return
     const m = splitMemberById(stateRef.current.groups, memberId)
     if (!m || m.group.id !== groupId) return
-    const active = stateRef.current.activeId
-    const shown = active !== null && leavesOf(m.member).includes(active) ? active : undefined
-    if (shown) intents.current.set(shown, 'stay')
-    const resend = shown ? keptShown(shown) : () => {}
-    void groupEdit(window.cockpit.invoke('groups.remove', { member: memberId }), shown).then((r) => {
-      if (!r.ok || !shown) return
-      pickTab(shown)
+    const active = stateRef.current.activeId ?? undefined
+    if (active !== undefined) intents.current.set(active, 'stay')
+    const resend = active !== undefined ? keptShown(active) : () => {}
+    void groupEdit(window.cockpit.invoke('groups.remove', { member: memberId }), active).then((r) => {
+      if (!r.ok || active === undefined) return
+      pickTab(active)
       resend()
     })
   }
@@ -964,6 +976,8 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
   /** Why a split of `tabId` on `edge` cannot be made here, or undefined (D5: the menu disables it with this). */
   const splitBlocked = useCallback(
     (tabId: string, edge: PaneEdge): string | undefined => {
+      const cap = splitCapRefusal(stateRef.current.groups, tabId)
+      if (cap) return refusalText(cap)
       if (area.width === 0) return undefined
       return splitFits(paneSize(tabId), edge, cellNow()) ? undefined : TOO_SMALL_TO_SPLIT
     },
@@ -995,6 +1009,13 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
   const createInPane = (menu: SplitMenu, choice: NewPaneChoice): void => {
     rememberSplitChoice(props.project?.id, choice)
     setSplitMenu(null)
+    // The cap again at the pick: a tab may have joined the group while the menu was open, and main
+    // would leave the new tab plain outside it.
+    const cap = splitCapRefusal(stateRef.current.groups, menu.anchor)
+    if (cap) {
+      setError(refusalText(cap))
+      return
+    }
     const beside = { tabId: menu.anchor, edge: menu.edge }
     const req = choice.kind === 'command' ? { kind: 'command' as const, level: choice.level, entryId: choice.entryId, beside } : { kind: choice.kind, beside }
     run(
@@ -1018,14 +1039,9 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
   const [besidePick, setBesidePick] = useState<{ edge: 'right' | 'down' } | null>(null)
   const besideItems = useMemo((): CommandInfo[] => {
     if (!besidePick) return []
-    // As the tab menu's Split ▸ lists them: any other tab, a tab group's member included (it moves in;
-    // a sibling member and the focused one become one split member in place), except the panes of the
-    // focused pane's own split member, which are beside it already.
-    const at = state.activeId === null ? undefined : memberOf(state.groups, state.activeId)
-    const same = at && isStack(at.group) && isSplitMember(at.member) ? new Set(leavesOf(at.member)) : new Set<string>()
-    return mainTabs
-      .filter((t) => t.id !== state.activeId && isPaneKind(t.kind) && !same.has(t.id))
-      .map((t) => ({ id: t.id, title: tabLabel(t, own.get(t.id)?.title, own.get(t.id)?.name), source: 'core' as const }))
+    // The tab menu's Split ▸ list from the focused pane (one rule for both).
+    if (state.activeId === null) return []
+    return splitTargets(state.activeId, mainTabs, state.groups).map((t) => ({ id: t.id, title: tabLabel(t, own.get(t.id)?.title, own.get(t.id)?.name), source: 'core' as const }))
   }, [besidePick, mainTabs, state.activeId, state.groups, own])
 
   // The strip's "+": main shows the project picker, or focuses the one already open.
@@ -2177,6 +2193,7 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
           onEqualizeGroup={(groupId) => equalizeGroup(groupId)}
           onEqualizeMember={equalizeGroup}
           onSelectMember={selectMember}
+          rememberedPane={(memberId) => memberPane(memberId)}
           onCloseMember={closeGroup}
           onUngroupSplit={ungroupSplit}
           onUngroup={ungroup}
@@ -2242,6 +2259,9 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
           listed={state.listed}
           inert={settingsOpen || covered || confirm !== null || offering || discussOpen || roomOpen}
           access={access}
+          {...(allows.arrange
+            ? { onHeaderDrag: (tabId: string, point: { x: number; y: number } | null) => dragToPane(tabId, point, true), onHeaderDrop: (tabId: string) => dropOnPane(tabId, true) }
+            : {})}
         />
       </Zones>
       </TerminalPanelContext.Provider>

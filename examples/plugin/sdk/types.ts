@@ -746,11 +746,18 @@ export type SendResult = { readonly delivered: true } | { readonly queued: true;
  * the Terminal panel, or its group already has 16 members. An unknown id and a tab of another window reject before
  * the open counts against the 5 a minute, as for `beside`. An older app ignores `into` and answers without
  * `placed`, which tells the two apart (fall back to `beside` there if the tabs belong together).
+ *
+ * `groupName` (only with `into`): the name the tab group gets when this open makes it, from a plain anchor (a
+ * team's name for its lead and members). It never renames a group that exists, and an open left plain ignores it; the
+ * person can rename the group later. Trimmed, 1-60 characters, no control, bidi or invisible characters (the rule of
+ * the person's Rename group…); a bad name, or one without `into`, rejects before the open counts. An older app ignores
+ * it.
  */
 export interface OpenBeside {
   beside?: string
   side?: 'right' | 'down'
   into?: string
+  groupName?: string
 }
 
 /**

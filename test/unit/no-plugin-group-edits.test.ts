@@ -8,7 +8,8 @@ import { describe, expect, it } from 'vitest'
 // split pane, fewer panes than the person's `panesPerGroup` limit, never focused; its siblings in a split
 // running the side's way share it evenly, the one resize `beside` makes). `into` goes through
 // TabGroups.createInto with `{ plugin: true }` (a tab group's new member, appended, never shown or
-// selected). No other plugin path may move, remove, resize, reorder, stack, dissolve or rename a group,
+// selected; its `groupName` names the group only when that open makes it, never a group that exists). No other
+// plugin path may move, remove, resize, reorder, stack, dissolve or rename a group,
 // nor take a tab out of a tab group. Checked on the code of the plugin side of main (src/main/plugins) and of the plugin
 // host (src/host): neither imports the groups model or service, nor names a groups channel; and the
 // one plugin open path in index.ts passes `{ plugin: true }`.
@@ -54,7 +55,9 @@ describe('plugins reach split groups only through beside', () => {
     // Two calls in all: this one and the person's `tabs.create` (no plugin flag, the page's own split).
     expect(index.match(/tabGroups\.createBeside\(/g)).toHaveLength(2)
     // `into`: the same open, the same plugin flag and id; and no other createInto anywhere in main.
-    expect(body).toContain('tabGroups.createInto(projectId, into, create, { plugin: true, pluginId: place?.pluginId })')
+    // Its name only from HostApi's checked placement, never another source.
+    expect(body).toContain('tabGroups.createInto(projectId, into, create, { plugin: true, pluginId: place?.pluginId, groupName })')
+    expect(body).toContain("const groupName = place !== undefined && 'into' in place ? place.groupName : undefined")
     expect(index.match(/tabGroups\.createInto\(/g)).toHaveLength(1)
   })
 })

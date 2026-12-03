@@ -97,6 +97,16 @@ export function paneDropAllowed(groups: readonly TabGroup[], dragged: string, un
 }
 
 /**
+ * A pane dragged by its header (the person rearranging a split) may drop on any other pane drawn here:
+ * one of its own split or split member moves it within, any other follows the tab drop (it moves
+ * there, out of its group). Never onto itself, and never onto a tab group's member drawn alone (a
+ * group member is reached through its group, as for the strip's drag).
+ */
+export function headerDropAllowed(groups: readonly TabGroup[], dragged: string, under: string): boolean {
+  return dragged !== under && (!inStack(groups, under) || inSplitMember(groups, under))
+}
+
+/**
  * The member a stack shows after its shown member, the one holding `tabId`, closed or left: the shared
  * successor (next member, else the previous one; a split member stands as its first pane), the one main
  * picks too, so a browser view's stream and its page agree. When that tab went as well (two members
@@ -138,17 +148,36 @@ export function memberGoneNext(groups: readonly TabGroup[], order: readonly stri
 }
 
 /**
- * The person's own close or exit landing on a tab group's split member (R43): its pane this view last
- * focused, else `tabId` (its first pane: what main records and joins; only presence differs).
+ * Whether two tabs tile together in `groups`: panes of one split, or of one tab group's split member. A
+ * pane chosen on older groups (a remembered one) is shown only if it still tiles with main's pick.
+ */
+export function sameTiling(groups: readonly TabGroup[], a: string, b: string): boolean {
+  const x = tilingOf(groups, a)
+  return x !== undefined && x.key === tilingOf(groups, b)?.key
+}
+
+/** The node id of the tab group's split member `tabId` is a pane of, if it is one. */
+export function splitMemberIdOf(groups: readonly TabGroup[], tabId: string): string | undefined {
+  const ref = memberOf(groups, tabId)
+  return ref && isStack(ref.group) && isSplitMember(ref.member) ? ref.member.id : undefined
+}
+
+/**
+ * The person's own close, dock or exit landing on a tab group's split member: the pane this view last
+ * used there (the page's memory, by node id), when still open, else `tabId` (main's pick: the
+ * member's first pane). `from`: the split member the tab that went was a pane of. Landing inside that
+ * same member keeps `tabId`, the pane that took its space, as main records it: the memory is for
+ * coming back to a member, and a stale one (kept while the keys were off) would differ from main.
  */
 export function rememberedPane(
   groups: readonly TabGroup[],
   lastFocus: Readonly<Record<string, string>>,
   tabId: string,
-  open: (id: string) => boolean
+  open: (id: string) => boolean,
+  from?: string
 ): string {
   const ref = memberOf(groups, tabId)
-  if (!ref || !isStack(ref.group) || !isSplitMember(ref.member)) return tabId
+  if (!ref || !isStack(ref.group) || !isSplitMember(ref.member) || ref.member.id === from) return tabId
   const last = lastFocus[ref.member.id]
   return last !== undefined && open(last) && leavesOf(ref.member).includes(last) ? last : tabId
 }
@@ -244,6 +273,16 @@ export function selectionAfterSnapshot(
   // into another group: what is left of the old group, below.
   if (intent !== 'leave' && order.includes(activeId) && !groupOf(after, activeId)) {
     return ownEdit ? undefined : { activeId, keysOff: true }
+  }
+  // Decided by shape alone: the tab's new split, or its new tab group's member, still holds one of its
+  // old mates, so it is the same split to this view under a new id, and it stays as it is (main keeps
+  // it too). Group split ▸ made it a member, or a guest's projection minted a lone split's id anew
+  // (Ungroup split of the group's other, hidden, member; Group ▸ with a hidden tab). The successor
+  // below is for a tab whose split is gone from around it.
+  const ref = memberOf(after, activeId)
+  if (ref) {
+    const holder = new Set(leavesOf(isStack(ref.group) ? ref.member : ref.group.root))
+    if (leavesOf(was.root).some((t) => t !== activeId && holder.has(t))) return undefined
   }
   const leftover = leavesOf(was.root).filter((t) => t !== activeId && order.includes(t))
   if (!now && leftover.length !== 1) return undefined

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { CommandsView, GroupsReply, TabInfo } from '../../src/shared/ipc'
 import { paneView } from '../../src/renderer/state/groups-state'
 import { initialTabsState, tabsReducer, type TabsAction, type TabsState } from '../../src/renderer/state/tabs-store'
-import { activeTabHandlers, HeldChordKeys, inGroupEdge, inGroupHandlers, paneCommandHandlers, refusalText, TOO_SMALL_TO_SPLIT } from '../../src/renderer/tabs/pane-commands'
+import { activeTabHandlers, HeldChordKeys, inGroupEdge, inGroupHandlers, paneCommandHandlers, refusalText, splitCapRefusal, TOO_SMALL_TO_SPLIT } from '../../src/renderer/tabs/pane-commands'
 import { chordTarget } from '../../src/renderer/tabs/frame-focus'
 import { paneSizeIn, splitFits } from '../../src/renderer/tabs/pane-layout'
 import { TOGGLE_FLAG_COMMAND } from '../../src/shared/tab-flag'
@@ -538,6 +538,16 @@ describe('New tab in Split inside a tab group: the caps count the group’s tabs
       expect(r.created).toEqual([{ tabId: t, edge: 'right' }])
       expect(r.reports).toEqual([])
     }
+  })
+
+  it('one check for every new tab beside a pane (Split ▸ New tab, its chords, New tab in Split)', () => {
+    const group = (...children: PaneNode[]): TabGroup[] => [{ id: 'k', kind: 'stack', root: row('r', ...children) }]
+    expect(splitCapRefusal(group(leaf('b'), ...fill('x', 15)), 'b')).toBe('stack-full')
+    expect(splitCapRefusal(group(leaf('b'), row('m', leaf('c'), ...fill('x', 14))), 'c')).toBe('stack-full')
+    expect(splitCapRefusal(group(leaf('b'), row('m', leaf('c'), ...fill('y', 7))), 'c')).toBe('full')
+    expect(splitCapRefusal(group(leaf('b'), row('m', leaf('c'), ...fill('y', 7))), 'b')).toBeUndefined()
+    expect(splitCapRefusal([{ id: 'g', root: row('s', ...fill('z', 8)) }], 'z0')).toBe('full')
+    expect(splitCapRefusal([], 'a')).toBeUndefined()
   })
 
   it('refused at 16 tabs in the group, and at 8 panes in the member', () => {

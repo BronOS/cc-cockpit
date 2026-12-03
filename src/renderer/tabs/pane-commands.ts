@@ -6,7 +6,7 @@ import { parseInGroupCommandId, parseTabCommandId } from '../../shared/tab-comma
 import { TOGGLE_FLAG_COMMAND } from '../../shared/tab-flag'
 import { chordFromEvent, splitChord, type KeyEventLike } from '../../shared/keys'
 import type { CommandContext, CommandHandler } from '../commands/keybindings'
-import { GROUP_CAPS, groupOf, isSplitMember, isStack, leavesOf, memberOf, neighbour, type GroupRefusalReason, type PaneEdge, type PlaceIntent } from '../../shared/tab-groups'
+import { GROUP_CAPS, groupOf, isSplitMember, isStack, leavesOf, memberOf, neighbour, type GroupRefusalReason, type PaneEdge, type PlaceIntent, type TabGroup } from '../../shared/tab-groups'
 import type { PaneView } from '../state/groups-state'
 import type { TabsAction, TabsState } from '../state/tabs-store'
 import { equalizeSplits, nudgePane } from './pane-layout'
@@ -190,6 +190,21 @@ export function inGroupEdge(size: { w: number; h: number }, fits: (edge: 'right'
 export const TOO_SMALL_TO_SPLIT = 'Too small to split: each pane needs at least 20 columns and 5 rows.'
 
 /**
+ * Why a new tab beside `tabId` cannot be placed (Split right / down's New tab menu and chords, New tab in
+ * Split): the new tab joins `tabId`'s split, a tab group's split member, or a tab member made a split
+ * member in place, and in a tab group it counts in the group's tabs as well: 16 tabs a group, 8 panes a
+ * split. Checked before anything opens: main creates the tab first and would leave it a plain tab outside
+ * the group, with no word, when the placing is then refused.
+ */
+export function splitCapRefusal(groups: readonly TabGroup[], tabId: string): GroupRefusalReason | undefined {
+  const ref = memberOf(groups, tabId)
+  if (!ref) return undefined
+  if (isStack(ref.group) && leavesOf(ref.group.root).length >= GROUP_CAPS.maxStack) return 'stack-full'
+  if (isSplitMember(ref.member) && leavesOf(ref.member).length >= GROUP_CAPS.maxPanes) return 'full'
+  return undefined
+}
+
+/**
  * The "… in Group" commands of the table (`tab.inGroup.<base>`, design-split-pages.md §4 "New tab in
  * Group"): open the base's tab beside the focused pane (the frame's tab a chord names, else
  * `activeId`) with no menu. A plain focused tab forms a new group. Refused on the strip's error line,
@@ -212,15 +227,9 @@ export function inGroupHandlers(view: CommandsView, ctx: InGroupContext): Record
         ctx.create(what)
         return
       }
-      // The new tab joins the focused pane's split: a split, a tab group's split member, or a tab
-      // member made a split member in place. In a tab group it counts in the group's tabs as well.
-      const ref = memberOf(s.groups, target)
-      if (ref && isStack(ref.group) && leavesOf(ref.group.root).length >= GROUP_CAPS.maxStack) {
-        ctx.report(refusalText('stack-full'))
-        return
-      }
-      if (ref && isSplitMember(ref.member) && leavesOf(ref.member).length >= GROUP_CAPS.maxPanes) {
-        ctx.report(refusalText('full'))
+      const cap = splitCapRefusal(s.groups, target)
+      if (cap) {
+        ctx.report(refusalText(cap))
         return
       }
       const edge = inGroupEdge(ctx.paneSize(target), (e) => ctx.fits(target, e))

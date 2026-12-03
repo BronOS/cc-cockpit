@@ -524,6 +524,11 @@ with full Node access.
   The answer is `{ tabId, placed }`: `placed: false` means an ordinary tab opened instead (selected when `focus: true`
   asked for it), because the anchor closed meanwhile, is in a split, sits in the Terminal panel, or its group already
   has 16 members. An older app ignores `into` and answers without `placed`.
+- `groupName` with `into` (`{ ..., into: tabId, groupName: 'Checkout redesign' }`): the name the tab group gets when
+  this open makes it (the anchor was a plain tab). It never renames a group that already exists (the person's name, or
+  none, stays) and is ignored when the open stays plain; naming at creation is all a plugin can do to a group. The rule
+  is the person's Rename group…: trimmed, 1-60 characters, no control, bidi or invisible characters; a bad name, or
+  `groupName` without `into`, rejects before the open counts. An older app ignores it.
 
 ## Tab toggles
 
@@ -564,13 +569,14 @@ app has no `rooms`: check `typeof ctx.rooms === 'object'`.
   ended, `paused`, `members` as a count), ended ones included. No messages.
 - `ctx.rooms.end(id, { closeTabs? })`: its members leave it (their tabs stay), its invites die; the record and docs stay. `closeTabs: true` also closes, with no dialog, the tabs `rooms.open` made (not a coordinator's, an invited member's or one the person typed into) and resolves `{ closed }`.
   `ctx.rooms.delete(id)` removes an ended room with its docs and log.
-- `ctx.rooms.open(id, { name, coordinator, prompt, model, effort, env, cwd, beside, side, into })` -> `{ tabId, placed, env }`: a new Claude tab
+- `ctx.rooms.open(id, { name, coordinator, prompt, model, effort, env, cwd, beside, side, into, groupName })` -> `{ tabId, placed, env }`: a new Claude tab
   of this window that is a member from the start. `name` matches `^[a-z][a-z0-9-]{0,30}$`, is unique in
   the room and is not `all`, `plugin`, `person`, `user` or `system`; at most 20 members a room (`membersPerRoom`: default 20, at most 50; the person can change it).
   `prompt`, `model`, `effort`, `env` and `cwd` are `ctx.sessions.open`'s, with its checks (and its answer's `env`), and the open counts against the
-  same 5 tabs a minute; the tab opens unselected. `beside`, `side` and `into` are the opens' above, with the same
-  checks and the same `placed` (only when one is given): a member can open as a split pane beside its coordinator,
-  or `into` the coordinator's tab group.
+  same 5 tabs a minute; the tab opens unselected. `beside`, `side`, `into` and `groupName` are the opens' above, with
+  the same checks and the same `placed` (only when one is given): a member can open as a split pane beside its
+  coordinator, or `into` the coordinator's tab group (named after the team with `groupName` when the first member
+  makes it).
   The room and the name are checked before the tab opens.
   Seed the member's kickoff (`members/<name>/...`) first, and have the prompt tell it to read it.
 - `ctx.rooms.invite(id, { name, coordinator })` -> `{ code, expiresAt }`: a one-time invite (10 minutes)

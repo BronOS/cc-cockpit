@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import { projectGroups } from '../../src/shared/tab-groups'
+import { successorInGroup } from '../../src/renderer/tabs/pane-layout'
 import type { TabInfo } from '../../src/shared/ipc'
 import {
+  headerDropAllowed,
   applyOrder,
   currentMembers,
   ignoresMainSelect,
@@ -592,6 +595,121 @@ const memberBase = (): TabsState =>
 const ORDER = ['a', 'b', 'c', 'd', 'e', 'f']
 
 describe('tab groups with a split member', () => {
+  // A memory kept while the keys were off can be stale; the same member's own successor never reads it.
+  const stale = (): { s: TabsState; took: string; other: string } => {
+    const s = run([{ type: 'selected', tabId: 'd' }], memberBase())
+    const took = successorInGroup(s.groups, ORDER, 'd')!
+    const other = took === 'c' ? 'e' : 'c'
+    return { s: { ...s, lastFocus: { ...s.lastFocus, m: other } }, took, other }
+  }
+
+  // A tab group [x | y, z]: its split member m = x | y (keys last on y), z shown; z's close dissolves it.
+  const lastOther = (): TabsState =>
+    run([
+      { type: 'loaded', tabs: ['x', 'y', 'z'].map(tab) },
+      { type: 'groups', snapshot: snap(1, ['x', 'y', 'z'], [{ id: 'k', kind: 'stack', root: row('r', row('m', leaf('x'), leaf('y')), leaf('z')) }]) },
+      { type: 'selected', tabId: 'y' },
+      { type: 'selected', tabId: 'z' }
+    ])
+  const alone = snap(2, ['x', 'y'], [{ id: 'n', root: row('m', leaf('x'), leaf('y')) }])
+
+  it('the own close of the only other member: the split stands alone, keys on the pane last used in it', () => {
+    expect(run([{ type: 'closed', tabId: 'z', own: true }], lastOther())).toMatchObject({ activeId: 'y', keysOff: false })
+    // Main's snapshot first, the page's own leave in it.
+    expect(run([{ type: 'groups', snapshot: alone, intent: { z: 'leave' } }], lastOther())).toMatchObject({ activeId: 'y', keysOff: false })
+  })
+
+  it('a remembered pane no longer beside main’s pick in the snapshot (the split gone meanwhile): main’s pick', () => {
+    const plain = snap(2, ['x', 'y'], [])
+    expect(run([{ type: 'groups', snapshot: plain, intent: { z: 'leave' } }], lastOther())).toMatchObject({ activeId: 'x', keysOff: false })
+    const snapFirst = run([{ type: 'groups', snapshot: plain }, { type: 'closed', tabId: 'z' }], lastOther())
+    expect(run([{ type: 'exitFocus', tabId: 'x', closed: 'z' }], snapFirst)).toMatchObject({ activeId: 'x', keysOff: false })
+  })
+
+  it('the own exit of the only other member: main names the first pane, this view the one last used', () => {
+    const closeFirst = run([{ type: 'closed', tabId: 'z' }], lastOther())
+    expect(closeFirst).toMatchObject({ activeId: 'x', keysOff: true })
+    expect(run([{ type: 'groups', snapshot: alone }, { type: 'exitFocus', tabId: 'x', closed: 'z' }], closeFirst)).toMatchObject({ activeId: 'y', keysOff: false })
+    const snapFirst = run([{ type: 'groups', snapshot: alone }, { type: 'closed', tabId: 'z' }], lastOther())
+    expect(snapFirst).toMatchObject({ activeId: 'x', keysOff: true })
+    expect(run([{ type: 'exitFocus', tabId: 'x', closed: 'z' }], snapFirst)).toMatchObject({ activeId: 'y', keysOff: false })
+  })
+
+  // A guest's view: main sends each guest its own projection of the snapshot, where a lone split's id is minted anew.
+  const asGuest = (hidden: string[], before: GroupsSnapshot, after: GroupsSnapshot): [GroupsSnapshot, GroupsSnapshot] => [
+    projectGroups(before, (t) => !hidden.includes(t)),
+    projectGroups(after, (t) => !hidden.includes(t))
+  ]
+
+  it('a guest’s split under a new id (Ungroup split of the hidden other member): the guest keeps its pane and keys', () => {
+    const before = snap(1, ['a', 'b', 'c', 'd'], [{ id: 'k', kind: 'stack', root: row('r', row('m1', leaf('a'), leaf('b')), row('m2', leaf('c'), leaf('d'))) }])
+    const after = snap(2, ['a', 'b', 'c', 'd'], [
+      { id: 'x', root: row('m1', leaf('a'), leaf('b')) },
+      { id: 'y', root: row('m2', leaf('c'), leaf('d')) }
+    ])
+    const [seen, now] = asGuest(['c', 'd'], before, after)
+    expect(seen.groups.map((g) => g.id)).not.toEqual(now.groups.map((g) => g.id))
+    const s = run([{ type: 'loaded', tabs: ['a', 'b'].map(tab) }, { type: 'groups', snapshot: seen }, { type: 'selected', tabId: 'b' }])
+    expect(run([{ type: 'groups', snapshot: now }], s)).toMatchObject({ activeId: 'b', keysOff: false })
+  })
+
+  it('a guest’s split under a new id (Group ▸ with a hidden tab): the guest keeps its pane and keys', () => {
+    const before = snap(1, ['a', 'b', 'h'], [{ id: 's', root: row('m', leaf('a'), leaf('b')) }])
+    const after = snap(2, ['a', 'b', 'h'], [{ id: 'k', kind: 'stack', root: row('r', row('m', leaf('a'), leaf('b')), leaf('h')) }])
+    const [seen, now] = asGuest(['h'], before, after)
+    expect(seen.groups.map((g) => g.id)).not.toEqual(now.groups.map((g) => g.id))
+    const s = run([{ type: 'loaded', tabs: ['a', 'b'].map(tab) }, { type: 'groups', snapshot: seen }, { type: 'selected', tabId: 'a' }])
+    expect(run([{ type: 'groups', snapshot: now }], s)).toMatchObject({ activeId: 'a', keysOff: false })
+  })
+
+  it('an own close inside a member that survives: the pane that took its space, never the memory', () => {
+    const { s, took } = stale()
+    expect(run([{ type: 'closed', tabId: 'd', own: true }], s)).toMatchObject({ activeId: took, keysOff: false })
+  })
+
+  it('an own exit inside a member that survives: main’s pick, the pane that took its space, is kept', () => {
+    const { s, took } = stale()
+    const gone = run([{ type: 'closed', tabId: 'd' }], s)
+    expect(gone).toMatchObject({ activeId: took, keysOff: true })
+    expect(run([{ type: 'exitFocus', tabId: took, closed: 'd' }], gone)).toMatchObject({ activeId: took, keysOff: false })
+  })
+
+  it('an own dock inside a member that survives: the pane that took its space', () => {
+    const { s, took } = stale()
+    expect(run([{ type: 'docked', tabId: 'd', dock: 'panel', own: true }], s)).toMatchObject({ activeId: took, keysOff: false })
+  })
+
+  it('a pane dragged by its header drops within its own split or member, or onto any other pane drawn here', () => {
+    const g = base().groups
+    expect(paneDropAllowed(g, 'b', 'c')).toBe(false)
+    expect(headerDropAllowed(g, 'b', 'c')).toBe(true)
+    expect(headerDropAllowed(g, 'b', 'b')).toBe(false)
+    const k = memberBase().groups
+    expect(headerDropAllowed(k, 'd', 'c')).toBe(true)
+    expect(headerDropAllowed(k, 'd', 'a')).toBe(true)
+    // A tab member drawn alone is reached through its group, never split by a drop.
+    expect(headerDropAllowed(k, 'd', 'b')).toBe(false)
+  })
+
+  it('a two-pane split that joins a tab group elsewhere, whole: the view keeps its pane and its keys', () => {
+    const s = run([
+      { type: 'loaded', tabs: ['a', 'b', 'c', 'd'].map(tab) },
+      { type: 'groups', snapshot: snap(1, ['a', 'b', 'c', 'd'], [{ id: 'g', root: row('s', leaf('c'), leaf('d')) }]) },
+      { type: 'selected', tabId: 'c' }
+    ])
+    const joined = snap(2, ['a', 'b', 'c', 'd'], [{ id: 'k', kind: 'stack', root: row('r', leaf('a'), row('s', leaf('c'), leaf('d'))) }])
+    const after = run([{ type: 'groups', snapshot: joined }], s)
+    expect(after).toMatchObject({ activeId: 'c', keysOff: false })
+    expect(paneView(after.groups, 'c', after.zoomed, () => false).visible).toEqual(['c', 'd'])
+  })
+
+  it('an own Ungroup split while another member is shown: that member stays, with its keys', () => {
+    const k: TabGroup = { id: 'k', kind: 'stack', root: row('r', leaf('b'), row('m', leaf('c'), leaf('d'))) }
+    const s = run([{ type: 'loaded', tabs: ['a', 'b', 'c', 'd'].map(tab) }, { type: 'groups', snapshot: snap(1, ['a', 'b', 'c', 'd'], [k]) }, { type: 'selected', tabId: 'b' }])
+    const out = snap(2, ['a', 'b', 'c', 'd'], [{ id: 'n', root: row('m', leaf('c'), leaf('d')) }])
+    expect(run([{ type: 'groups', snapshot: out, intent: { b: 'stay' } }], s)).toMatchObject({ activeId: 'b', keysOff: false })
+  })
+
   it('a pane of a split member shows that member as a split (edits name the group); a tab member stays alone', () => {
     const s = run([{ type: 'selected', tabId: 'd' }], memberBase())
     const v = paneView(s.groups, 'd', s.zoomed, () => false)
