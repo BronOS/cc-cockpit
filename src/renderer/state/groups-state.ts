@@ -97,6 +97,16 @@ export function paneDropAllowed(groups: readonly TabGroup[], dragged: string, un
 }
 
 /**
+ * A pane dragged by its header (the person rearranging a split) may drop on any other pane drawn here:
+ * one of its own split or split member moves it within, any other follows the tab drop (it moves
+ * there, out of its group). Never onto itself, and never onto a tab group's member drawn alone (a
+ * group member is reached through its group, as for the strip's drag).
+ */
+export function headerDropAllowed(groups: readonly TabGroup[], dragged: string, under: string): boolean {
+  return dragged !== under && (!inStack(groups, under) || inSplitMember(groups, under))
+}
+
+/**
  * The member a stack shows after its shown member, the one holding `tabId`, closed or left: the shared
  * successor (next member, else the previous one; a split member stands as its first pane), the one main
  * picks too, so a browser view's stream and its page agree. When that tab went as well (two members
