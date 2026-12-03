@@ -8,7 +8,10 @@ import {
   GROUP_CAPS,
   PANE_MIN_CELLS,
   isLeaf,
+  isSplitMember,
   isStack,
+  memberOf,
+  membersOf,
   stackSuccessor,
   tookItsSpace,
   leavesOf,
@@ -49,27 +52,64 @@ export function splitFits(paneRect: { w: number; h: number }, edge: PaneEdge, ce
 }
 
 /**
+ * What tiles around `tabId` when it is shown, and the key of a view's zoom of it: a split (its group's
+ * id) or a tab group's split member (its node id, which main keeps across every edit inside it and
+ * when a whole split joins a group). Undefined for a plain tab and for a tab group's tab member, which
+ * is drawn alone at the full area.
+ */
+export function tilingOf(groups: readonly TabGroup[], tabId: string): { key: string; root: PaneSplit } | undefined {
+  const ref = memberOf(groups, tabId)
+  if (!ref) return undefined
+  if (!isStack(ref.group)) return { key: ref.group.id, root: ref.group.root }
+  return isSplitMember(ref.member) ? { key: ref.member.id, root: ref.member } : undefined
+}
+
+/** A tab group's split member by its node id, with its group (a split group's own root is not one). */
+export function splitMemberById(groups: readonly TabGroup[], id: string): { group: TabGroup; member: PaneSplit } | undefined {
+  for (const group of groups) {
+    if (!isStack(group)) continue
+    const member = membersOf(group).find((n): n is PaneSplit => isSplitMember(n) && n.id === id)
+    if (member) return { group, member }
+  }
+  return undefined
+}
+
+/**
  * The pixel size of `tabId`'s pane in an area of `area` pixels, from the layout (a tab not on screen
- * has one too): its share of a split, or the whole area for a plain tab and for a tab group's member,
- * which is drawn alone at the full area. What the size checks of a new split read.
+ * has one too): its share of a split or of a tab group's split member, or the whole area for a plain
+ * tab and for a tab member, which is drawn alone at the full area. What the size checks of a new split
+ * read.
  */
 export function paneSizeIn(groups: readonly TabGroup[], tabId: string, area: { width: number; height: number }): { w: number; h: number } {
-  const g = groups.find((x) => leavesOf(x.root).includes(tabId))
-  if (!g || isStack(g)) return { w: area.width, h: area.height }
-  const r = rectsOf(g.root).panes.find((p) => p.tab === tabId)
+  const tiling = tilingOf(groups, tabId)
+  if (!tiling) return { w: area.width, h: area.height }
+  const r = rectsOf(tiling.root).panes.find((p) => p.tab === tabId)
   return r ? { w: r.w * area.width, h: r.h * area.height } : { w: area.width, h: area.height }
 }
 
 /**
  * Where the focus goes when `tabId` leaves its group, computed from the arrangement the page holds
  * (main's snapshot may come before or after the close): removeLeaf on the page's copy, then the
- * pane that took its space. A stack's members share one area, so there it is the stack's next member
- * (the shared successor main picks too). Undefined for a plain tab.
+ * pane that took its space. A tab group's members share one area, so there it is the group's next
+ * member (the shared successor main picks too: a split member's first pane), except for a pane of a
+ * split member that keeps another pane: that member's own split rule, the pane that took its space
+ * there, or its one pane left. Undefined for a plain tab.
  */
 export function successorInGroup(groups: readonly TabGroup[], order: readonly string[], tabId: string): string | undefined {
   const group = groups.find((g) => leavesOf(g.root).includes(tabId))
   if (!group) return undefined
-  if (isStack(group)) return stackSuccessor(groups, tabId)
+  if (isStack(group)) {
+    const ref = memberOf(groups, tabId)
+    if (ref && isSplitMember(ref.member)) {
+      // removeLeaf takes the pane out of the whole group; the member keeps its node id, or collapsed.
+      const result = removeLeaf(groups, order, tabId)
+      const inner = result.ok ? splitMemberById(result.groups, ref.member.id)?.member : undefined
+      const rest = leavesOf(ref.member).filter((t) => t !== tabId)
+      const next = tookItsSpace(ref.member, inner, tabId, inner === undefined && rest.length === 1 ? rest[0] : undefined)
+      if (next !== undefined) return next
+    }
+    return stackSuccessor(groups, tabId)
+  }
   const result = removeLeaf(groups, order, tabId)
   if (!result.ok) return undefined
   const after = result.groups.find((g) => g.id === group.id)

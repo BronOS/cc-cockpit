@@ -8,6 +8,9 @@ import {
   paneView,
   inStack,
   paneDropAllowed,
+  inSplitMember,
+  memberGoneNext,
+  rememberedPane,
   selectionAfterSnapshot,
   stackNext,
   stripTargets
@@ -576,5 +579,161 @@ describe('pane-mode drops', () => {
     expect(paneDropAllowed(groups, 'f', 'a')).toBe(false)
     expect(paneDropAllowed(groups, 'a', 'a')).toBe(false)
     expect(paneDropAllowed([], 'a', 'e')).toBe(true)
+  })
+})
+
+/** Tabs a…f loaded; tab group k = [b, split member m = row[c | d | e], f]. */
+const memberGroup = (m: PaneSplit = row('m', leaf('c'), leaf('d'), leaf('e'))): TabGroup => ({ id: 'k', kind: 'stack', root: row('r', leaf('b'), m, leaf('f')) })
+const memberBase = (): TabsState =>
+  run([
+    { type: 'loaded', tabs: ['a', 'b', 'c', 'd', 'e', 'f'].map(tab) },
+    { type: 'groups', snapshot: snap(1, ['a', 'b', 'c', 'd', 'e', 'f'], [memberGroup()]) }
+  ])
+const ORDER = ['a', 'b', 'c', 'd', 'e', 'f']
+
+describe('tab groups with a split member', () => {
+  it('a pane of a split member shows that member as a split (edits name the group); a tab member stays alone', () => {
+    const s = run([{ type: 'selected', tabId: 'd' }], memberBase())
+    const v = paneView(s.groups, 'd', s.zoomed, () => false)
+    expect(v.group).toEqual({ id: 'k', root: row('m', leaf('c'), leaf('d'), leaf('e')) })
+    expect(v.stack?.id).toBe('k')
+    expect(v.zoomKey).toBe('m')
+    expect(v.visible).toEqual(['c', 'd', 'e'])
+    expect(paneView(s.groups, 'b', {}, () => false)).toMatchObject({ visible: ['b'], auto: false })
+    expect(paneView(s.groups, 'b', {}, () => false).group).toBeUndefined()
+    // A split keeps its own id as the zoom key.
+    expect(paneView(base().groups, 'c', {}, () => false).zoomKey).toBe('g')
+  })
+
+  it('zooms inside a split member by its node id; never the group row or a tab member; a pick unzooms', () => {
+    const s = run([{ type: 'selected', tabId: 'd' }, { type: 'zoom', groupId: 'm', tabId: 'd' }], memberBase())
+    expect(s.zoomed).toEqual({ m: 'd' })
+    expect(paneView(s.groups, 'd', s.zoomed, () => false)).toMatchObject({ zoomTab: 'd', visible: ['d'] })
+    expect(run([{ type: 'zoom', groupId: 'k', tabId: 'b' }], s).zoomed).toEqual({ m: 'd' })
+    expect(run([{ type: 'zoom', groupId: 'm', tabId: 'b' }], s).zoomed).toEqual({ m: 'd' })
+    expect(run([{ type: 'selected', tabId: 'c' }], s).zoomed).toEqual({})
+    expect(run([{ type: 'zoom', groupId: 'm', tabId: null }], s).zoomed).toEqual({})
+    // The member gone (collapsed to one pane): its zoom goes with it.
+    const gone = run([{ type: 'groups', snapshot: snap(2, ORDER, [{ id: 'k', kind: 'stack', root: row('r', leaf('b'), leaf('d'), leaf('f')) }]) }], s)
+    expect(gone.zoomed).toEqual({})
+  })
+
+  it('remembers the last pane per split member as well as per group', () => {
+    const s = run([{ type: 'selected', tabId: 'e' }, { type: 'selected', tabId: 'b' }], memberBase())
+    expect(s.lastFocus).toEqual({ k: 'b', m: 'e' })
+    expect(currentMembers(s.groups, null, s.lastFocus, () => true).get('k')).toBe('b')
+  })
+
+  it('a pane closed in a member that keeps two: the pane that took its space; own with keys, elsewhere off', () => {
+    const own = run([{ type: 'selected', tabId: 'd' }, { type: 'closed', tabId: 'd', own: true }], memberBase())
+    expect(['c', 'e']).toContain(own.activeId)
+    expect(own.keysOff).toBe(false)
+    const elsewhere = run(
+      [{ type: 'selected', tabId: 'd' }, { type: 'groups', snapshot: snap(2, ['a', 'b', 'c', 'e', 'f'], [memberGroup(row('m', leaf('c'), leaf('e')))]) }],
+      memberBase()
+    )
+    expect(['c', 'e']).toContain(elsewhere.activeId)
+    expect(elsewhere.keysOff).toBe(true)
+  })
+
+  it('a member collapsed to one pane: that pane stays shown', () => {
+    const two = run([
+      { type: 'loaded', tabs: ['a', 'b', 'c', 'd', 'f'].map(tab) },
+      { type: 'groups', snapshot: snap(1, ['a', 'b', 'c', 'd', 'f'], [memberGroup(row('m', leaf('c'), leaf('d')))]) },
+      { type: 'selected', tabId: 'c' }
+    ])
+    const s = run([{ type: 'groups', snapshot: snap(2, ['a', 'b', 'd', 'f'], [{ id: 'k', kind: 'stack', root: row('r', leaf('b'), leaf('d'), leaf('f')) }]) }], two)
+    expect(s.activeId).toBe('d')
+    expect(s.keysOff).toBe(true)
+  })
+
+  it('a pane Ungrouped elsewhere, still open: it stays shown, keys off; the member keeps the rest', () => {
+    const s = run(
+      [{ type: 'selected', tabId: 'd' }, { type: 'groups', snapshot: snap(2, ['a', 'b', 'c', 'e', 'f', 'd'], [memberGroup(row('m', leaf('c'), leaf('e')))]) }],
+      memberBase()
+    )
+    expect(s.activeId).toBe('d')
+    expect(s.keysOff).toBe(true)
+  })
+
+  it('the whole split member taken out elsewhere (Ungroup split): the next member, keys off', () => {
+    const s = run(
+      [
+        { type: 'selected', tabId: 'd' },
+        { type: 'groups', snapshot: snap(2, ['a', 'b', 'f', 'c', 'd', 'e'], [{ id: 'k', kind: 'stack', root: row('r', leaf('b'), leaf('f')) }, { id: 'x', root: row('m', leaf('c'), leaf('d'), leaf('e')) }]) }
+      ],
+      memberBase()
+    )
+    expect(s.activeId).toBe('f')
+    expect(s.keysOff).toBe(true)
+  })
+
+  it('the group dissolved elsewhere: the split member stays shown as its own split, keys off', () => {
+    const s = run(
+      [{ type: 'selected', tabId: 'd' }, { type: 'groups', snapshot: snap(2, ORDER, [{ id: 'x', root: row('m', leaf('c'), leaf('d'), leaf('e')) }]) }],
+      memberBase()
+    )
+    expect(s.activeId).toBe('d')
+    expect(s.keysOff).toBe(true)
+  })
+
+  it('an own close landing on a split member takes its last used pane here; elsewhere its first pane, keys off', () => {
+    const own = run([{ type: 'selected', tabId: 'e' }, { type: 'selected', tabId: 'b' }, { type: 'closed', tabId: 'b', own: true }], memberBase())
+    expect(own.activeId).toBe('e')
+    expect(own.keysOff).toBe(false)
+    const elsewhere = run([{ type: 'selected', tabId: 'e' }, { type: 'selected', tabId: 'b' }, { type: 'closed', tabId: 'b' }], memberBase())
+    expect(elsewhere.activeId).toBe('c')
+    expect(elsewhere.keysOff).toBe(true)
+    // The snapshot of the person's own close here: the same remembered pane.
+    const snapOwn = run(
+      [
+        { type: 'selected', tabId: 'e' },
+        { type: 'selected', tabId: 'b' },
+        { type: 'groups', snapshot: snap(2, ['a', 'c', 'd', 'e', 'f'], [{ id: 'k', kind: 'stack', root: row('r', row('m', leaf('c'), leaf('d'), leaf('e')), leaf('f')) }]), intent: { b: 'leave' } }
+      ],
+      memberBase()
+    )
+    expect(snapOwn.activeId).toBe('e')
+    expect(snapOwn.keysOff).toBe(false)
+  })
+
+  it('main\'s exit handover naming a split member\'s first pane: the pane this view last used there', () => {
+    const s = run([{ type: 'selected', tabId: 'e' }, { type: 'selected', tabId: 'b' }, { type: 'closed', tabId: 'b' }], memberBase())
+    expect(s).toMatchObject({ activeId: 'c', keysOff: true })
+    expect(run([{ type: 'exitFocus', tabId: 'c', closed: 'b' }], s)).toMatchObject({ activeId: 'e', keysOff: false })
+  })
+
+  it('a pane of a split member docked from another view: the pane that took its space, in either event order', () => {
+    const shown = run([{ type: 'selected', tabId: 'd' }], memberBase())
+    const after = snap(2, ['a', 'b', 'c', 'e', 'f', 'd'], [memberGroup(row('m', leaf('c'), leaf('e')))])
+    const s = run([{ type: 'groups', snapshot: after }, { type: 'docked', tabId: 'd', dock: 'panel' }], shown)
+    expect(['c', 'e']).toContain(s.activeId)
+    expect(s.keysOff).toBe(true)
+    const t = run([{ type: 'docked', tabId: 'd', dock: 'panel' }, { type: 'groups', snapshot: after }], shown)
+    expect(['c', 'e']).toContain(t.activeId)
+    expect(t.keysOff).toBe(true)
+  })
+
+  it('stackNext walks members: a split member at its first open pane', () => {
+    const groups = [memberGroup()]
+    const all = (): boolean => true
+    expect(stackNext(groups, 'b', all)).toBe('c')
+    expect(stackNext(groups, 'b', (id) => id !== 'c')).toBe('d')
+    expect(stackNext(groups, 'f', all)).toBe('c')
+    expect(stackNext(groups, 'd', all)).toBe('f')
+    expect(memberGoneNext(groups, ORDER, 'd', all)).toMatch(/^[ce]$/)
+    expect(memberGoneNext(groups, ORDER, 'b', all)).toBe('c')
+    expect(rememberedPane(groups, { m: 'e' }, 'c', all)).toBe('e')
+    expect(rememberedPane(groups, { m: 'e' }, 'c', (id) => id !== 'e')).toBe('c')
+    expect(rememberedPane(groups, { m: 'e' }, 'b', all)).toBe('b')
+  })
+
+  it('drop zones over a split member’s panes, never over a tab member', () => {
+    const groups = [memberGroup()]
+    expect(inSplitMember(groups, 'd')).toBe(true)
+    expect(inSplitMember(groups, 'b')).toBe(false)
+    expect(paneDropAllowed(groups, 'a', 'd')).toBe(true)
+    expect(paneDropAllowed(groups, 'a', 'b')).toBe(false)
+    expect(paneDropAllowed(groups, 'c', 'a')).toBe(false)
   })
 })
