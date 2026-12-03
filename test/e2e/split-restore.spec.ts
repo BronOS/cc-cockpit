@@ -59,7 +59,8 @@ test('two groups come back after a quit and relaunch, with their sizes and the t
     // The relaunched window is resizable again, so a tiling window manager halves it, and the 0.3
     // share then falls under the 20-column minimum: the group would auto-zoom (D5) to one pane.
     await roomyDesktop(c)
-    await expect(c.page.getByRole('tab')).toHaveCount(4)
+    // One strip tab per split.
+    await expect(c.page.getByRole('tab')).toHaveCount(2)
     const snap = await groupsOf(c.page)
     expect(snap.groups).toHaveLength(2)
     const live = (await tabsOf(c.page)).map((t) => t.id)
@@ -73,8 +74,8 @@ test('two groups come back after a quit and relaunch, with their sizes and the t
     const moved = snap.groups.find((g) => Math.abs(g.root.sizes[0]! - sizes[0]!) < 1e-3)
     expect(moved).toBeDefined()
     expect(moved!.root.sizes[1]!).toBeCloseTo(sizes[1]!, 3)
-    // Two bracketed segments in the strip; selecting the first draws its two panes.
-    await expect(c.page.getByRole('group').filter({ has: c.page.getByRole('tab') })).toHaveCount(2)
+    // Both are split tabs in the strip; selecting the first draws its two panes.
+    await expect(c.page.locator('.tab[data-group-kind="split"]')).toHaveCount(2)
     await c.page.getByRole('tab').first().click()
     await expect(visiblePanes(c.page)).toHaveCount(2)
   } finally {
