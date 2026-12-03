@@ -17,6 +17,14 @@
       {
         "id": "tall",
         "title": "Kit demo: Open a tall original"
+      },
+      {
+        "id": "loop",
+        "title": "Kit demo: Open an original sized by the frame's height"
+      },
+      {
+        "id": "media",
+        "title": "Kit demo: Open an original sized by a media query"
       }
     ]
   },
