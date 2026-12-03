@@ -396,6 +396,7 @@ export const GUEST_CLASS: { readonly [C in InvokeChannel]: GuestRule<C> } = Obje
   'rooms.reveal': NO,
   'tabs.screen': NO,
   'groups.place': NO,
+  'groups.stack': NO,
   'groups.remove': NO,
   'groups.dissolve': NO,
   'groups.resize': NO,
