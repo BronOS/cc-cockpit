@@ -70,11 +70,15 @@ export interface TabsState extends GroupsViewState {
    */
   stackLeft?: { tabId: string; next: string }
   /**
-   * The selected tab that closed last, and the tab group's split member it was a pane of: main's
-   * `tabs.exitFocus` for that exit comes after the close took it out of this view's groups, and lands
-   * inside that member on the pane that took its space, which the memory must not replace.
+   * The selected tab that closed last, read before the close changed this view's groups: the tab
+   * group's split member it was a pane of (`member`), the successor this view showed for it (`at`) and
+   * the pane the person's own close lands on there (`pane`). Main's `tabs.exitFocus` for that exit
+   * comes after the close (and the snapshot) took it out: inside the same member it names the pane that
+   * took its space, which the memory must not replace; on another split member, that member's first
+   * pane, for which this view takes the one it last used there, even when the tab group dissolved into
+   * that split meanwhile (its memory is gone from the groups by then).
    */
-  closedFrom?: { tabId: string; member: string }
+  closedFrom?: { tabId: string; member?: string; at?: string; pane?: string }
   /**
    * The Terminal panel's selected tab in this view (design-terminal-panel.md §2 "Selection", §13.10):
    * page-local, never saved, a docked tab or null when the panel has none. `activeId` is the main
@@ -391,7 +395,14 @@ function step(state: TabsState, action: TabsAction): TabsState {
       const order = state.tabs.map((t) => t.id)
       const successor = state.activeId === action.tabId ? successorInGroup(state.groups, order, action.tabId) : undefined
       const member = state.activeId === action.tabId ? splitMemberIdOf(state.groups, action.tabId) : undefined
-      const closedFrom = member === undefined ? state.closedFrom : { tabId: action.tabId, member }
+      const openNow = (id: string): boolean => tabs.some((t) => t.id === id)
+      // Read on the groups before the close: a tab group dissolving into its other split member by it
+      // still has that member and its memory there.
+      const pane = successor === undefined ? undefined : rememberedPane(state.groups, state.lastFocus, successor, openNow, member)
+      const closedFrom =
+        state.activeId !== action.tabId
+          ? state.closedFrom
+          : { tabId: action.tabId, ...(member !== undefined ? { member } : {}), ...(successor !== undefined && pane !== undefined ? { at: successor, pane } : {}) }
       const pruned = removeLeaf(state.groups, order, action.tabId)
       const groups = pruned.ok ? pruned.groups : state.groups
       if (state.activeId !== action.tabId) return { ...state, tabs, closedEarly, groups }
@@ -399,8 +410,7 @@ function step(state: TabsState, action: TabsAction): TabsState {
         // D3: the person's own close moves the focus to the pane that took its space; any other
         // close leaves this view with no terminal focused until a click or a chord. The own close
         // landing on another split member of its tab group takes the pane this view last used there.
-        const open = (id: string): boolean => tabs.some((t) => t.id === id)
-        const activeId = action.own === true ? rememberedPane(groups, state.lastFocus, successor, open, member) : successor
+        const activeId = action.own === true && pane !== undefined ? pane : successor
         return { ...state, tabs, closedEarly, closedFrom, groups, activeId, keysOff: action.own !== true, focusRefused: false }
       }
       // The tab that slides into the closed one's place (its right neighbour), else the left one.
@@ -468,8 +478,15 @@ function step(state: TabsState, action: TabsAction): TabsState {
       }
       if (moved && next.tabs.some((t) => t.id === moved.activeId)) {
         const open = (id: string): boolean => snapshot.order.includes(id) && !docked(id)
+        // On the groups before the snapshot, as for a close: the member the person lands on as they saw it.
         const from = state.activeId === null ? undefined : splitMemberIdOf(state.groups, state.activeId)
-        next.activeId = moved.keysOff ? moved.activeId : rememberedPane(groups, state.lastFocus, moved.activeId, open, from)
+        const pane = rememberedPane(state.groups, state.lastFocus, moved.activeId, open, from)
+        next.activeId = moved.keysOff ? moved.activeId : pane
+        // The shown tab closed and the snapshot came first: the close event finds another selection, so the
+        // exit's landing is read here.
+        if (state.activeId !== null && !snapshot.order.includes(state.activeId)) {
+          next.closedFrom = { tabId: state.activeId, ...(from !== undefined ? { member: from } : {}), at: moved.activeId, pane }
+        }
         next.keysOff = moved.keysOff
         // A change elsewhere decided the keys (D3): its kind of keys off, never the refusal's.
         next.focusRefused = false
@@ -502,8 +519,12 @@ function step(state: TabsState, action: TabsAction): TabsState {
       // Main names another split member's first pane; this view goes to the one it last used there.
       // Inside the exited tab's own member, main's pick is the pane that took its space: kept.
       const open = (id: string): boolean => state.tabs.some((t) => t.id === id && !isDocked(t))
-      const from = state.closedFrom?.tabId === action.closed ? state.closedFrom.member : undefined
-      return same ? step(state, { type: 'selected', tabId: rememberedPane(state.groups, state.lastFocus, action.tabId, open, from) }) : state
+      const gone = state.closedFrom?.tabId === action.closed ? state.closedFrom : undefined
+      const pane =
+        gone?.at === action.tabId && gone.pane !== undefined && open(gone.pane)
+          ? gone.pane
+          : rememberedPane(state.groups, state.lastFocus, action.tabId, open, gone?.member)
+      return same ? step(state, { type: 'selected', tabId: pane }) : state
     }
     case 'keysOn':
       return state.keysOff ? { ...state, keysOff: false } : state

@@ -601,6 +601,31 @@ describe('tab groups with a split member', () => {
     return { s: { ...s, lastFocus: { ...s.lastFocus, m: other } }, took, other }
   }
 
+  // A tab group [x | y, z]: its split member m = x | y (keys last on y), z shown; z's close dissolves it.
+  const lastOther = (): TabsState =>
+    run([
+      { type: 'loaded', tabs: ['x', 'y', 'z'].map(tab) },
+      { type: 'groups', snapshot: snap(1, ['x', 'y', 'z'], [{ id: 'k', kind: 'stack', root: row('r', row('m', leaf('x'), leaf('y')), leaf('z')) }]) },
+      { type: 'selected', tabId: 'y' },
+      { type: 'selected', tabId: 'z' }
+    ])
+  const alone = snap(2, ['x', 'y'], [{ id: 'n', root: row('m', leaf('x'), leaf('y')) }])
+
+  it('the own close of the only other member: the split stands alone, keys on the pane last used in it', () => {
+    expect(run([{ type: 'closed', tabId: 'z', own: true }], lastOther())).toMatchObject({ activeId: 'y', keysOff: false })
+    // Main's snapshot first, the page's own leave in it.
+    expect(run([{ type: 'groups', snapshot: alone, intent: { z: 'leave' } }], lastOther())).toMatchObject({ activeId: 'y', keysOff: false })
+  })
+
+  it('the own exit of the only other member: main names the first pane, this view the one last used', () => {
+    const closeFirst = run([{ type: 'closed', tabId: 'z' }], lastOther())
+    expect(closeFirst).toMatchObject({ activeId: 'x', keysOff: true })
+    expect(run([{ type: 'groups', snapshot: alone }, { type: 'exitFocus', tabId: 'x', closed: 'z' }], closeFirst)).toMatchObject({ activeId: 'y', keysOff: false })
+    const snapFirst = run([{ type: 'groups', snapshot: alone }, { type: 'closed', tabId: 'z' }], lastOther())
+    expect(snapFirst).toMatchObject({ activeId: 'x', keysOff: true })
+    expect(run([{ type: 'exitFocus', tabId: 'x', closed: 'z' }], snapFirst)).toMatchObject({ activeId: 'y', keysOff: false })
+  })
+
   it('an own close inside a member that survives: the pane that took its space, never the memory', () => {
     const { s, took } = stale()
     expect(run([{ type: 'closed', tabId: 'd', own: true }], s)).toMatchObject({ activeId: took, keysOff: false })
