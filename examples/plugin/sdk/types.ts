@@ -749,9 +749,9 @@ export type SendResult = { readonly delivered: true } | { readonly queued: true;
  *
  * `groupName` (only with `into`): the name the tab group gets when this open makes it, from a plain anchor (a
  * team's name for its lead and members). It never renames a group that exists, and an open left plain ignores it; the
- * person can rename the group later. Trimmed, 1-60 characters, no control, bidi or invisible characters (the rule of
- * the person's Rename group…); a bad name, or one without `into`, rejects before the open counts. An older app ignores
- * it.
+ * person can rename the group later. Trimmed, 1-60 characters, the rule of the person's Rename group… (and of tab
+ * names): no control characters, bidi marks or overrides, line or paragraph separators, zero-width space, word joiner, invisible operators or byte order mark (other format characters, such as the joiners in emoji, are allowed). A bad name, or one without
+ * `into`, rejects before the open counts. An older app ignores it.
  */
 export interface OpenBeside {
   beside?: string

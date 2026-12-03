@@ -439,7 +439,7 @@ type OpenResult = { tabId: string; placed?: boolean; env?: string[] }
  * (an unknown and another window's tab are the same error). Sent only when asked for: a request
  * without them is the same as before groups existed. `into` goes alone: a tab is in a tab group or in a
  * split, never both, so it never comes with `beside` or `side`. `groupName` goes only with `into` and follows the
- * group name rule (the tab name rule: 1-60 characters after trimming, no control, bidi or invisible characters).
+ * group name rule (the tab name rule, shared/session-name.ts: 1-60 characters after trimming, none of CONTROL).
  */
 export function besideOf(
   method: string,
