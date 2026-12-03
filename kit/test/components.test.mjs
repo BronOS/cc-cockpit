@@ -55,7 +55,7 @@ const frameView = (doc) => {
 test('Original measured: allow-scripts only with the kit script, whose exact URL is the one script-src; the mail\'s scripts are still dropped', () => {
   const doc = new FakeDocument()
   const root = doc.createElement('div')
-  const mail = () => parsed(doc, el(doc, 'p', {}, EVIL), el(doc, 'script', {}, 'parent.postMessage(1, "*")'), el(doc, 'a', { href: 'javascript:alert(2)' }, 'x'))
+  const mail = () => parsed(doc, el(doc, 'p', {}, EVIL), el(doc, 'img', { src: 'x', onerror: 'parent.postMessage(3, "*")' }), el(doc, 'script', {}, 'parent.postMessage(1, "*")'), el(doc, 'a', { href: 'javascript:alert(2)' }, 'x'))
   const o = kit.mountOriginal(root, { doc, html: 'x', parse: mail, frameScript: FRAME_JS })
   assert.equal(o.frame.getAttribute('sandbox'), 'allow-scripts allow-popups', 'never allow-same-origin')
   const html = o.frame.getAttribute('srcdoc')
@@ -65,9 +65,12 @@ test('Original measured: allow-scripts only with the kit script, whose exact URL
   // One script element, the kit's, last in the body; the mail's script, handler and javascript: link are gone.
   assert.deepEqual(html.match(/<script[^>]*>/g), [`<script src="${FRAME_JS}">`])
   assert.ok(html.endsWith(`<script src="${FRAME_JS}"></script></body></html>`))
-  assert.doesNotMatch(html, /onerror|javascript:|postMessage\(1/)
+  // The mail's markup as text stays text; as elements, no handler, no javascript: href, no script body.
+  assert.ok(html.includes('&lt;img src=x onerror="alert(1)"&gt;'), 'text escaped, not dropped')
+  assert.doesNotMatch(html, /<[^>]*\sonerror|href="javascript:|postMessage\(/)
+  assert.match(html, /<p>[^<]*<\/p><img[^>]*><a>x<\/a><script/, 'the walk ran: the mail\'s own markup is there')
   // No URL, or one that is not one exact file of a host-based scheme: no script, no allow-scripts (the old frame).
-  for (const bad of [undefined, '', 'javascript://x/y', 'data://x/y', 'http://a/b c', "http://a/x;script-src 'unsafe-inline'", 'http://a/x?y', 'http://a/x#y', 'http://a/x"y', '/relative.js', 'http://a/' + 'x'.repeat(2100)]) {
+  for (const bad of [undefined, '', 'https://a/kit/dist/', 'https://a', 'https://a/', 'https://*.a/x.js', 'https://a:*/x.js', 'https://a/*', 'javascript://x/y', 'data://x/y', 'http://a/b c', "http://a/x;script-src 'unsafe-inline'", 'http://a/x?y', 'http://a/x#y', 'http://a/x"y', '/relative.js', 'http://a/' + 'x'.repeat(2100)]) {
     const p = kit.mountOriginal(root, { doc, html: 'x', parse: mail, frameScript: bad })
     assert.equal(p.frame.getAttribute('sandbox'), 'allow-popups', String(bad).slice(0, 40))
     assert.doesNotMatch(p.frame.getAttribute('srcdoc'), /<script|script-src/)
@@ -82,20 +85,22 @@ test('Original measured: a height counts only from its own frame, of the exact t
   const own = {}
   o.frame.contentWindow = own
   const height = () => o.frame.style.height
+  const start = height()
+  assert.match(start, /^min\(70vh, \d+px\)$/, 'about its own height until measured')
   // Another frame, the page itself, a window it opened: ignored.
   view.post({}, { type: 'cc-kit.frame-height', height: 500 })
   view.post(doc.defaultView, { type: 'cc-kit.frame-height', height: 500 })
   view.post(null, { type: 'cc-kit.frame-height', height: 500 })
   view.frame()
-  assert.equal(height(), undefined)
+  assert.equal(height(), start)
   // Its own frame, but not the type, not a number, not finite: ignored.
   for (const data of [null, 'cc-kit.frame-height', { type: 'cc-kit.frame-heights', height: 500 }, { type: 'cc-kit.frame-height', height: '500' }, { type: 'cc-kit.frame-height', height: NaN }, { type: 'cc-kit.frame-height', height: Infinity }, { type: 'cc-kit.frame-height' }]) view.post(own, data)
   view.frame()
-  assert.equal(height(), undefined)
+  assert.equal(height(), start)
   // Two in one animation frame: the last one, rounded up.
   view.post(own, { type: 'cc-kit.frame-height', height: 300 })
   view.post(own, { type: 'cc-kit.frame-height', height: 812.2 })
-  assert.equal(height(), undefined, 'not before the animation frame')
+  assert.equal(height(), start, 'not before the animation frame')
   view.frame()
   assert.equal(height(), '813px')
   view.post(own, { type: 'cc-kit.frame-height', height: 1e9 })
@@ -104,12 +109,100 @@ test('Original measured: a height counts only from its own frame, of the exact t
   view.post(own, { type: 'cc-kit.frame-height', height: -40 })
   view.frame()
   assert.equal(height(), '24px', 'never collapses')
+  // A backstop per frame document: past MAX_HEIGHTS_PER_LOAD nothing more is applied, until a new document loads.
+  let loadFn = null
+  const o2 = kit.mountOriginal(root, { doc, html: 'x', parse: () => parsed(doc, el(doc, 'p', {}, 'hi')), frameScript: FRAME_JS })
+  o2.frame.contentWindow = {}
+  for (let i = 0; i < 200; i++) {
+    view.post(o2.frame.contentWindow, { type: 'cc-kit.frame-height', height: 100 + i })
+    view.frame()
+  }
+  assert.equal(o2.frame.style.height, `${100 + kit.MAX_HEIGHTS_PER_LOAD - 1}px`)
+  loadFn = o2.frame.listeners.get('load')
+  for (const fn of loadFn) fn({ type: 'load' })
+  view.post(o2.frame.contentWindow, { type: 'cc-kit.frame-height', height: 999 })
+  view.frame()
+  assert.equal(o2.frame.style.height, '999px', 'a new document, a new count')
+  o2.destroy()
   o.destroy()
   assert.equal(view.listeners.size, 0)
   // A frame with no script listens to nothing.
   const plain = kit.mountOriginal(root, { doc, html: 'x', parse: () => parsed(doc, el(doc, 'p', {}, 'hi')), frameScript: '' })
   assert.equal(view.listeners.size, 0)
   plain.destroy()
+})
+
+test('the frame starts about its document\'s height: short text small, pictures and blocks taller, never over 70vh', () => {
+  const doc = new FakeDocument()
+  const root = doc.createElement('div')
+  const short = kit.mountOriginal(root, { doc, html: 'x', parse: () => parsed(doc, el(doc, 'p', {}, 'Thanks!')) })
+  assert.equal(short.frame.style.height, 'min(70vh, 160px)', 'a one-line mail: the floor, not 70vh')
+  const rich = kit.mountOriginal(root, { doc, html: 'x', parse: () => parsed(doc, el(doc, 'div', {}, el(doc, 'img', { height: '300' }), ...Array.from({ length: 10 }, () => el(doc, 'p', {}, 'x'.repeat(160))))) })
+  // 64 base + 20 lines * 24 + 11 blocks * 28 + 300 picture
+  assert.equal(rich.frame.style.height, 'min(70vh, 1152px)')
+  assert.equal(kit.originalDocument(parsed(doc, el(doc, 'p', {}, 'hi'))).estimate, 160)
+})
+
+/** Runs the measuring script on stubs whose document height is `layout(frameHeight)`; the page applies each report. */
+function runFrameScript(layout, { start = 600, rounds = 400 } = {}) {
+  const src = readFileSync(join(KIT, 'src', 'frame-height.js'), 'utf8')
+  let frameHeight = start
+  const posts = []
+  const queued = []
+  const docListeners = {}
+  let observer = null
+  const docStub = {
+    documentElement: { get clientHeight() { return frameHeight }, getBoundingClientRect: () => ({ height: layout(frameHeight) }) },
+    body: { scrollHeight: 0 },
+    addEventListener: (type, fn) => (docListeners[type] = fn),
+  }
+  const win = {
+    get innerHeight() { return frameHeight },
+    parent: { postMessage: (m) => { posts.push(m.height); frameHeight = m.height } },
+    requestAnimationFrame: (fn) => queued.push(fn),
+    addEventListener: () => {},
+  }
+  class RO {
+    constructor(fn) { observer = fn }
+    observe() {}
+  }
+  new Function('document', 'window', 'ResizeObserver', src)(docStub, win, RO)
+  // Each animation frame: run what is queued; a report resized the frame, so the observer fires.
+  for (let i = 0; i < rounds && queued.length; i++) {
+    const n = posts.length
+    queued.splice(0).forEach((fn) => fn())
+    if (posts.length !== n) observer()
+  }
+  return { posts, toggle: () => docListeners.toggle(), queued, observer: () => observer(), settleRounds: (r) => { for (let i = 0; i < r && queued.length; i++) { const n = posts.length; queued.splice(0).forEach((fn) => fn()); if (posts.length !== n) observer() } } }
+}
+
+test('the measuring script settles: a mail sized by the frame\'s own height stops at the larger of two, a growing one at the cap of reports', () => {
+  // calc(3000px - 100vh): each report flips the document between two heights.
+  const flip = runFrameScript((h) => 3000 - h)
+  // 600 -> document 2400 -> reported; 2400 -> document 600 -> reported; 600 -> 2400 again, the height before the
+  // last: settled there (the larger), no more reports.
+  assert.deepEqual(flip.posts, [2400, 600, 2400])
+  assert.equal(flip.queued.length, 0, 'nothing left to run')
+  // A min-height media pair: 2000 when the frame is under 1000 px, else 200.
+  const media = runFrameScript((h) => (h < 1000 ? 2000 : 200))
+  assert.ok(media.posts.length <= 3, String(media.posts))
+  assert.equal(media.posts.at(-1), 2000, 'stopped at the larger')
+  assert.equal(media.queued.length, 0, 'nothing left to run')
+  // height: calc(100% + 10px): grows with the frame, stops after a bounded number of reports.
+  const creep = runFrameScript((h) => h + 10)
+  assert.ok(creep.posts.length <= 40, String(creep.posts.length))
+  assert.equal(creep.queued.length, 0)
+  // A plain mail: one report.
+  assert.deepEqual(runFrameScript(() => 1234).posts, [1234])
+  // A folded part opened after it settled: measured again.
+  let open = false
+  const folded = runFrameScript((h) => (open ? 1800 : 3000 - h))
+  const before = folded.posts.length
+  open = true
+  folded.toggle()
+  folded.settleRounds(10)
+  assert.equal(folded.posts.at(-1), 1800)
+  assert.ok(folded.posts.length > before)
 })
 
 test('the measuring script itself: reads the height only, posts the exact message to its parent, capped, only on a change', async () => {

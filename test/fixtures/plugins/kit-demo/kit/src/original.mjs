@@ -10,7 +10,8 @@
 //
 // - `<iframe sandbox="allow-popups">` (FRAME_SANDBOX): every other sandbox flag on. No script (no
 //   allow-scripts: inline script, event handlers and javascript: URLs are blocked by the browser, and
-//   a meta refresh too: "Refused to execute the redirect ... the document is sandboxed"), an opaque
+//   a meta refresh too: "Refused to execute the redirect ... the document is sandboxed"; the kit's measured
+//   frame has allow-scripts, so there only the walk's dropping of <meta> stops a refresh, see Height), an opaque
 //   origin (no allow-same-origin: nothing in it can reach this page, its storage or its port to the
 //   host), no form submission (allow-forms), no top navigation (allow-top-navigation), and popups
 //   that stay sandboxed (no allow-popups-to-escape-sandbox; moot, as main denies every window). The
@@ -61,7 +62,14 @@
 //   files only), so both policies must allow a script and only that file passes both. Everything else in both
 //   policies is unchanged (default-src 'none': no fetch, no connect, no frames).
 // - The page takes a height only from this frame's window, with the exact type, as a finite number, clamped to
-//   MAX_FRAME_HEIGHT (a taller mail scrolls inside the frame), and applies one per animation frame.
+//   MAX_FRAME_HEIGHT (a taller mail scrolls inside the frame), applies one per animation frame, and at most
+//   MAX_HEIGHTS_PER_LOAD per frame document. The script settles by itself (frame-height.js): a mail sized by the
+//   frame's own height cannot keep it resizing.
+// - One sandbox layer is gone with allow-scripts: Chromium refuses a meta refresh in a sandboxed frame only without
+//   it. The walk drops every <meta> of the mail (and the parent's frame-src 'none' blocks a refresh to a URL); a
+//   refresh to the frame itself or about:blank could only reload or blank it.
+// - Until the first height (and with no script) the frame is about its document's own height, estimated by the walk
+//   (`estimate`: text, blocks, pictures), at most 70vh.
 // - With no URL (a page that loaded the kit some other way) the frame is as before: no script, a fixed height.
 // The body has no padding of its own: the sender's design fills the paper as it was made.
 //
@@ -88,11 +96,17 @@ export const MAX_FRAME_HEIGHT = 20000
 /**
  * A measuring script's URL as the frame document may name it in its CSP and its one <script src>, or '' (then no
  * script and no allow-scripts: the fixed-height frame). Absolute, a host-based scheme other than the ones a page
- * could put words in, and none of the characters that would end a CSP source or an attribute.
+ * could put words in, a path to one file (not a folder, not a bare origin), no '*', and none of the characters that
+ * would end a CSP source or an attribute.
  */
 export function frameScriptUrl(raw) {
   if (typeof raw !== 'string' || raw.length > 2048) return ''
-  if (!/^[a-z][a-z0-9+.-]*:\/\/[^\s;,'"<>\\]+$/i.test(raw)) return ''
+  if (!/^[a-z][a-z0-9+.-]*:\/\/[^\s;,'"<>\\*]+$/i.test(raw)) return ''
+  // One file: a path after the host that does not end in '/' (a CSP source ending in '/' or with no path matches a
+  // whole folder or the whole origin; '*' is refused above, a wildcard host or port).
+  const rest = raw.slice(raw.indexOf('://') + 3)
+  const slash = rest.indexOf('/')
+  if (slash <= 0 || rest.endsWith('/')) return ''
   const scheme = raw.slice(0, raw.indexOf(':')).toLowerCase()
   if (['javascript', 'data', 'blob', 'about', 'filesystem'].includes(scheme)) return ''
   // A CSP source matches the path, not the query or fragment: a URL with either is not the one exact file.
@@ -168,6 +182,15 @@ const MAX_STYLE_ATTR = 8000
 const MAX_CSS = 512 * 1024 // all <style> text together; past it the original is not shown (Reader instead)
 const MAX_LINKS = 200
 const MAX_LINK_TEXT = 80
+// The estimate of a frame document's height before it is measured (Height): Gmail's numbers for a mail.
+const ESTIMATE_BLOCKS = new Set(['p', 'div', 'tr', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'br', 'blockquote'])
+const ESTIMATE_MIN_PX = 160
+const ESTIMATE_BASE_PX = 64
+const ESTIMATE_LINE_PX = 24
+const ESTIMATE_BLOCK_PX = 28
+const ESTIMATE_CHARS_PER_LINE = 80
+const ESTIMATE_PICTURE_PX = 160
+
 /** The largest frame document (pictures included, as data: URLs); past it, Reader. */
 export const MAX_FRAME_DOC = 16 * 1024 * 1024
 
@@ -196,6 +219,10 @@ export function originalDocument(root, { asset = () => null, script = '' } = {})
   let cssChars = 0
   const links = new Map()
   const assets = new Set()
+  // The estimate's counts (Height): text characters, blocks, pictures' heights.
+  let chars = 0
+  let blocks = 0
+  let pictures = 0
   let nodes = 0
   let over = false
 
@@ -217,7 +244,9 @@ export function originalDocument(root, { asset = () => null, script = '' } = {})
         return s
       }
       if (c.nodeType === 3) {
-        s += escText(String(c.nodeValue || ''))
+        const t = String(c.nodeValue || '')
+        chars += t.replace(/\s+/g, ' ').length
+        s += escText(t)
         continue
       }
       if (c.nodeType !== 1) continue // comments, doctypes, processing instructions
@@ -241,6 +270,7 @@ export function originalDocument(root, { asset = () => null, script = '' } = {})
         s += write(c, depth + 1)
         continue
       }
+      if (ESTIMATE_BLOCKS.has(tag)) blocks++
       s += `<${tag}${attrsHtml(tag, c, attrsOf(c))}>`
       if (VOID.has(tag)) continue
       s += write(c, depth + 1)
@@ -257,6 +287,8 @@ export function originalDocument(root, { asset = () => null, script = '' } = {})
       out.push([name, value])
     }
     if (tag === 'img') {
+      const declared = Number.parseInt(a.get('height') || '', 10)
+      pictures += Number.isFinite(declared) && declared > 0 ? Math.min(declared, 2000) : ESTIMATE_PICTURE_PX
       const id = assetRef(a.get('src'), a.get('data-asset'))
       if (id) {
         assets.add(id)
@@ -295,5 +327,7 @@ export function originalDocument(root, { asset = () => null, script = '' } = {})
     (measured ? `<script src="${escAttr(measured)}"></script>` : '') +
     '</body></html>'
   if (html.length > MAX_FRAME_DOC) return null
-  return { html, links: [...links].map(([href, text]) => ({ href, text })), assets, measured: !!measured }
+  const lines = Math.ceil(chars / ESTIMATE_CHARS_PER_LINE)
+  const estimate = Math.max(ESTIMATE_MIN_PX, Math.round(ESTIMATE_BASE_PX + lines * ESTIMATE_LINE_PX + blocks * ESTIMATE_BLOCK_PX + pictures))
+  return { html, links: [...links].map(([href, text]) => ({ href, text })), assets, measured: !!measured, estimate }
 }

@@ -258,16 +258,20 @@ ccKit.mountOriginal(container: HTMLElement, opts: {
   // ends with <script src="…/cc-kit-frame.js">, its meta CSP adds `script-src <that exact URL>` (nothing inline, no
   // other file), the sandbox is "allow-scripts allow-popups" (never allow-same-origin: an opaque origin). The script
   // posts { type: 'cc-kit.frame-height', height }; the page takes it only from this frame's window, of that type, a
-  // finite number clamped to 24..20,000 px (a taller mail scrolls inside), one per animation frame. Until the first
-  // height, and when the URL is unknown or not one exact file, the old frame: no script, 70vh. The paper has no border
+  // finite number clamped to 24..20,000 px (a taller mail scrolls inside), one per animation frame, at most
+  // MAX_HEIGHTS_PER_LOAD per frame document. The script settles: a mail sized by the frame's own height (vh, a
+  // min-height media pair) stops at the larger of the two heights it flips between. Until the first height, and when
+  // the URL is unknown or not one exact file (a folder, a bare origin, a '*', a query; then no script and the old
+  // sandbox), about the document's own height (`estimate`: text, blocks, pictures), at most 70vh. The paper has no border
   // and no padding of its own: the sender's design fills the column.
   links: Array<{ href: string; text: string }>
   setAsset(id: string, dataUrl: string): void   // rebuilds the frame when one of its pictures arrives
 }
 ccKit.originalDocument(root: Node, opts?: { asset?(id: string): string | null; script?: string }):
-  { html: string; links: Array<{ href: string; text: string }>; assets: Set<string>; measured: boolean } | null
+  { html: string; links: Array<{ href: string; text: string }>; assets: Set<string>; measured: boolean; estimate: number } | null
 ccKit.FRAME_SANDBOX: string; ccKit.FRAME_SANDBOX_MEASURED: string; ccKit.ORIGINAL_CSP: string; ccKit.MAX_FRAME_DOC: number
-ccKit.MAX_FRAME_HEIGHT: number; ccKit.frameScriptUrl(url: string): string   // the URL as used, or '' (no script)
+ccKit.MAX_FRAME_HEIGHT: number; ccKit.MAX_HEIGHTS_PER_LOAD: number
+ccKit.frameScriptUrl(url: string): string   // the URL as used, or '' (no script)
 
 ccKit.mountDiscussButton(container: HTMLElement, opts?: { label?: string; doc?: Document; panel?: CcPanel }): Mounted
   // Calls panel.overlay.discuss() on its click (core's popover sends; the button sends nothing). el null when the
