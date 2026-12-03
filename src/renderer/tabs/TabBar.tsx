@@ -1119,7 +1119,7 @@ export function TabBar(props: {
       {menu && menuTab && (
         <div
           ref={ctxRef}
-          className="menu context-menu"
+          className={`menu context-menu${menu.fromRow ? ' over-list' : ''}`}
           role="menu"
           aria-label="Tab"
           style={{ left: menu.x, top: menu.y }}
@@ -1362,7 +1362,7 @@ export function TabBar(props: {
       {menu && menuTab && sub?.kind === 'split' && (
         <div
           ref={subRef}
-          className="menu context-menu menu-beside submenu"
+          className={`menu context-menu menu-beside submenu${menu.fromRow ? ' over-list' : ''}`}
           role="menu"
           aria-label="Split"
           style={{ left: sub.x, top: sub.y }}
@@ -1439,7 +1439,7 @@ export function TabBar(props: {
       {menu && menuTab && sub?.kind === 'group' && (
         <div
           ref={subRef}
-          className="menu context-menu submenu"
+          className={`menu context-menu submenu${menu.fromRow ? ' over-list' : ''}`}
           role="menu"
           aria-label="Group"
           style={{ left: sub.x, top: sub.y }}

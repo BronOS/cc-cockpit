@@ -94,6 +94,18 @@ test("a ▾ row's right-click and Shift+F10 open that member's own menu beside t
   await expect(menu).toBeVisible()
   await expect(list).toBeVisible()
   await expect(rowB).toHaveClass(/menu-open/)
+  // The menu overlaps the list's right edge and is drawn above it: the top-most element at the overlap's middle
+  // (and at the menu's centre) is the menu's.
+  const topIsMenu = (): Promise<boolean> =>
+    page.evaluate(() => {
+      const m = document.querySelector<HTMLElement>('[role=menu][aria-label="Tab"]')!.getBoundingClientRect()
+      const l = document.querySelector<HTMLElement>('[role=menu][data-member-list]')!.getBoundingClientRect()
+      const inMenu = (x: number, y: number): boolean => document.elementFromPoint(x, y)?.closest('[role=menu][aria-label="Tab"]') != null
+      const overlapX = (Math.max(m.left, l.left) + Math.min(m.right, l.right)) / 2
+      const overlapY = (Math.max(m.top, l.top) + Math.min(m.bottom, l.bottom)) / 2
+      return m.left < l.right && inMenu(overlapX, overlapY) && inMenu(m.left + m.width / 2, m.top + m.height / 2)
+    })
+  expect(await topIsMenu()).toBe(true)
   // Escape closes the menu alone and gives the row the keys back; a second Escape closes the list.
   await page.keyboard.press('Escape')
   await expect(menu).toHaveCount(0)
