@@ -196,12 +196,12 @@ test("a split member is one ▾ row (◫, its panes' names) with its own menu, w
   await expect(menu).toBeVisible()
   await expect(splitRow).toHaveClass(/menu-open/)
   await expect(list).toBeVisible()
-  await expect(menu.getByRole('menuitem', { name: 'Split ▸' })).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: 'Split ▸', exact: true })).toBeVisible()
   for (const name of ['Ungroup', 'Group ▸', 'Close', 'Rename', 'Edit note…']) {
     await expect(menu.getByRole('menuitem', { name, exact: true })).toHaveCount(0)
   }
   // Split ▸ beside b: the new tab pair, then a and d (sibling tab members) and e (plain), never c (b's own split).
-  await menu.getByRole('menuitem', { name: 'Split ▸' }).click()
+  await menu.getByRole('menuitem', { name: 'Split ▸', exact: true }).click()
   const sub = page.getByRole('menu', { name: 'Split' })
   await expect(sub).toBeVisible()
   await expect(sub.getByRole('menuitem')).toHaveCount(2 + 3 * 2)
