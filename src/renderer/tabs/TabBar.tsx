@@ -275,14 +275,14 @@ export function TabBar(props: {
    * the owner only (the view's controls), like every group item.
    */
   onStack: (intent: StackIntent, show: string) => void
-  /** A split member's row › Ungroup split: the whole split leaves the tab group, as its own split. Absent: not offered. */
-  onUngroupSplit?: (groupId: string, memberId: string) => void
-  /** A split member's row ✕ and Close split…: its panes close after the split question. Absent: not offered. */
-  onCloseMember?: (groupId: string, memberId: string) => void
-  /** A split member's row picked: the tab group shows that split at its last focused pane. Absent: its first pane. */
-  onSelectMember?: (groupId: string, memberId: string) => void
-  /** A split member's row › Equalize: that split's panes get even shares. Absent: not offered. */
-  onEqualizeMember?: (groupId: string, memberId: string) => void
+  /** A split member's row › Ungroup split: the whole split leaves the tab group, as its own split. */
+  onUngroupSplit: (groupId: string, memberId: string) => void
+  /** A split member's row ✕ and Close split…: its panes close after the split question. */
+  onCloseMember: (groupId: string, memberId: string) => void
+  /** A split member's row picked: the tab group shows that split at its last focused pane, else its first. */
+  onSelectMember: (groupId: string, memberId: string) => void
+  /** A split member's row › Equalize: that split's panes get even shares. */
+  onEqualizeMember: (groupId: string, memberId: string) => void
   /** Pane mode of a drag: the pointer over the terminal area (null: left it, or cancelled). */
   onPaneDrag: (tabId: string, point: { x: number; y: number } | null) => void
   /** Released in pane mode: place the tab at the previewed edge, if any. */
@@ -726,12 +726,7 @@ export function TabBar(props: {
   // The tab menu's items for its tab (tab-menu.ts): Move left / right have somewhere to go by strip entries.
   // A split member's row has its own short menu (tab-menu.ts splitMemberItems), the rest a tab's.
   const menuItemList = menu?.member !== undefined
-    ? splitMemberItems(controls).filter(
-        (i) =>
-          (i.id !== 'ungroup-split' || props.onUngroupSplit !== undefined) &&
-          (i.id !== 'close-split' || props.onCloseMember !== undefined) &&
-          (i.id !== 'equalize-member' || props.onEqualizeMember !== undefined)
-      )
+    ? splitMemberItems(controls)
     : menuTab
     ? tabMenuItems(menuTab, groups, controls, {
         canDock: props.onDock !== undefined,
@@ -1255,19 +1250,19 @@ export function TabBar(props: {
           )}
           {/* A split member's row: the member's own items (its panes' tab menus are on the strip tab while it is shown). */}
           {has('equalize-member') && menuMember && (
-            <button type="button" role="menuitem" onClick={() => props.onEqualizeMember?.(menuMember.group.id, menuMember.member.id)}>
+            <button type="button" role="menuitem" onClick={() => props.onEqualizeMember(menuMember.group.id, menuMember.member.id)}>
               Equalize
             </button>
           )}
           {has('ungroup-split') && menuMember && (
-            <button type="button" role="menuitem" onClick={() => props.onUngroupSplit?.(menuMember.group.id, menuMember.member.id)}>
+            <button type="button" role="menuitem" onClick={() => props.onUngroupSplit(menuMember.group.id, menuMember.member.id)}>
               Ungroup split
             </button>
           )}
           {has('close-split') && menuMember && (
             <>
               <div role="separator" className="menu-separator" />
-              <button type="button" role="menuitem" onClick={() => props.onCloseMember?.(menuMember.group.id, menuMember.member.id)}>
+              <button type="button" role="menuitem" onClick={() => props.onCloseMember(menuMember.group.id, menuMember.member.id)}>
                 {`Close split… (${leavesOf(menuMember.member).length} tabs)`}
               </button>
             </>
@@ -1699,7 +1694,7 @@ export function TabBar(props: {
               const split = row.split
               const lead = split ? (tabs.find((t) => t.id === split.lead) ?? tab) : tab
               const pick = (): void =>
-                split && props.onSelectMember ? props.onSelectMember(listGroup.id, split.node) : props.onSelect(row.tabId)
+                split ? props.onSelectMember(listGroup.id, split.node) : props.onSelect(row.tabId)
               const rowMenuOf = (el: HTMLElement): void =>
                 openRowMenu(
                   row.tabId,
@@ -1707,8 +1702,8 @@ export function TabBar(props: {
                   split ? { member: split.node, anchor: split.panes.includes(current) ? current : row.tabId } : undefined
                 )
               const closeRow = split
-                ? controls.groupMenu && controls.closeButton && props.onCloseMember
-                  ? (): void => props.onCloseMember?.(listGroup.id, split.node)
+                ? controls.groupMenu && controls.closeButton
+                  ? (): void => props.onCloseMember(listGroup.id, split.node)
                   : undefined
                 : controls.closeButton
                   ? (): void => props.onClose(row.tabId)
@@ -1797,10 +1792,9 @@ export function TabBar(props: {
                 {/* The shown member: a tab leaves the group; a split member leaves it whole, as its own split. */}
                 {(() => {
                   const shownSplit = splitMemberOf(groups, current)
-                  if (shownSplit && props.onUngroupSplit) {
-                    const ungroupSplit = props.onUngroupSplit
+                  if (shownSplit) {
                     return (
-                      <button type="button" role="menuitem" onClick={() => ungroupSplit(shownSplit.group.id, shownSplit.member.id)}>
+                      <button type="button" role="menuitem" onClick={() => props.onUngroupSplit(shownSplit.group.id, shownSplit.member.id)}>
                         Ungroup split {leavesOf(shownSplit.member).map(labelOfId).join(' + ')}
                       </button>
                     )
