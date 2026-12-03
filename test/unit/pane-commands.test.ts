@@ -514,7 +514,7 @@ describe('New tab in Group (inGroupHandlers, design-split-pages.md §4)', () => 
 })
 
 describe('New tab in Split inside a tab group: the caps count the group’s tabs and the member’s panes', () => {
-  const table: CommandsView = { commands: [{ id: 'tab.inGroup.tab.newShell', title: 'New Shell Tab in Split', source: 'core' }] }
+  const table: CommandsView = { commands: [{ id: 'tab.inGroup.tab.newShell', title: 'New Shell Tab in Split', source: 'core' }], conflicts: [] }
   const rigWith = (selected: string, groups: TabGroup[], order: string[]) => {
     const h = harness(selected, [{ type: 'groups', snapshot: { seq: 2, order, groups } } as TabsAction])
     const created: unknown[] = []
