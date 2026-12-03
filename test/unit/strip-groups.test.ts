@@ -215,9 +215,11 @@ describe('split members on the strip tab', () => {
     const shownSplit = { current: 'b', view: { groupId: 'g' }, titleOf: title }
     expect(stripTabWords(withSplit(), { ...shownSplit, statusOf: asks(['c']) }).alert).toBe(false)
     expect(stripTabWords(withSplit(), { ...shownSplit, statusOf: asks(['d']) })).toMatchObject({ alert: true, asks: 't-d needs permission' })
-    // Not on screen, the strip tab stands for b alone: c asking counts, b's own does not (its dot is on the tab).
+    // Not on screen, the shown split member counts as a split: c asking counts, and b too though the tab stands for it.
     expect(stripTabWords(withSplit(), { current: 'b', view: undefined, titleOf: title, statusOf: asks(['c']) }).alert).toBe(true)
-    expect(stripTabWords(withSplit(), { current: 'b', view: { groupId: 'other' }, titleOf: title, statusOf: asks(['b']) }).alert).toBe(false)
+    expect(stripTabWords(withSplit(), { current: 'b', view: { groupId: 'other' }, titleOf: title, statusOf: asks(['b']) }).alert).toBe(true)
+    // A tab member the tab stands for does not raise it: its status is the tab's dot.
+    expect(stripTabWords(withSplit(), { current: 'a', view: undefined, titleOf: title, statusOf: asks(['a']) }).alert).toBe(false)
     // Shown a, the split member's panes are hidden.
     expect(stripTabWords(withSplit(), { current: 'a', view: { groupId: 'g' }, titleOf: title, statusOf: asks(['c']) }).alert).toBe(true)
   })
