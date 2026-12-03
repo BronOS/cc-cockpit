@@ -186,9 +186,11 @@ Settled at spec review (2026-12-03):
   placing it for the person and refuses a plugin's (`in-stack`).
 - **Main** (`main/tabs/tab-groups.ts`): `stack` (the `groups.stack` channel: REMOTE_CLASS `yes`, GUEST_CLASS `no`),
   `createInto` (a plugin's `into`), `joinOrder` of a member is the member alone, `departedPanes` of a member is its
-  successor. Every snapshot change hands `groupsChanged` the successor of each tab that left a stack, decided by the
-  snapshots' shape (the stack still there or the tab closed → `stackSuccessor`; the stack gone with the tab open →
-  none), and `WebConnection` joins it for a browser view that had that tab selected, when the view may still see it.
+  successor. Every snapshot change hands `groupsChanged` the candidates of each tab that left a stack, decided by the
+  snapshots' shape (the stack still there, or the tab gone: closed or moved to the Terminal panel → the other members
+  still open, next then previous, nearest first; the stack gone with the tab open in the main area → none), and
+  `WebConnection` joins, for a browser view that had that tab selected, the first candidate that view may see (a
+  guest walks past the members hidden from it, as its page does).
   Test hook `__ccTest.viewFollows` lists what each browser view selected and streams.
 - **Renderer**: one strip tab per group (`stripRuns`, `stripTabWords`), the ▾ list (`member-list.ts`), the tab menu's
   Split ▸ and Group ▸ / Ungroup (`tab-menu.ts`), the group close question (`close-confirm.ts`), the switcher's hints,

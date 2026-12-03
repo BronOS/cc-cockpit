@@ -553,7 +553,9 @@ everything below) or a *tab group* (`kind: 'stack'`, one member shown at a time)
   selected tab, like a split's focused pane. When the shown member leaves its stack the view shows
   `stackSuccessor` (next member, else previous, else the tab a dissolve left), decided by the snapshot's shape alone,
   in the page (`selectionAfterSnapshot`) and in main (`successorsOf` in `TabGroups`, handed to `groupsChanged`) alike:
-  the stack still there, or the tab closed, gives the successor; the stack gone with the tab still open keeps the tab.
+  the stack still there, or the tab gone (closed, or moved to the Terminal panel), gives the successor; the stack gone
+  with the tab still open in the main area keeps the tab. A member closed or docked meanwhile is walked past, and so is
+  one the view may not see (a guest's).
   The view's own close, Ungroup or move to the Terminal panel shows it with the keys; anything done elsewhere shows it
   keys off. A member's exit typed in the view (the exception under *Focus*) hands the keys to that successor alone
   (`departedPanes`), never to the view's most recently used member.
@@ -596,8 +598,9 @@ everything below) or a *tab group* (`kind: 'stack'`, one member shown at a time)
   gaining a member joins it for every view showing that group. A reselect (every `groups.changed`
   re-runs it) replaces the queue but never forgets a join whose snapshot is still out (D23 R4). A tab group's member
   joins alone (`joinOrder` is `[tabId]`): a view streams only the member it shows. When that member leaves its stack
-  elsewhere, main joins the successor for that view from its own record of the view's selection (`WebConnection`,
-  the map `groupsChanged` carries), so stream and page agree with no message from the page.
+  elsewhere, main joins the successor for that view from its own record of the view's selection (`WebConnection`
+  walks the candidates `groupsChanged` carries and takes the first that view may see), so stream and page agree with
+  no message from the page.
 - *Plugins.* `ctx.sessions.open` / `openShell` / `openCommand` take `beside` (a tab of the host's own
   window, looked up in host-api before the open budget is spent; unknown and foreign are one error) and
   `side` (`right` or `down`); only the new tab is placed (`TabGroups.createBeside` with `plugin` and
