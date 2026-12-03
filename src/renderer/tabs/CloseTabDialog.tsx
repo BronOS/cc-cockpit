@@ -10,24 +10,39 @@ import { closeButtonText, closeQuestionText, closeQuestionTitle, type CloseMembe
  */
 /**
  * A member's mark as the strip and the ▾ list draw it: a Claude member's status dot, else its kind's
- * glyph. A Claude member with no status yet gets an empty box of the glyph's width, so every name in
- * the list starts at the same place.
+ * glyph (none for a Claude member with no status yet). Every mark sits in the same 14px box, the
+ * glyphs' size, so every name in the list starts at the same place: a dot alone is narrower.
  */
+const MARK_BOX: React.CSSProperties = { display: 'inline-flex', width: 14, justifyContent: 'center', alignItems: 'center' }
 function MemberMark(props: { member: CloseMember }): React.JSX.Element {
   const m = props.member
-  if (m.status) return <StatusDot status={m.status} />
-  if (m.mark === 'shell') return <ShellGlyph size={14} className="tab-kind" />
-  if (m.mark === 'command') return <CommandGlyph size={14} className="tab-kind" />
-  if (m.mark === 'page') return <PageGlyph size={14} className="tab-kind" />
-  if (m.mark === 'file') return <FileGlyph size={14} className="tab-kind" />
-  return <span className="tab-kind" aria-hidden="true" style={{ display: 'inline-block', width: 14 }} />
+  const glyph = m.status ? (
+    <StatusDot status={m.status} />
+  ) : m.mark === 'shell' ? (
+    <ShellGlyph size={14} className="tab-kind" />
+  ) : m.mark === 'command' ? (
+    <CommandGlyph size={14} className="tab-kind" />
+  ) : m.mark === 'page' ? (
+    <PageGlyph size={14} className="tab-kind" />
+  ) : m.mark === 'file' ? (
+    <FileGlyph size={14} className="tab-kind" />
+  ) : null
+  return (
+    <span className="confirm-mark" aria-hidden="true" style={MARK_BOX}>
+      {glyph}
+    </span>
+  )
 }
 
-function MemberList(props: { question: CloseQuestion }): React.JSX.Element | null {
+/**
+ * `last`: nothing follows the list before the buttons (no sentence, no check box), so it keeps the
+ * gap the check box's margin gives the single-tab dialog; else the list would touch the buttons.
+ */
+function MemberList(props: { question: CloseQuestion; last?: boolean }): React.JSX.Element | null {
   const group = props.question.group
   if (!group) return null
   return (
-    <ul className="confirm-list" data-testid="close-group-members">
+    <ul className="confirm-list" data-testid="close-group-members" {...(props.last ? { style: { marginBottom: 16 } } : {})}>
       {group.members.map((m) => (
         <li key={m.tabId} data-tab-id={m.tabId}>
           <MemberMark member={m} /> {m.title} <span className="confirm-state">{m.state}</span>
@@ -90,7 +105,7 @@ export function CloseTabDialog(props: {
         <h2 id={titleId} className="confirm-title">
           {closeQuestionTitle(props.question)}
         </h2>
-        <MemberList question={props.question} />
+        <MemberList question={props.question} last={text === ''} />
         {/* A group's sentence names what the close would lose (busy Claude members, unsaved pages): it
             is empty when nothing is, the list then says it all. */}
         {text !== '' && (
