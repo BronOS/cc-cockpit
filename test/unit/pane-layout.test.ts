@@ -13,8 +13,11 @@ import {
   needsAutoZoom,
   nudgePane,
   PANE_CHROME,
+  paneSizeIn,
   splitFits,
+  splitMemberById,
   successorInGroup,
+  tilingOf,
   tookItsSpace,
   withSizes
 } from '../../src/renderer/tabs/pane-layout'
@@ -255,5 +258,41 @@ describe('splitGeometryOf (groups.area payload)', () => {
     ]) {
       expect(splitGeometryOf(bad)).toBeUndefined()
     }
+  })
+})
+
+describe('pane-layout: a tab group with a split member', () => {
+  // Tab group k = [B, member m = row[ C | D | E ], F]; split g = row[ X | Y ].
+  const m = split('m', 'row', [leaf('C'), leaf('D'), leaf('E')])
+  const groups: TabGroup[] = [
+    { id: 'k', kind: 'stack', root: split('r', 'row', [leaf('B'), m, leaf('F')]) },
+    { id: 'g', root: split('s9', 'row', [leaf('X'), leaf('Y')]) }
+  ]
+  const order = ['B', 'C', 'D', 'E', 'F', 'X', 'Y']
+
+  it('tiles a split by its group and a split member by its node; a tab member and a plain tab tile nothing', () => {
+    expect(tilingOf(groups, 'D')).toEqual({ key: 'm', root: m })
+    expect(tilingOf(groups, 'X')?.key).toBe('g')
+    expect(tilingOf(groups, 'B')).toBeUndefined()
+    expect(tilingOf(groups, 'Z')).toBeUndefined()
+    expect(splitMemberById(groups, 'm')).toEqual({ group: groups[0], member: m })
+    expect(splitMemberById(groups, 'r')).toBeUndefined()
+    expect(splitMemberById(groups, 's9')).toBeUndefined()
+  })
+
+  it('sizes a split member’s pane by its share there; a tab member gets the whole area', () => {
+    const area = { width: 900, height: 600 }
+    expect(paneSizeIn(groups, 'D', area)).toEqual({ w: 300, h: 600 })
+    expect(paneSizeIn(groups, 'B', area)).toEqual({ w: 900, h: 600 })
+    expect(paneSizeIn(groups, 'X', area)).toEqual({ w: 450, h: 600 })
+  })
+
+  it('a pane closing in a split member: the pane that took its space there, or the one left; a tab member: the next member', () => {
+    expect(['C', 'E']).toContain(successorInGroup(groups, order, 'D'))
+    const two: TabGroup[] = [{ id: 'k', kind: 'stack', root: split('r', 'row', [leaf('B'), split('m', 'row', [leaf('C'), leaf('D')]), leaf('F')]) }]
+    expect(successorInGroup(two, ['B', 'C', 'D', 'F'], 'C')).toBe('D')
+    // B's next member is the split member, which stands as its first pane; F's previous one is too.
+    expect(successorInGroup(groups, order, 'B')).toBe('C')
+    expect(successorInGroup(groups, order, 'F')).toBe('C')
   })
 })

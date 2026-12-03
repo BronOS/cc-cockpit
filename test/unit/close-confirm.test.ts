@@ -255,6 +255,29 @@ describe('desktop view: the group dialog', () => {
     expect(html).toMatch(/data-testid="close-group-members" style="margin-bottom:16px"/)
   })
 
+  it('a tab group’s split member is one ◫ row with its panes indented under it; the title counts every tab', async () => {
+    const m = { id: 'm', label: 'c + d' }
+    const q = closeGroupQuestion(
+      { id: 'k', kind: 'stack', label: 'Lead' },
+      [tab({ id: 'b' }), tab({ id: 'c' }), tab({ id: 'd' }), tab({ id: 'f' })],
+      () => undefined,
+      undefined,
+      (t) => t.id,
+      (id) => (id === 'c' || id === 'd' ? m : undefined)
+    )!
+    expect(q.group!.members.map((x) => x.split?.id)).toEqual([undefined, 'm', 'm', undefined])
+    const html = await render(q)
+    expect(html).toContain('Close the group &quot;Lead&quot; and its 4 tabs?')
+    expect(html).toContain('>Close 4 tabs</button>')
+    const split = html.match(/<li data-member-split="m">(.*?)<\/ul><\/li>/)?.[1] ?? ''
+    expect(split).toContain('◫')
+    expect(split).toContain('c + d')
+    expect([...split.matchAll(/data-tab-id="(\w)"/g)].map((x) => x[1])).toEqual(['c', 'd'])
+    // The plain members stay rows of the outer list, in order around it.
+    expect(html.indexOf('data-tab-id="b"')).toBeLessThan(html.indexOf('data-member-split="m"'))
+    expect(html.indexOf('data-tab-id="f"')).toBeGreaterThan(html.indexOf('data-tab-id="d"'))
+  })
+
   it('a busy member\'s warning follows the list: the list adds no gap of its own', async () => {
     const q = closeGroupQuestion({ id: 'g', kind: 'stack', label: 'Lead' }, [tab({ id: 'c', kind: 'claude', label: 'lead' })], () => 'working')
     const html = await render(q)

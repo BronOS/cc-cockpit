@@ -3,17 +3,23 @@
 // here is this view's own: which group it shows (the group of its selected tab), the last focused
 // pane of each group, a zoomed pane per group, and whether its keys are off (D3).
 import type { TabInfo } from '../../shared/ipc'
-import { contiguousOrder, groupOf, isStack, leavesOf, stackSuccessor, type TabGroup } from '../../shared/tab-groups'
-import { tookItsSpace } from '../tabs/pane-layout'
+import { contiguousOrder, groupOf, isSplitMember, isStack, leavesOf, memberOf, membersOf, stackSuccessor, type PaneNode, type TabGroup } from '../../shared/tab-groups'
+import { splitMemberById, successorInGroup, tilingOf, tookItsSpace } from '../tabs/pane-layout'
 
 /** Per-view split state (never sent to main, never saved: D13 says zoom is never saved). */
 export interface GroupsViewState {
   groups: TabGroup[]
   /** The newest `groups.changed` applied; an older one is dropped. -1 before the first. */
   groupsSeq: number
-  /** groupId -> the pane this view zoomed (⌘⇧Enter). Per view, gone with the group or the pane. */
+  /**
+   * The pane this view zoomed (⌘⇧Enter), by what tiles (tilingOf): a split's group id, or a tab
+   * group's split member's node id. Per view, gone with the split, the member or the pane.
+   */
   zoomed: Record<string, string>
-  /** groupId -> the pane this view last focused there; selecting the group by its handle returns to it. */
+  /**
+   * The pane this view last focused, by group id (selecting the group's strip tab returns to it), and
+   * by a tab group's split member's node id too (picking that member returns to its pane).
+   */
   lastFocus: Record<string, string>
   /**
    * D3: something done elsewhere (another view, a plugin, a process exit) took this view's focused
@@ -67,39 +73,84 @@ export function keepContiguous(tabs: TabInfo[], groups: readonly TabGroup[]): Ta
   return applyOrder(tabs, order)
 }
 
-/** Whether `tabId` is a member of a tab group (a stack), as opposed to a split's pane or a plain tab. */
+/** Whether `tabId` is in a tab group (a stack: a tab member or a pane of a split member), as opposed to a split's pane or a plain tab. */
 export function inStack(groups: readonly TabGroup[], tabId: string): boolean {
   const g = groupOf(groups, tabId)
   return g !== undefined && isStack(g)
 }
 
-/**
- * Whether a tab dragged below the strip may be dropped on an edge of `under`'s pane. Not over a tab
- * group's body: a drop there would split a member, which only the person's Split ▸ on that member does
- * (it leaves its group first). Not for a dragged group or split tab either: those move as a block
- * along the strip; Group ▸ and Split ▸ are the ways in. Not on itself.
- */
-export function paneDropAllowed(groups: readonly TabGroup[], dragged: string, under: string): boolean {
-  return dragged !== under && !groupOf(groups, dragged) && !inStack(groups, under)
+/** Whether `tabId` is a pane of a tab group's split member (drawn with a split's rules when shown). */
+export function inSplitMember(groups: readonly TabGroup[], tabId: string): boolean {
+  const ref = memberOf(groups, tabId)
+  return ref !== undefined && isStack(ref.group) && isSplitMember(ref.member)
 }
 
 /**
- * The member a stack shows after `tabId` (its shown member) closed or left: the shared successor
- * (next member, else the previous one, else the tab left when the stack dissolved), the one main
+ * Whether a tab dragged below the strip may be dropped on an edge of `under`'s pane. Over a tab
+ * group's split member, yes: the drop places it inside that member, as Split ▸ on its pane does. Not
+ * over a tab member's body: a drop there would split the member, which only the person's Split ▸ on it
+ * does. Not for a dragged group or split tab either: those move as a block along the strip; Group ▸
+ * and Split ▸ are the ways in. Not on itself.
+ */
+export function paneDropAllowed(groups: readonly TabGroup[], dragged: string, under: string): boolean {
+  return dragged !== under && !groupOf(groups, dragged) && (!inStack(groups, under) || inSplitMember(groups, under))
+}
+
+/**
+ * The member a stack shows after its shown member, the one holding `tabId`, closed or left: the shared
+ * successor (next member, else the previous one; a split member stands as its first pane), the one main
  * picks too, so a browser view's stream and its page agree. When that tab went as well (two members
- * leaving in one snapshot), the nearest open member after it, else before it, in member order.
- * `open` says whether a tab is still there (main's order, or the page's tabs).
+ * leaving in one snapshot), the nearest member after it, else before it, with a pane still open, at its
+ * first open pane. `open` says whether a tab is still there (main's order, or the page's tabs).
  */
 export function stackNext(groups: readonly TabGroup[], tabId: string, open: (id: string) => boolean): string | undefined {
   const picked = stackSuccessor(groups, tabId)
   if (picked !== undefined && picked !== tabId && open(picked)) return picked
-  const was = groupOf(groups, tabId)
-  if (!was) return undefined
-  const members = leavesOf(was.root)
-  const at = members.indexOf(tabId)
-  for (let i = at + 1; i < members.length; i++) if (open(members[i]!)) return members[i]
-  for (let i = at - 1; i >= 0; i--) if (open(members[i]!)) return members[i]
+  const ref = memberOf(groups, tabId)
+  if (!ref || !isStack(ref.group)) return undefined
+  const members = membersOf(ref.group)
+  const firstOpen = (m: PaneNode): string | undefined => leavesOf(m).find((t) => t !== tabId && open(t))
+  for (let i = ref.index + 1; i < members.length; i++) {
+    const t = firstOpen(members[i]!)
+    if (t !== undefined) return t
+  }
+  for (let i = ref.index - 1; i >= 0; i--) {
+    const t = firstOpen(members[i]!)
+    if (t !== undefined) return t
+  }
   return undefined
+}
+
+/**
+ * Where a view showing `tabId`, a tab group's member, goes when that tab closes or leaves, read from the
+ * groups before it went: a pane of a split member that keeps another open pane → the pane that took its
+ * space there, or its one pane left (a split's rule); else the group's next member (stackNext).
+ * Undefined for a tab outside a tab group.
+ */
+export function memberGoneNext(groups: readonly TabGroup[], order: readonly string[], tabId: string, open: (id: string) => boolean): string | undefined {
+  const ref = memberOf(groups, tabId)
+  if (!ref || !isStack(ref.group)) return undefined
+  if (isSplitMember(ref.member)) {
+    const next = successorInGroup(groups, order, tabId)
+    if (next !== undefined && next !== tabId && open(next) && leavesOf(ref.member).includes(next)) return next
+  }
+  return stackNext(groups, tabId, open)
+}
+
+/**
+ * The person's own close or exit landing on a tab group's split member (R43): its pane this view last
+ * focused, else `tabId` (its first pane: what main records and joins; only presence differs).
+ */
+export function rememberedPane(
+  groups: readonly TabGroup[],
+  lastFocus: Readonly<Record<string, string>>,
+  tabId: string,
+  open: (id: string) => boolean
+): string {
+  const ref = memberOf(groups, tabId)
+  if (!ref || !isStack(ref.group) || !isSplitMember(ref.member)) return tabId
+  const last = lastFocus[ref.member.id]
+  return last !== undefined && open(last) && leavesOf(ref.member).includes(last) ? last : tabId
 }
 
 /**
@@ -110,7 +161,9 @@ export function pruneView(groups: readonly TabGroup[], zoomed: Record<string, st
   zoomed: Record<string, string>
   lastFocus: Record<string, string>
 } {
+  // Keys are group ids and tab groups' split member node ids (zoom and last focus inside a member).
   const members = new Map(groups.map((g) => [g.id, new Set(leavesOf(g.root))]))
+  for (const g of groups) if (isStack(g)) for (const m of membersOf(g)) if (isSplitMember(m)) members.set(m.id, new Set(leavesOf(m)))
   const keep = (rec: Record<string, string>): Record<string, string> => {
     let changed = false
     const out: Record<string, string> = {}
@@ -168,6 +221,21 @@ export function selectionAfterSnapshot(
     // A Terminal panel tab is in main's order but gone for a group's next member, as main counts it.
     const open = (id: string): boolean => order.includes(id) && !docked(id)
     if (intent !== 'leave' && !now && open(activeId)) return ownEdit ? undefined : { activeId, keysOff: true }
+    // A pane of a split member that stays in the group (a split still, or its one pane left): that
+    // member's split rule. Still open and plain now (Ungrouped elsewhere): it stays shown; closed,
+    // docked or moved into another group: the pane that took its space there. The whole member gone,
+    // or a tab member: the group's next member, below.
+    const ref = memberOf(before, activeId)
+    if (ref && isSplitMember(ref.member) && now) {
+      const kept = new Set(leavesOf(now.root))
+      if (leavesOf(ref.member).some((t) => t !== activeId && kept.has(t))) {
+        if (intent !== 'leave' && open(activeId) && !groupOf(after, activeId)) return ownEdit ? undefined : { activeId, keysOff: true }
+        const inner = splitMemberById(after, ref.member.id)?.member
+        const rest = leavesOf(ref.member).filter((t) => t !== activeId && open(t))
+        const took = tookItsSpace(ref.member, inner, activeId, inner === undefined && rest.length === 1 ? rest[0] : undefined)
+        if (took !== undefined && open(took)) return { activeId: took, keysOff: intent !== 'leave' }
+      }
+    }
     const next = stackNext(before, activeId, open)
     return next === undefined ? undefined : { activeId: next, keysOff: intent !== 'leave' }
   }
@@ -189,8 +257,14 @@ export function selectionAfterSnapshot(
  * pane, the visible panes.
  */
 export interface PaneView {
-  /** The split the selected tab is a pane of. Never a stack: what tiles panes reads this. */
+  /**
+   * What tiles: the split the selected tab is a pane of, or for a pane of a tab group's split member
+   * that member as a split of its own (`root` the member's subtree, `id` its tab group's, which every
+   * edit inside the member names). Never a stack's row: what tiles panes reads this.
+   */
   group?: TabGroup
+  /** The key of this view's zoom of `group` in `zoomed` (tilingOf): the split's id, or the split member's node id. */
+  zoomKey?: string
   /**
    * The tab group (a stack) the selected tab is the shown member of. It draws that one member at the
    * full area, exactly as a plain tab, so every pane command, size check and drop zone treats it as one.
@@ -218,13 +292,20 @@ export function paneView(
   if (activeId === null) return { auto: false, visible: [] }
   const group = groupOf(groups, activeId)
   if (!group) return { auto: false, visible: [activeId] }
-  // A stack shows the selected member alone: what it shows is the view's selection itself (picking a
-  // member from its ▾ list or Ctrl+Tab selects that member), so there is nothing else to choose here.
-  if (isStack(group)) return { stack: group, auto: false, visible: [activeId] }
-  const own = zoomed[group.id]
-  const auto = own === undefined && autoZoom(group)
+  // A stack shows the member holding the selected tab alone: a tab member at the full area, a split
+  // member as a split of its own. What it shows is the view's selection itself (picking a member from
+  // its ▾ list or Ctrl+Tab selects a tab of it), so there is nothing else to choose here.
+  const tiling = tilingOf(groups, activeId)
+  if (isStack(group) && !tiling) return { stack: group, auto: false, visible: [activeId] }
+  if (!tiling) return { auto: false, visible: [activeId] }
+  const tiled: TabGroup = isStack(group) ? { id: group.id, root: tiling.root } : group
+  const stack = isStack(group) ? { stack: group } : {}
+  const own = zoomed[tiling.key]
+  const auto = own === undefined && autoZoom(tiled)
   const zoomTab = own ?? (auto ? activeId : undefined)
-  return zoomTab !== undefined ? { group, zoomTab, auto, visible: [zoomTab] } : { group, auto, visible: leavesOf(group.root) }
+  return zoomTab !== undefined
+    ? { group: tiled, zoomKey: tiling.key, ...stack, zoomTab, auto, visible: [zoomTab] }
+    : { group: tiled, zoomKey: tiling.key, ...stack, auto, visible: leavesOf(tiling.root) }
 }
 
 /**

@@ -320,7 +320,7 @@ test('Group ▸: nothing to list is a disabled line; join from an unselected tab
   await expectKeysIn(page, d!, 'join')
 })
 
-test('Split ▸ on a group member takes it out in one step; Split ▸ <other tab> brings the other beside', async ({ cockpit }) => {
+test('Split ▸ on a group member makes it a split member in place; Split ▸ <other tab> brings the other in beside it', async ({ cockpit }) => {
   const { page } = cockpit
   await roomyDesktop(cockpit)
   const [a, b, c, d] = await shells(cockpit, ['pa', 'pb', 'pc', 'pd'])
@@ -331,20 +331,21 @@ test('Split ▸ on a group member takes it out in one step; Split ▸ <other tab
   await page.getByRole('menu', { name: 'New pane on the right' }).getByRole('menuitem', { name: 'Shell' }).click()
   await expect(visiblePanes(page)).toHaveCount(2)
   await page.waitForTimeout(800)
-  expect(await seqs(), 'one groups.changed for leaving the group and splitting').toHaveLength(1)
-  expect(await members(page, a!)).toEqual([a, c])
-  const split = await members(page, b!)
-  expect(split[0]).toBe(b)
-  await expectKeysIn(page, split[1]!, 'newpane')
-  // Split ▸ <d> › right on a plain... on member a of the group: a leaves, d comes beside it.
+  expect(await seqs(), 'one groups.changed for the split in place').toHaveLength(1)
+  // b stays in its group, now the split member [b | new] between a and c; the group keeps its id.
+  const all = await members(page, a!)
+  expect(all).toHaveLength(4)
+  expect([all[0], all[1], all[3]]).toEqual([a, b, c])
+  const added = all[2]!
+  expect(groupOfTab(await groupsOf(page), added)).toMatchObject({ id: gid, kind: 'stack' })
+  await expectKeysIn(page, added, 'newpane')
+  // Split ▸ <d> › right on member a: d (last in the strip) moves in beside a, one more split member.
   await pickMember(page, gid, a!)
   await (await memberTabItem(page, gid, /^Split/)).click()
-  const sub = page.getByRole('menu', { name: 'Split' })
-  // Three other tabs (the two split panes and d), never the stack's other member c; d is last in the strip.
-  await expect(sub.getByRole('menuitem', { name: / to the right$/ })).toHaveCount(4)
-  await sub.getByRole('menuitem', { name: / to the right$/ }).last().click()
-  await expect.poll(async () => members(page, a!)).toEqual([a, d])
-  expect((await groupsOf(page)).groups.filter((g) => g.kind === 'stack')).toHaveLength(0)
+  await page.getByRole('menu', { name: 'Split' }).getByRole('menuitem', { name: / to the right$/ }).last().click()
+  await expect.poll(async () => members(page, a!)).toEqual([a, d, b, added, c])
+  expect(groupOfTab(await groupsOf(page), d!)?.id).toBe(gid)
+  expect((await groupsOf(page)).groups).toHaveLength(1)
 })
 
 test('rename: the name shows; empty goes back to the first member’s title; Ungroup all keeps order and the shown tab', async ({ cockpit }) => {

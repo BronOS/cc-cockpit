@@ -5,10 +5,6 @@ import { CommandGlyph, FileGlyph, PageGlyph, ShellGlyph } from '../window-icons'
 import { closeButtonText, closeQuestionText, closeQuestionTitle, type CloseMember, type CloseQuestion } from './close-confirm'
 
 /**
- * A group close's member list: every member with its dot and its state in words, as the strip's ▾
- * list shows them, so the person sees what each close ends before the one click that ends them all.
- */
-/**
  * A member's mark as the strip and the ▾ list draw it: a Claude member's status dot, else its kind's
  * glyph (none for a Claude member with no status yet). Every mark sits in the same 14px box, the
  * glyphs' size, so every name in the list starts at the same place: a dot alone is narrower.
@@ -34,20 +30,55 @@ function MemberMark(props: { member: CloseMember }): React.JSX.Element {
   )
 }
 
+function MemberRow(props: { member: CloseMember }): React.JSX.Element {
+  const m = props.member
+  return (
+    <li data-tab-id={m.tabId}>
+      <MemberMark member={m} /> {m.title} <span className="confirm-state">{m.state}</span>
+    </li>
+  )
+}
+
+/** A tab group's split member's panes, nested one mark's width in under its ◫ row. */
+const SPLIT_PANES: React.CSSProperties = { margin: 0, paddingLeft: 18 }
+
 /**
+ * A group close's member list: every tab with its dot and its state in words, as the strip's ▾ list
+ * shows them, so the person sees what each close ends before the one click that ends them all; a tab
+ * group's split member is one ◫ row with its panes indented under it.
+ *
  * `last`: nothing follows the list before the buttons (no sentence, no check box), so it keeps the
  * gap the check box's margin gives the single-tab dialog; else the list would touch the buttons.
  */
 function MemberList(props: { question: CloseQuestion; last?: boolean }): React.JSX.Element | null {
   const group = props.question.group
   if (!group) return null
+  // Runs of panes of one split member (a member's panes are one block in the order).
+  const runs: Array<{ split?: { id: string; label: string }; members: CloseMember[] }> = []
+  for (const m of group.members) {
+    const last = runs.at(-1)
+    if (m.split && last?.split?.id === m.split.id) last.members.push(m)
+    else runs.push({ ...(m.split ? { split: m.split } : {}), members: [m] })
+  }
   return (
     <ul className="confirm-list" data-testid="close-group-members" {...(props.last ? { style: { marginBottom: 16 } } : {})}>
-      {group.members.map((m) => (
-        <li key={m.tabId} data-tab-id={m.tabId}>
-          <MemberMark member={m} /> {m.title} <span className="confirm-state">{m.state}</span>
-        </li>
-      ))}
+      {runs.map((run) =>
+        run.split ? (
+          <li key={run.split.id} data-member-split={run.split.id}>
+            <span className="confirm-mark" aria-hidden="true" style={MARK_BOX}>
+              ◫
+            </span>{' '}
+            {run.split.label}
+            <ul className="confirm-list" style={SPLIT_PANES}>
+              {run.members.map((m) => (
+                <MemberRow key={m.tabId} member={m} />
+              ))}
+            </ul>
+          </li>
+        ) : (
+          <MemberRow key={run.members[0]!.tabId} member={run.members[0]!} />
+        )
+      )}
     </ul>
   )
 }

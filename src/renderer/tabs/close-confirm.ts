@@ -25,6 +25,8 @@ export interface CloseMember {
    * icon is the name main checked, never the plugin's): every row has a mark, so the names line up.
    */
   mark: 'claude' | 'shell' | 'command' | 'page' | 'file'
+  /** The tab group's split member this tab is a pane of: the dialog lists it indented under that member's ◫ row. */
+  split?: { id: string; label: string }
 }
 
 /** What the dialog asks about one tab. */
@@ -77,15 +79,18 @@ function memberState(tab: TabInfo, status: TabStatus | undefined, dirty: boolean
  * strip shows it (a split's own name, or empty for an unnamed split). `members` in member order;
  * `statusOf` the Claude tabs' statuses; `localDirty`: this view's own page of the tab says it is
  * dirty (PageFrames.isDirty), which `tab.dirty` (main's round trip) may not show yet; `labelOf` the
- * member's label as the strip and the ▾ list show it (a Claude session's own title or name). Null only
- * for a group with no member held here (nothing to close).
+ * member's label as the strip and the ▾ list show it (a Claude session's own title or name); `splitOf`
+ * a tab group's split member a tab is a pane of (its node id and its `A + B` label). The title and the
+ * button count tabs, a split member's panes one each. Null only for a group with no member held here
+ * (nothing to close).
  */
 export function closeGroupQuestion(
   group: { id: string; kind: 'stack' | 'split'; label: string },
   members: readonly TabInfo[],
   statusOf: (tabId: string) => TabStatus | undefined,
   localDirty: (tabId: string) => boolean = () => false,
-  labelOf: (tab: TabInfo) => string = (tab) => tabLabel(tab)
+  labelOf: (tab: TabInfo) => string = (tab) => tabLabel(tab),
+  splitOf: (tabId: string) => { id: string; label: string } | undefined = () => undefined
 ): CloseQuestion | null {
   const first = members[0]
   if (!first) return null
@@ -101,7 +106,8 @@ export function closeGroupQuestion(
       tabIds: members.map((t) => t.id),
       members: members.map((t) => {
         const status = t.kind === 'claude' ? statusOf(t.id) : undefined
-        return { tabId: t.id, title: labelOf(t), state: memberState(t, status, dirty(t)), mark: markOf(t), ...(status ? { status } : {}) }
+        const split = splitOf(t.id)
+        return { tabId: t.id, title: labelOf(t), state: memberState(t, status, dirty(t)), mark: markOf(t), ...(status ? { status } : {}), ...(split ? { split } : {}) }
       }),
       busy: busy.map(labelOf),
       unsaved: unsavedTabs.map((t) => t.id),
