@@ -983,9 +983,11 @@ function smallestOf(extents: readonly CellSize[]): CellSize {
 
 /**
  * The tab's place in `groups`: its path in its split, `[]` for a plain tab (its pane is the whole area) and for every
- * member of a tab group. A tab member's pane is the whole area; a split member's pane is not, but its size is noted as
- * if it were (`[]`): the places only serve a plugin's `beside` size check, and a plugin never places beside a tab
- * group's member (`in-stack`), so no check reads them.
+ * member of a tab group. A tab member's pane is the whole area; a split member's pane is not, but its place is `[]` all
+ * the same. The places only serve a plugin's `beside` size check, and a plugin never places beside a tab group's member
+ * (`in-stack`). Once a split member leaves the group (Ungroup split, Ungroup all) `moved` may still read a pane's size
+ * taken there as if it filled the whole area (`extentFrom([], size)`): a smaller extent than the real one, so a plugin's
+ * later `beside` in that split is only judged stricter (opens plain sooner), never looser.
  */
 function placeIn(groups: readonly TabGroup[], tabId: string): PaneStep[] {
   const g = groupOf(groups, tabId)
