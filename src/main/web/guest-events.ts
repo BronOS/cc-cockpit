@@ -199,6 +199,9 @@ export const GUEST_EVENT: { readonly [E in EventChannel]: GuestEventRule<E> } = 
   // Its own copy only (docs/design-overlay-views.md §5): a hide even once the overlay is no longer visible to it.
   'overlays.hide': ownCopyEvent<IpcEventMap['overlays.hide']>(false),
   'overlays.reload': ownCopyEvent<IpcEventMap['overlays.reload']>(true),
+  // To the clicking view only; a guest's when it still sees the overlay and the plugin whose button said it (fail closed:
+  // a notice of a click that closed the overlay does not reach a guest).
+  'overlays.notice': (p, g) => (g.pluginVisible(p.pluginId) ? guestByOverlay(p, g) : undefined),
   'commands.updated': guestCommands,
   'panels.reload': guestPanelsReload,
   'webviews.navigated': guestByPanel,

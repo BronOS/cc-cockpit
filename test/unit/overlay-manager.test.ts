@@ -1867,7 +1867,7 @@ describe('toolbar clicks and type buttons (design-next §3.3)', () => {
       buttonId: string
       query: OverlayTypeQuery
       view?: string
-      settle: (v: { close: boolean }) => void
+      settle: (v: { close: boolean; notice?: string; error?: string }) => void
       fail: (e: Error) => void
     }[]
     ended: string[]
@@ -1900,8 +1900,20 @@ describe('toolbar clicks and type buttons (design-next §3.3)', () => {
     return host
   }
 
-  function typed(host: ReturnType<typeof fakeHost>, hostWindow = W1): OverlayManager {
+  function typed(
+    host: ReturnType<typeof fakeHost>,
+    hostWindow = W1,
+    toView?: { viewId: string; channel: string; payload: unknown }[]
+  ): OverlayManager {
     return new OverlayManager({
+      ...(toView
+        ? {
+            emitToView: <C extends EventChannel>(viewId: string, channel: C, payload: IpcEventMap[C]) => {
+              toView.push({ viewId, channel, payload })
+              return true
+            }
+          }
+        : {}),
       ownerView: () => true,
       backend,
       views,
@@ -2076,6 +2088,48 @@ describe('toolbar clicks and type buttons (design-next §3.3)', () => {
     expect(host.ended).toEqual([host.lists[0]!.key])
     // No second ask for an overlay that is gone.
     expect(host.lists).toHaveLength(1)
+  })
+
+  it("a type button's notice or error goes to the view that clicked only, before a close; nothing for a bad one", async () => {
+    const host = fakeHost()
+    host.answer = [{ pluginId: 'p.mail', id: 'unread', label: 'Mark unread' }]
+    const toView: { viewId: string; channel: string; payload: unknown }[] = []
+    const m = typed(host, W1, toView)
+    const t = track(m.open(W1, fileSpec, 'plugin p.rev', undefined, undefined, 'p.rev'))
+    await settle()
+    const id = m.infos(W1)[0]!.id
+    const click = { source: 'type' as const, pluginId: 'p.mail', buttonId: 'unread' }
+    // The desktop's own view gets it too (the view the router bound), not only a browser.
+    expect(m.buttonClick(W1, id, click, 'desktop:1')).toBe(true)
+    host.clicks[0]!.settle({ close: false, notice: 'Marked unread' })
+    await settle()
+    expect(toView).toEqual([{ viewId: 'desktop:1', channel: 'overlays.notice', payload: { overlayId: id, pluginId: 'p.mail', text: 'Marked unread' } }])
+    // A refusal the run threw (the host answers it as `error`): marked an error, checked again (one line, capped).
+    expect(m.buttonClick(W1, id, click, 'web:5')).toBe(true)
+    host.clicks[1]!.settle({ close: false, error: `Only the owner\ncan ${'x'.repeat(300)}` })
+    await settle()
+    const err = toView[1]!
+    expect(err).toMatchObject({ viewId: 'web:5', channel: 'overlays.notice', payload: { overlayId: id, error: true } })
+    const text = (err.payload as { text: string }).text
+    expect(text.startsWith('Only the owner can x')).toBe(true)
+    expect(text).toHaveLength(200)
+    expect(text.endsWith('…')).toBe(true)
+    // Nothing to show (blank, not a string), a timeout or a click with no view: no notice.
+    expect(m.buttonClick(W1, id, click, 'web:5')).toBe(true)
+    host.clicks[2]!.settle({ close: false, notice: ' \n ', error: 5 as unknown as string })
+    await settle()
+    expect(m.buttonClick(W1, id, click)).toBe(true)
+    host.clicks[3]!.settle({ close: false, notice: 'Nobody sees this' })
+    await settle()
+    expect(toView).toHaveLength(2)
+    // A notice with a close: the view still hears it (its toast outlives the overlay), the overlay goes.
+    expect(m.buttonClick(W1, id, click, 'web:5')).toBe(true)
+    host.clicks[4]!.settle({ close: true, notice: 'Done' })
+    await settle()
+    expect(toView.at(-1)).toEqual({ viewId: 'web:5', channel: 'overlays.notice', payload: { overlayId: id, pluginId: 'p.mail', text: 'Done' } })
+    expect(t.results).toEqual([{ kind: 'dismissed' }])
+    // Nothing went to the whole window.
+    expect(events.some((e) => e.channel === 'overlays.notice')).toBe(false)
   })
 
   it('a click that fails or passes 30 s leaves the button idle again (and the overlay open)', async () => {

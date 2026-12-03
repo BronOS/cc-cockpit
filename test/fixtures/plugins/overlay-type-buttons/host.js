@@ -26,7 +26,20 @@ exports.activate = (ctx) => {
     { id: 'read', label: 'Mark read', icon: 'check', slot: 'icon', run: () => ctx.notify('slot read clicked') }
   ])
   // The other half of overlay-toolbar's "switch": a start toggle, not pressed (this window is the issue).
+  // Its click answers a notice the first time and throws a refusal the next: core shows both in the clicking view.
+  let mailClicks = 0
   ctx.overlay.buttons('e2e-switch', () => [
-    { id: 'mail', label: 'The mail', slot: 'start', pressed: false, run: () => ctx.notify('switch mail clicked') }
+    {
+      id: 'mail',
+      label: 'The mail',
+      slot: 'start',
+      pressed: false,
+      run: () => {
+        mailClicks += 1
+        if (mailClicks > 1) throw new Error('Only the owner can switch to the mail')
+        void ctx.notify('switch mail clicked')
+        return { notice: 'Marked unread' }
+      }
+    }
   ])
 }

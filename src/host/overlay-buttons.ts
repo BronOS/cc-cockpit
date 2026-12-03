@@ -35,9 +35,11 @@ import { within } from '../shared/timeout'
 import {
   MAX_OVERLAY_BUTTONS,
   isOverlayTypeName,
+  buttonNotice,
   parseOverlayButtons,
   type CleanOverlayButton,
   type CleanTypeButton,
+  type TypeButtonOutcome,
   type TypeButtonsAnswer
 } from '../shared/overlay-buttons'
 
@@ -186,10 +188,13 @@ export class OverlayButtonRegistry {
 
   /**
    * main's `overlay.buttonClick { key, pluginId, buttonId, info, view?, from }`: run that button with the
-   * overlay's info and `from` (a fresh object per click), in the clicking view. `{ close: true }` when its run asked for it, else null. A run that throws is
-   * logged in its plugin's log and the error goes back to main (the button is idle again there).
+   * overlay's info and `from` (a fresh object per click), in the clicking view. What its run answered: `close` for
+   * `{ close: true }`, `notice` for `{ notice: text }` (buttonNotice: plain, one line, capped), null for neither. A run
+   * that throws is logged in its plugin's log and answered as `{ error: its message }`, which main shows the clicking
+   * view as it does a notice (a refusal the person should see, "Only the owner can switch"). A click main sent wrong
+   * (an unknown key, button or view) still throws: that is main's to log, not the person's to read.
    */
-  async click(params: unknown): Promise<{ close: true } | null> {
+  async click(params: unknown): Promise<TypeButtonOutcome | null> {
     const { key: rawKey, pluginId, buttonId, info: rawInfo, view: rawView, from: rawFrom } = (params ?? {}) as Record<string, unknown>
     const key = keyOf(rawKey, 'overlay.buttonClick')
     if (typeof pluginId !== 'string' || typeof buttonId !== 'string') throw new Error('overlay.buttonClick: bad button')
@@ -208,10 +213,17 @@ export class OverlayButtonRegistry {
       result = await Promise.resolve().then(() => dispatchInView(view, () => run(info, { ...from }), () => undefined))
     } catch (err) {
       this.log(pluginId, `overlay button "${buttonId}" failed: ${errorText(err)}`)
-      throw err
+      return { error: buttonNotice(errorText(err)) ?? `${buttonId} failed` }
     }
-    const close = typeof result === 'object' && result !== null && (result as { close?: unknown }).close === true
-    return close ? { close: true } : null
+    const answer = typeof result === 'object' && result !== null ? (result as { close?: unknown; notice?: unknown }) : {}
+    const out: TypeButtonOutcome = {}
+    if (answer.close === true) out.close = true
+    if (answer.notice !== undefined) {
+      const notice = buttonNotice(answer.notice)
+      if (notice !== undefined) out.notice = notice
+      else this.log(pluginId, `overlay button "${buttonId}": notice must be a non-empty string; nothing is shown`)
+    }
+    return out.close || out.notice !== undefined ? out : null
   }
 
   /** main's `overlay.ended { key }`: the overlay went; its runs go (and a list still running stores none). */

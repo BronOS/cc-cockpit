@@ -443,6 +443,8 @@ describe('guide drift guards', () => {
     expect(topic('api')).toContain('`setDiscussPrimary(on)` is still accepted and changes nothing')
     expect(topic('api')).toContain("`titleStyle: 'source'`")
     expect(topic('api')).toContain('`About: <about>`')
+    expect(topic('api')).toContain('The state is one per overlay, shared by every view that shows it')
+    expect(topic('api')).toContain("`{ notice: 'Marked unread' }` tells the person who")
   })
 
   // D5 (Post in the Reply tab): the rule is one primary per pane, both where style.md states it and where plugins.md

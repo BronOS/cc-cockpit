@@ -5,6 +5,9 @@ import type { OverlayButtonInfo, OverlayTypeButtonInfo } from '../../shared/ipc'
 
 /** More buttons than this (Discuss and ✕ not counted) fold into a "…" menu. */
 export const MAX_TOOLBAR_BUTTONS = 6
+/** A type button's notice (`overlays.notice`) shows this long; an error a little longer, to be read. */
+export const BUTTON_NOTICE_MS = 4_000
+export const BUTTON_ERROR_MS = 6_000
 /** The loader adds "Still loading…" after this long (✕ works all along). */
 export const STILL_LOADING_MS = 10_000
 

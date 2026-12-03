@@ -15,7 +15,7 @@ import { OverlayParts } from './OverlayParts'
 import { closeActionOf, htmlBodyOf, overlayIntroOf, type CopyLineState } from './overlay-copies'
 import { PageDiscussGate, pageDiscussRefusal } from './page-discuss-model'
 import { OverlayLoader, OverlayToolbar } from './OverlayToolbar'
-import { urlViewBounds, type ToolbarEntry } from './overlay-toolbar'
+import { BUTTON_ERROR_MS, BUTTON_NOTICE_MS, urlViewBounds, type ToolbarEntry } from './overlay-toolbar'
 import { TerminalOverlay } from './TerminalOverlay'
 import { shellPageUrl } from '../web/page-paths'
 
@@ -137,6 +137,21 @@ export function OverlayStack(props: {
   useEffect(() => {
     onChange.current = props.onChange
   })
+
+  /** What a type button this view clicked said (`overlays.notice`): one toast at a time, the newest replaces it. */
+  const [notice, setNotice] = useState<{ text: string; error: boolean; n: number } | undefined>(undefined)
+  useEffect(() => {
+    let n = 0
+    return window.cockpit.on('overlays.notice', ({ text, error }) => {
+      n += 1
+      setNotice({ text, error: error === true, n })
+    })
+  }, [])
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(undefined), notice.error ? BUTTON_ERROR_MS : BUTTON_NOTICE_MS)
+    return () => clearTimeout(timer)
+  }, [notice])
 
   useEffect(() => {
     const known = seen.current
@@ -375,6 +390,17 @@ export function OverlayStack(props: {
           </div>
         )
       })}
+      {/* Outside every overlay: it outlives one the click closed (Mark read). Plain React text. */}
+      {notice && (
+        <div
+          key={notice.n}
+          className="overlay-notice"
+          data-error={notice.error ? 'true' : undefined}
+          role={notice.error ? 'alert' : 'status'}
+        >
+          {notice.text}
+        </div>
+      )}
     </>
   )
 }
