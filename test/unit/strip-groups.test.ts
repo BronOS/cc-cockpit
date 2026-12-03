@@ -215,6 +215,9 @@ describe('split members on the strip tab', () => {
     const shownSplit = { current: 'b', view: { groupId: 'g' }, titleOf: title }
     expect(stripTabWords(withSplit(), { ...shownSplit, statusOf: asks(['c']) }).alert).toBe(false)
     expect(stripTabWords(withSplit(), { ...shownSplit, statusOf: asks(['d']) })).toMatchObject({ alert: true, asks: 't-d needs permission' })
+    // Not on screen, the strip tab stands for b alone: c asking counts, b's own does not (its dot is on the tab).
+    expect(stripTabWords(withSplit(), { current: 'b', view: undefined, titleOf: title, statusOf: asks(['c']) }).alert).toBe(true)
+    expect(stripTabWords(withSplit(), { current: 'b', view: { groupId: 'other' }, titleOf: title, statusOf: asks(['b']) }).alert).toBe(false)
     // Shown a, the split member's panes are hidden.
     expect(stripTabWords(withSplit(), { current: 'a', view: { groupId: 'g' }, titleOf: title, statusOf: asks(['c']) }).alert).toBe(true)
   })

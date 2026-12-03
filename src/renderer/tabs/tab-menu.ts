@@ -96,11 +96,11 @@ export function splitMemberItems(controls: TabControls): TabMenuItemSpec[] {
 }
 
 /**
- * Split ▸'s list of the other tabs (each brought to the right of or below the right-clicked one). For a plain tab or a
+ * Split ▸'s list of the other tabs (each brought to the right of or below the right-clicked one); the palette's Show Tab
+ * Beside… lists the same, from the focused pane (one rule, so the two never offer different tabs). For a plain tab or a
  * split's pane: every pane tab but this one, leaving out tab group members (a group member is reached through its
- * group). For a tab group's member (a tab, or a pane of a split member): its sibling tab members, plain tabs, panes of
- * plain splits and every tab of other groups, never a pane of the same split member (it is beside it already) nor of
- * a sibling split member.
+ * group). For a tab group's member (a tab, or a pane of a split member): every other pane tab, its siblings included (a
+ * tab member, or a sibling split member's pane), never a pane of its own split member (it is beside it already).
  */
 export function splitTargets(tabId: string, tabs: readonly TabInfo[], groups: readonly TabGroup[]): TabInfo[] {
   const at = memberOf(groups, tabId)
@@ -111,10 +111,20 @@ export function splitTargets(tabId: string, tabs: readonly TabInfo[], groups: re
     if (!g || !isStack(g)) return true
     if (!inStack) return false
     if (g.id !== at.group.id) return true
-    // The same tab group: only a sibling that is a tab member.
-    const m = memberOf(groups, t.id)
-    return m !== undefined && m.index !== at.index && 'tab' in m.member
+    // The same tab group: any member but its own.
+    return memberOf(groups, t.id)?.index !== at.index
   })
+}
+
+/**
+ * Why Split ▸ cannot bring `other` (undefined: a new tab) beside `at`: `at` is in a tab group already holding its 16 tabs
+ * and `other` is not one of them (a new tab or one from outside would be the 17th; a sibling only moves within). The key
+ * command refuses the same with the same words (pane-commands.ts).
+ */
+export function besideBlocked(at: string, other: string | undefined, groups: readonly TabGroup[]): string | undefined {
+  const g = groupOf(groups, at)
+  if (!g || !isStack(g) || leavesOf(g.root).length < GROUP_CAPS.maxStack) return undefined
+  return other !== undefined && leavesOf(g.root).includes(other) ? undefined : STACK_FULL_TEXT
 }
 
 /** A group's tabs (a split member's panes count one each, as its cap does). */
@@ -122,7 +132,8 @@ const tabsIn = (group: TabGroup): number => leavesOf(group.root).length
 
 /**
  * Group ▸'s lists for a plain tab: the tab groups to join (a full one greyed), and what to make a new one with: plain
- * tabs and whole splits (the split becomes the new group's member), in strip order.
+ * tabs and whole splits (the split becomes the new group's member, never full: a split's 8 panes and this tab are under
+ * the group's 16), in strip order.
  */
 export function groupTargets(
   tabId: string,
@@ -131,7 +142,7 @@ export function groupTargets(
 ): {
   join: Array<{ group: TabGroup; count: number; full: boolean }>
   with: TabInfo[]
-  splits: Array<{ group: TabGroup; count: number; full: boolean }>
+  splits: Array<{ group: TabGroup; count: number }>
 } {
   const join = groups
     .filter((g) => isStack(g))
@@ -140,7 +151,7 @@ export function groupTargets(
     .sort((a, b) => firstIndex(tabs, a.group) - firstIndex(tabs, b.group))
   const splits = groups
     .filter((g) => !isStack(g))
-    .map((group) => ({ group, count: tabsIn(group), full: tabsIn(group) + 1 > GROUP_CAPS.maxStack }))
+    .map((group) => ({ group, count: tabsIn(group) }))
     .sort((a, b) => firstIndex(tabs, a.group) - firstIndex(tabs, b.group))
   const plain = tabs.filter((t) => t.id !== tabId && isPaneKind(t.kind) && !groupOf(groups, t.id))
   return { join, with: plain, splits }

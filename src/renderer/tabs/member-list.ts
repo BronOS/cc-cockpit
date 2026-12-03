@@ -39,7 +39,7 @@ export interface MemberRow {
    * its marks are shown once each if any pane has them, and `markPanes` names the pane each mark is on.
    */
   split?: { node: string; panes: string[]; lead: string }
-  markPanes?: { flag?: string; dirty?: string; unseen?: string; room?: string }
+  markPanes?: { flag?: string; dirty?: string; unseen?: string; room?: string; held?: string }
 }
 
 /**
@@ -130,7 +130,8 @@ function splitRow(node: string, panes: readonly MemberRow[]): MemberRow {
     ...(flagged ? { flag: flagged.label } : {}),
     ...(dirty ? { dirty: dirty.label } : {}),
     ...(unseen ? { unseen: unseen.label } : {}),
-    ...(room ? { room: room.label } : {})
+    ...(room ? { room: room.label } : {}),
+    ...(held ? { held: held.label } : {})
   }
   return {
     tabId: panes[0]!.tabId,
@@ -164,7 +165,7 @@ export function memberRowName(row: MemberRow, current: string): string {
     row.dirty && !row.statusWords.startsWith('unsaved changes') ? `unsaved changes${on(row.markPanes?.dirty)}` : undefined,
     row.unseen ? `not seen yet${on(row.markPanes?.unseen)}` : undefined,
     row.room !== undefined ? `room member ${row.room}${on(row.markPanes?.room)}` : undefined,
-    row.held?.words,
+    row.held ? `${row.held.words}${on(row.markPanes?.held)}` : undefined,
     row.toggles
   ]
   return words.filter((w) => w !== undefined).join(', ')

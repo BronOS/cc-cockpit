@@ -2487,9 +2487,9 @@ function start(server: boolean): void {
       }
       const departed = tabGroups.departure(tabId)
       if (!departed) return
-      const { panes, ordered } = departed
+      const { panes, ordered, fallback } = departed
       // A guest's view is handed only a pane it sees (design-guests §7); a tab group's member, the first it sees.
-      for (const to of selections.exitFocus(projectId, tabId, panes, guestSeesOf((viewId) => views.whoOf(viewId), guestStore), ordered)) {
+      for (const to of selections.exitFocus(projectId, tabId, panes, guestSeesOf((viewId) => views.whoOf(viewId), guestStore), ordered, fallback)) {
         views.toView(to.viewId, 'tabs.exitFocus', { tabId: to.tabId, closed: tabId })
       }
     },

@@ -1107,6 +1107,59 @@ describe('place with stacks', () => {
     expect(out.groups.map((x) => x.root.id)).toEqual(['sr'])
   })
 
+  it('an op never renames another group’s split: closes in two tab groups, a fresh minter on each (the default)', () => {
+    // Ids a restarting counter hands out (m1, m2, ...) already in use further down the list.
+    const s1: TabGroup = { id: 'g1', kind: 'stack', root: split('r1', 'row', [leaf('a'), split('m1', 'row', [leaf('b'), leaf('c')])]) }
+    const s2: TabGroup = { id: 'g2', kind: 'stack', root: split('r2', 'row', [leaf('d'), split('m2', 'column', [leaf('e'), leaf('f')])]) }
+    const other = group('m3', split('m4', 'row', [leaf('x'), leaf('y')]))
+    const order = ['a', 'b', 'c', 'd', 'e', 'f', 'x', 'y']
+    const ids = (groups: TabGroup[]): string[] => {
+      const out: string[] = []
+      const walk = (n: PaneNode): void => {
+        if (isLeaf(n)) return
+        out.push(n.id)
+        n.children.forEach(walk)
+      }
+      for (const g of groups) {
+        out.push(g.id)
+        walk(g.root)
+      }
+      return out
+    }
+    // a closes: g1 is left with one split member, the split [b, c] as its own group, the other ids untouched.
+    const one = ok(removeLeaf([s1, s2, other], order, 'a'))
+    expect(ids(one.groups)).toEqual(['g1:split', 'm1', 'g2', 'r2', 'm2', 'm3', 'm4'])
+    // d closes too, with another fresh minter: the same again, nothing renamed.
+    const two = ok(removeLeaf(one.groups, one.order, 'd'))
+    expect(ids(two.groups)).toEqual(['g1:split', 'm1', 'g2:split', 'm2', 'm3', 'm4'])
+    expectValid(two.groups, two.order)
+    // A guest's projection names the lone split the same on every snapshot, whatever else changes.
+    const snap = { seq: 1, order, groups: [s1, s2, other] }
+    const seen = projectGroups(snap, (t) => t !== 'a').groups.map((g) => g.id)
+    expect(seen).toEqual(['g1:split', 'g2', 'm3'])
+    expect(projectGroups({ ...snap, groups: [other, s1, s2] }, (t) => t !== 'a').groups.map((g) => g.id)).toEqual(['m3', 'g1:split', 'g2'])
+  })
+
+  it('Ungroup split and Ungroup all refuse a 33rd group', () => {
+    const many = (n: number): TabGroup[] => Array.from({ length: n }, (_, i) => group(`s${i}`, split(`sr${i}`, 'row', [leaf(`p${i}`), leaf(`q${i}`)])))
+    const live = (groups: TabGroup[], extra: string[]): string[] => [...groups.flatMap((g) => leavesOf(g.root)), ...extra]
+    const g: TabGroup = { id: 'g', kind: 'stack', root: split('r', 'row', [leaf('a'), split('m', 'row', [leaf('b'), leaf('c')])]) }
+    const full = [...many(31), { ...g, root: split('r', 'row', [leaf('a'), leaf('z'), split('m', 'row', [leaf('b'), leaf('c')])]) }]
+    const order = live(full, [])
+    const before = JSON.stringify(full)
+    expect(removeMember(full, order, 'm', minter())).toEqual({ ok: false, reason: 'too-many-groups' })
+    expect(JSON.stringify(full)).toBe(before)
+    // The same at 30 others: 32, allowed.
+    expect(removeMember(full.slice(1), live(full.slice(1), []), 'm', minter()).ok).toBe(true)
+    // Ungroup all of a group with two split members: one group more.
+    const two: TabGroup = { id: 'g', kind: 'stack', root: split('r', 'row', [split('m', 'row', [leaf('b'), leaf('c')]), split('n', 'row', [leaf('d'), leaf('e')])]) }
+    const list = [...many(31), two]
+    expect(dissolve(list, live(list, []), 'g', minter())).toEqual({ ok: false, reason: 'too-many-groups' })
+    expect(dissolve(list.slice(1), live(list.slice(1), []), 'g', minter()).ok).toBe(true)
+    // One split member: as many groups as before.
+    expect(dissolve([...many(31), g], live([...many(31), g], []), 'g', minter()).ok).toBe(true)
+  })
+
   it('stackSuccessor walks members: the next member’s first pane, else the previous one’s', () => {
     const g: TabGroup = { id: 'g', kind: 'stack', root: split('r', 'row', [leaf('a'), split('m', 'column', [leaf('b'), leaf('c')]), leaf('d')]) }
     expect(stackSuccessor([g], 'a')).toBe('b')

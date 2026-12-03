@@ -160,13 +160,28 @@ test('real drags: a plain tab past and between groups, a group block, nothing is
     const f = (await strip(from).boundingBox())!
     await page.mouse.move(f.x + f.width / 2, f.y + f.height / 2)
     await page.mouse.down()
+    await page.mouse.move(f.x + f.width / 2, f.y + f.height + 60, { steps: 8 })
     await page.mouse.move(body.x + body.width - 40, body.y + body.height / 2, { steps: 14 })
+    await page.mouse.move(body.x + body.width - 41, body.y + body.height / 2)
     await page.waitForTimeout(300)
+    await expect(page.locator('.pane-drop-preview'), 'no drop zone').toHaveCount(0)
     await page.mouse.up()
     await page.waitForTimeout(500)
     expect((await groupsOf(page)).groups, `after dropping ${from === gid ? 'a group tab' : 'a tab'} on the body`).toHaveLength(1)
     expect(await members(page, a!)).toEqual([a, b, c])
   }
+  await plainTab(page, y!).click()
+  const f = (await strip(x!).boundingBox())!
+  await keepOsCursorOff(cockpit)
+  await page.mouse.move(f.x + f.width / 2, f.y + f.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(f.x + f.width / 2, f.y + f.height + 60, { steps: 8 })
+  await page.mouse.move(body.x + body.width - 40, body.y + body.height / 2, { steps: 14 })
+  await page.mouse.move(body.x + body.width - 41, body.y + body.height / 2)
+  await expect(page.locator('.pane-drop-preview'), 'the same drag over a plain tab offers one').toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await groupTab(page, gid).getByRole('tab').click()
   // Resize is refused on a group.
   const root = (await groupsOf(page)).groups[0]!.root as { id: string }
   expect(await invoke(page, 'groups.resize', { groupId: gid, splitId: root.id, sizes: [0.5, 0.25, 0.25] })).toMatchObject({ ok: false })
