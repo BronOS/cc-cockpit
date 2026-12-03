@@ -447,7 +447,9 @@ test('Ask looks like the mock-up: the transcript fills the tab, the input at the
   assert.equal(empty.textContent, 'Ask about this mail. Claude reads the whole mail; nothing is sent anywhere.Select text in it and pick Ask about this to ask about a part.')
   assert.equal(empty.hidden, false)
   // The foot, top to bottom: quote chip (none yet), the context line, the box, then one row ending with Ask.
-  const context = byClass(foot, 'cc-kit-ask-context')
+  const context = byClass(foot, 'cc-kit-ask-context-text')
+  const endChat = button(byClass(foot, 'cc-kit-ask-context'), 'End chat')
+  assert.equal(endChat.hidden, true, 'End chat sits on the line above the box, hidden until a chat runs')
   const chip = byClass(foot, 'cc-kit-ask-quote')
   const [input] = byTag(foot, 'textarea')
   assert.deepEqual([...foot.childNodes].map((n) => n.getAttribute('class')), ['cc-kit-ask-quote', 'cc-kit-ask-context', 'cc-kit-input', 'cc-kit-ask-row'])
@@ -488,18 +490,21 @@ test('Ask looks like the mock-up: the transcript fills the tab, the input at the
   const ai = byClass(body, 'cc-kit-msg-ai')
   assert.equal(byClass(ai, 'cc-kit-msg-lbl').textContent, 'Claude · sonnet')
   assert.match(ai.textContent, /A thank-you\./)
-  assert.deepEqual(byTag(row, 'button').filter(shown).map((b) => b.textContent), ['End chat', 'Continue in a tab', 'Ask'])
+  // The row stays the mock-up's one line while a chat runs: End chat is on the line above, not in it.
+  assert.deepEqual(byTag(row, 'button').filter(shown).map((b) => b.textContent), ['Continue in a tab', 'Ask'])
+  assert.equal(endChat.hidden, false)
   panel.pushAsk({ type: 'end', message: 'The chat was closed.' })
-  assert.deepEqual(byTag(row, 'button').filter(shown).map((b) => b.textContent), ['Continue in a tab', 'Ask'], 'End chat only while it runs')
+  assert.deepEqual(byTag(row, 'button').filter(shown).map((b) => b.textContent), ['Continue in a tab', 'Ask'])
+  assert.equal(endChat.hidden, true, 'End chat only while it runs')
   ask.destroy()
   // Without notesInAsk the line never claims the notes (the app's Ask sends only what the page's onAsk gives).
   const plain = kit.mountAsk(root, { doc, panel: fakePanel(), word: 'issue' })
   plain.setNoteCount(3)
-  assert.equal(byClass(plain.el, 'cc-kit-ask-context').textContent, 'Claude gets: the whole issue')
+  assert.equal(byClass(plain.el, 'cc-kit-ask-context-text').textContent, 'Claude gets: the whole issue')
   plain.destroy()
   // A word that is not one is not shown: the default.
   const odd = kit.mountAsk(root, { doc, panel: fakePanel(), word: '<b>x</b>' })
-  assert.equal(byClass(odd.el, 'cc-kit-ask-context').textContent, 'Claude gets: the whole document')
+  assert.equal(byClass(odd.el, 'cc-kit-ask-context-text').textContent, 'Claude gets: the whole document')
   odd.destroy()
 })
 
@@ -930,6 +935,52 @@ test('a write guest sees "You" on its own notes when the page passes init.person
   assert.match(notes.el.textContent, /mineYou/)
   assert.match(notes.el.textContent, /theirsThe owner/)
   notes.destroy()
+})
+
+test('a card says when its note was added ("You · just now"), redrawn on a tick; the Notes tab label', async () => {
+  const doc = new FakeDocument()
+  let tickFn = null
+  let cleared = 0
+  doc.defaultView.setInterval = (fn) => {
+    tickFn = fn
+    return 7
+  }
+  doc.defaultView.clearInterval = (id) => {
+    if (id === 7) cleared++
+  }
+  let clock = new Date(2026, 10, 30, 12, 0, 0).getTime()
+  const panel = fakePanel({ state: { global: '', notes: [
+    { id: 'n1', quote: '', anchor: null, text: 'mine', rev: 1, author: { access: 'owner' }, at: clock - 5000 },
+    { id: 'n2', quote: '', anchor: null, text: 'old app', rev: 1, author: { access: 'owner' } },
+  ], rev: 1 } })
+  const root = doc.createElement('div')
+  const notes = kit.mountNotes(root, { doc, panel, canWrite: true, access: 'owner', now: () => clock })
+  await flush()
+  const bylines = () => byTag(notes.el, 'small').map((s) => s.textContent)
+  assert.deepEqual(bylines(), ['You · just now', 'You'], 'no time for a note an older app stored')
+  clock += 5 * 60000
+  tickFn()
+  assert.deepEqual(bylines(), ['You · 5 min ago', 'You'])
+  notes.destroy()
+  assert.equal(cleared, 1, 'the tick goes with it')
+  assert.equal(kit.notesLabel(0), 'Notes')
+  assert.equal(kit.notesLabel(1), 'Notes 1')
+  assert.equal(kit.notesLabel(12), 'Notes 12')
+})
+
+test('noteTime: just now, minutes, hours today, yesterday, a date; nothing for no time', () => {
+  const now = new Date(2026, 10, 30, 12, 0, 0).getTime()
+  const at = (...a) => new Date(...a).getTime()
+  assert.equal(kit.noteTime(now - 59000, now), 'just now')
+  assert.equal(kit.noteTime(now + 30000, now), 'just now', 'a clock a little behind main')
+  assert.equal(kit.noteTime(now - 60000, now), '1 min ago')
+  assert.equal(kit.noteTime(now - 59 * 60000, now), '59 min ago')
+  assert.equal(kit.noteTime(at(2026, 10, 30, 9, 30), now), '2 h ago')
+  assert.equal(kit.noteTime(at(2026, 10, 30, 0, 5), now), '11 h ago')
+  assert.equal(kit.noteTime(at(2026, 10, 29, 23, 0), now), 'yesterday')
+  assert.equal(kit.noteTime(at(2026, 10, 28, 15, 0), now), 'Nov 28')
+  assert.equal(kit.noteTime(at(2025, 11, 31, 15, 0), now), 'Dec 31, 2025')
+  for (const bad of [undefined, null, 'x', NaN, 0, -1]) assert.equal(kit.noteTime(bad, now), '')
 })
 
 test('the byline: You for your own notes, else the owner, the guest by name, the plugin', () => {

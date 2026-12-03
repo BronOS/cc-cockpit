@@ -31,6 +31,32 @@ export function noteByline(author, me = {}) {
   return ''
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/**
+ * When a note was added, as the card says it: "just now", "5 min ago", "3 h ago", "yesterday", "Nov 28" (another
+ * year: "Nov 28, 2025"). `at` is main's time (ms); '' when there is none (a note an older app stored) or it is odd.
+ * A clock a little behind main's still reads "just now".
+ */
+export function noteTime(at, now = Date.now()) {
+  if (typeof at !== 'number' || !Number.isFinite(at) || at <= 0) return ''
+  const s = Math.max(0, Math.floor((now - at) / 1000))
+  if (s < 60) return 'just now'
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`
+  const then = new Date(at)
+  const today = new Date(now)
+  const midnight = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()
+  if (at >= midnight) return `${Math.floor(s / 3600)} h ago`
+  if (at >= midnight - 86400000) return 'yesterday'
+  const day = `${MONTHS[then.getMonth()]} ${then.getDate()}`
+  return then.getFullYear() === today.getFullYear() ? day : `${day}, ${then.getFullYear()}`
+}
+
+/** The Notes tab's label for n notes: "Notes", "Notes 1" (the mock-up's; pages pass it to the tabs' setLabel). */
+export const notesLabel = (n) => (Number.isInteger(n) && n > 0 ? `Notes ${n}` : 'Notes')
+
+/** How often the cards' times are redrawn (minutes are the finest step). */
+const TIME_TICK_MS = 30000
+
 const QUOTE_SHOWN = 160
 const shortQuote = (q) => (q.length > QUOTE_SHOWN ? `${q.slice(0, QUOTE_SHOWN - 1)}…` : q)
 
@@ -62,6 +88,9 @@ export function mountNotes(container, opts = {}) {
   let draft = null // the selection a new note is for
   let box = null // the note box at a selection: { el, off }
   let count = -1
+  const now = typeof opts.now === 'function' ? opts.now : Date.now
+  /** The cards' time lines, redrawn on a tick without redrawing the list (an edit in progress is left alone). */
+  const times = [] // [small, byline, at]
 
   // The mock-up's Notes tab: the cards fill the tab (or the empty state), a field at the foot adds a note on the
   // whole document.
@@ -172,6 +201,7 @@ export function mountNotes(container, opts = {}) {
     const active = editing && doc.activeElement === editing.input
     const caret = active ? [editing.input.selectionStart, editing.input.selectionEnd] : null
     clear(list)
+    times.length = 0
     const notes = state ? state.notes : []
     show(empty, notes.length === 0)
     for (const note of notes) {
@@ -219,7 +249,12 @@ export function mountNotes(container, opts = {}) {
         if (note.text) card.appendChild(h(doc, 'div', { class: 'cc-kit-note-text' }, note.text))
         else card.appendChild(h(doc, 'div', { class: 'cc-kit-note-text cc-kit-note-empty' }, '(no text)'))
         const by = noteByline(note.author, me)
-        if (by) card.appendChild(h(doc, 'small', { class: 'cc-kit-note-by' }, by))
+        const when = noteTime(note.at, now())
+        if (by || when) {
+          const small = h(doc, 'small', { class: 'cc-kit-note-by' }, [by, when].filter(Boolean).join(' · '))
+          if (when) times.push([small, by, note.at])
+          card.appendChild(small)
+        }
         if (canWrite) {
           // Edit and Remove sit in a small menu on the card (⋯, shown on hover and on focus), not under every note.
           const open = menuFor === note.id
@@ -296,6 +331,13 @@ export function mountNotes(container, opts = {}) {
     },
     offs
   )
+  const view = doc.defaultView || globalThis
+  if (typeof view.setInterval === 'function') {
+    const tick = view.setInterval(() => {
+      for (const [small, by, at] of times) setText(small, [by, noteTime(at, now())].filter(Boolean).join(' · '))
+    }, TIME_TICK_MS)
+    offs.push(() => view.clearInterval(tick))
+  }
   container.appendChild(el)
   draw()
 

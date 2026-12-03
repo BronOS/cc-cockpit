@@ -155,6 +155,7 @@ ccKit.mountNotes(container: HTMLElement, opts: {
   word?: string                       // 'mail', 'issue' (default 'document'): the empty state and the foot field name it
   access?: 'owner' | 'write' | 'read' // the viewer (init.access): a card says "You" for the viewer's own notes
   person?: string                     // a write guest's own name, so its notes read "You" too
+  now?(): number                      // the clock for the cards' times (tests); Date.now by default
   rendered?: RenderedDocument         // marks the notes in it (amber) and shows one on a click of its card
   onFocus?(note: OverlayNote): void
   onCount?(n: number): void           // the number of notes, at mount and whenever it changes ("Ask · 2 notes")
@@ -177,6 +178,11 @@ ccKit.mountNotes(container: HTMLElement, opts: {
   // (or Enter): notes.add({ quote: '', anchor: null, text }), cleared once the app has it. In a side tab the Notes
   // take the tab's whole height, the foot at the bottom. Listens to notes.onChange; a refused write shows its error.
 
+  // A card's line is the byline and the note's time (main's `at`): "You · just now", redrawn every 30 s; a note an
+  // older app stored has no time, so the byline alone.
+ccKit.noteTime(at?: number, now?: number): string   // 'just now', '5 min ago', '3 h ago', 'yesterday', 'Nov 28',
+                                                    // 'Nov 28, 2025'; '' for no time
+ccKit.notesLabel(n: number): string   // 'Notes', 'Notes 1': the Notes tab's label (drawer.setLabel('notes', …))
 ccKit.noteByline(author: NoteAuthor, me?: { access?, person? }): string   // 'You', 'The owner', 'Ann (guest)',
                                                                            // 'A guest', 'Added by the plugin'
 ccKit.authorLabel(author: NoteAuthor): string   // 'by the owner', 'by guest Ann', 'by a guest', 'added by the plugin'
@@ -204,8 +210,8 @@ ccKit.mountAsk(container: HTMLElement, opts: {
   focus(): void
 }
   // The transcript fills the tab (empty: "Ask about this <word>…" and the selection hint); the input sits at the foot:
-  // the quote chip, the line saying what Claude gets, the box, then one row: model and effort, End chat, Continue in
-  // a tab, Ask. No "About:" line (the window says what it is about; an `about` still passed is ignored). In a side tab
+  // the quote chip, the line saying what Claude gets (End chat at its end while a chat runs), the box, then one row
+  // that never wraps: model and effort (they narrow first), Continue in a tab, Ask. No "About:" line (the window says what it is about; an `about` still passed is ignored). In a side tab
   // the Ask takes the tab's whole height.
   // Shows the pushed history, the answer as it streams (Markdown, no raw HTML), tool lines and errors; the model and
   // effort picks (ask.pick on change, both fields, null for a select on default: back to default needs an app with
