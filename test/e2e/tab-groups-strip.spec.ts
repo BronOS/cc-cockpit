@@ -510,8 +510,8 @@ test("a split member's pane rows: focused in the name only, Enter, Shift+F10 and
   const rowOf = (list: Awaited<ReturnType<typeof openMembers>>, id: string) => list.locator(`[data-member-row="${id}"]`)
   const menu = page.getByRole('menu', { name: 'Tab' })
 
-  // Enter on a pane row shows the split focused on it and closes the list; the row is then marked, the
-  // heading "shown" and in bold, its other panes neither.
+  // Enter on a pane row shows the split focused on it and closes the list; the row is then marked, the heading bold
+  // and "shown" in its name (no visible word on either), its other panes neither.
   let list = await openMembers(page, gid)
   await rowOf(list, c).focus()
   await page.keyboard.press('Enter')
@@ -524,7 +524,8 @@ test("a split member's pane rows: focused in the name only, Enter, Shift+F10 and
   await expect(rowOf(list, c).locator('.member-current')).toHaveCount(0)
   await expect(rowOf(list, b).locator('.member-current')).toHaveCount(0)
   const heading = list.locator(`[data-member-split="${node}"]`)
-  await expect(heading.locator('.member-current')).toHaveText('shown')
+  await expect(heading).toHaveAttribute('aria-label', /, shown$/)
+  await expect(heading).not.toContainText('shown')
   expect(await heading.locator('.member-name').evaluate((el) => getComputedStyle(el).fontWeight)).toBe('700')
   expect(await rowOf(list, a).locator('.member-name').evaluate((el) => getComputedStyle(el).fontWeight)).not.toBe('700')
 
@@ -606,7 +607,9 @@ test("keys off on a shown split member: its pane row says shown, not focused", a
   const shown = list.locator('[data-member-row][aria-current="true"]')
   await expect(shown).toHaveCount(1)
   await expect(shown).toHaveAttribute('data-in-split', /.+/)
-  await expect(shown.locator('.member-current')).toHaveText(' · shown')
+  await expect(shown).toHaveAttribute('aria-label', /, shown/)
+  await expect(shown).not.toHaveAttribute('aria-label', /focused/)
+  await expect(shown).not.toContainText('shown')
 })
 
 test("a write guest's group and split tabs have no ✕; its plain tab has one", async () => {

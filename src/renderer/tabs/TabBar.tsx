@@ -1819,7 +1819,7 @@ export function TabBar(props: {
                       ◫
                     </span>
                     <span className="member-name">Split</span>
-                    <span className="member-status">{row.current && <span className="member-current">{now}</span>}</span>
+                    {/* No visible "shown": the heading's bold marks the shown split; its accessible name says it. */}
                     {closeButton(`split ${row.label}`, close, node)}
                   </div>
                 )
@@ -1859,9 +1859,7 @@ export function TabBar(props: {
                   <span className="member-name">{row.label}</span>
                   <span className="member-status">
                     {row.statusWords}
-                    {/* "· shown" on a tab group's current row; a split's focused pane says nothing here, its row is
-                        marked already (and its accessible name keeps "focused"). */}
-                    {row.current && word !== 'focused' && <span className="member-current"> · {word}</span>}
+                    {/* No visible "shown" or "focused": the row's highlight and bold mark it; its accessible name says it. */}
                   </span>
                   {row.dirty && <span className="tab-dirty" aria-hidden="true" />}
                   {row.unseen && <span className="tab-unseen" aria-hidden="true" />}
