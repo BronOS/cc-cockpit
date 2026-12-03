@@ -162,10 +162,9 @@ test('guests: both roles switch members for themselves and see no group items; g
       const menu = gp.getByRole('menu', { name: 'Tab' })
       if (await menu.isVisible()) {
         const menuText = await menu.innerText()
-        console.log(`${role} guest menu on a group tab:`, menuText.replaceAll('\n', ' | '))
         expect(menuText).not.toMatch(/Ungroup|Group ▸|Rename group|Rename split|Equalize|Close all/)
         await gp.keyboard.press('Escape')
-      } else console.log(`${role} guest: no menu on a group tab`)
+      }
       const s = await rawSocket(await redeemOk(web.origin, (await inviteGuest(cockpit, { name: `raw-${role}`, role })).token))
       await s.next((f) => f.t === 'ready')
       const probe = async (id: number, channel: string, payload: unknown) => {
@@ -173,15 +172,13 @@ test('guests: both roles switch members for themselves and see no group items; g
         const r = await s.next((f) => f.id === id)
         return JSON.stringify({ ...r, id: 0 })
       }
-      const nonsense = await probe(1, 'no.such.channel', {})
-      let n = 2
+      let n = 1
       const before = await groupsOf(page)
       for (const [ch, p] of [
         ['groups.stack', { tabId: d, into: gid }], ['groups.remove', { tabId: a }], ['groups.dissolve', { groupId: gid }],
         ['groups.rename', { groupId: gid, name: 'pwn' }], ['tabs.reorder', { tabId: a, toIndex: 3, block: true }]
       ] as const) {
-        const answer = await probe(n++, ch, p)
-        console.log(role, ch, answer, '| unknown channel:', nonsense)
+        expect(await probe(n++, ch, p), `${role} ${ch}`).toContain('"err":"refused"')
       }
       expect(await groupsOf(page)).toEqual(before)
       s.close()

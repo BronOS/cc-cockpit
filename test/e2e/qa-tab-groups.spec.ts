@@ -113,12 +113,8 @@ test('own Move to Terminal panel of the shown member: the panel takes the tab, t
   await expect(page.getByTestId('terminal-panel')).toBeVisible()
   await expect(groupTab(page, gid)).toHaveAttribute('data-tab-id', c!)
   await expect(page.locator(`[data-split-area] [data-pane="${c}"]`)).toBeVisible()
-  // The decision: the view's own act, so the successor is shown "with the keys". The panel opening may take them:
-  // record where they are.
-  const where = await page.evaluate(() => document.activeElement?.closest('[data-testid="terminal-panel"]') ? 'panel' : (document.activeElement?.closest('[data-pane]') as HTMLElement | null)?.dataset.pane ?? document.activeElement?.tagName)
-  test.info().annotations.push({ type: 'keys after dock', description: String(where) })
-  console.log('keys after own Move to Terminal panel:', where, 'successor', c, 'moved', b)
-  expect([c, 'panel']).toContain(where)
+  // The panel the tab went to takes the keys.
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('[data-testid="terminal-panel"]') != null)).toBe(true)
 })
 
 test('the group’s ✕ and Close all always ask; Cancel, Esc and a backdrop click close nothing; one dialog closes all', async ({ cockpit }) => {
@@ -149,7 +145,6 @@ test('the group’s ✕ and Close all always ask; Cancel, Esc and a backdrop cli
   await groupTab(page, gid).getByRole('button', { name: /^Close all/ }).click()
   await expect(anyDialog(page)).toContainText('exited')
   await expect(anyDialog(page)).toContainText('running')
-  console.log('dialog with an exited Claude:', (await anyDialog(page).innerText()).replaceAll('\n', ' | '))
   await anyDialog(page).getByRole('button', { name: 'Cancel' }).click()
   await invoke(page, 'tabs.close', { tabId: dead })
   await expect.poll(async () => (await order(page)).length).toBe(3)
@@ -345,8 +340,6 @@ test('Split ▸ on a group member takes it out in one step; Split ▸ <other tab
   await pickMember(page, gid, a!)
   await (await memberTabItem(page, gid, /^Split/)).click()
   const sub = page.getByRole('menu', { name: 'Split' })
-  const names = await sub.getByRole('menuitem').allInnerTexts()
-  console.log('Split submenu:', JSON.stringify(names), await sub.getByRole('menuitem').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label'))))
   // Three other tabs (the two split panes and d), never the stack's other member c; d is last in the strip.
   await expect(sub.getByRole('menuitem', { name: / to the right$/ })).toHaveCount(4)
   await sub.getByRole('menuitem', { name: / to the right$/ }).last().click()
@@ -396,7 +389,6 @@ test('a group holds 16; the 17th is refused and listed disabled; the ▾ list re
   const full = page.getByRole('menu', { name: 'Group' }).getByRole('menuitem').filter({ hasText: '16' }).first()
   await expect(full).toBeDisabled()
   await expect(full).toContainText(/16|full/i)
-  console.log('full group row:', JSON.stringify(await full.innerText()), await full.getAttribute('title'))
   await page.keyboard.press('Escape')
   await cockpit.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(900, 480))
   const list = await openMembers(page, gid)

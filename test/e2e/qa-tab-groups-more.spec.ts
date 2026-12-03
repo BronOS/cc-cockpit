@@ -8,7 +8,7 @@ import {
   domFocusInTerminal, groupOfTab, groupTab, groupTabMenu, groupsOf, invoke, keepOsCursorOff, leaves, MOD, openMembers,
   paneOf, place, plainTab, roomyDesktop, tabsOf, typeInPane, visiblePanes, waitPaneText
 } from './split-fixtures'
-import { expectKeysIn, expectKeysOff, follows, joinBrowser, members, order, pickMember, shells, stack, stackOf } from './qa-tab-groups-fixtures'
+import { typeBlind, expectKeysIn, expectKeysOff, follows, joinBrowser, members, order, pickMember, shells, stackOf } from './qa-tab-groups-fixtures'
 
 const anyDialog = (page: Page) => page.getByRole('dialog').or(page.getByRole('alertdialog'))
 const alert = (page: Page, gid: string) => page.locator(`[data-group-caret="${gid}"] [data-group-alert]`)
@@ -56,13 +56,12 @@ test('the ! is for needs-permission only: not waiting, not a flag; a zoomed spli
   expect(desc).toContain('permission')
   expect(await html(), 'the flag left the group tab with its member').not.toBe(flagged)
   await expect((await openMembers(page, gid)).locator(`[data-member-row="${two}"]`)).toContainText('needs permission')
-  console.log('flagged hidden row html:', (await page.locator(`[data-member-row="${two}"]`).evaluate((e) => e.innerHTML)).slice(0, 600))
   await page.keyboard.press('Escape')
   // The same tab in a split: not active -> !, active and unzoomed -> none, zoomed on the other pane -> ! and ⤢.
   await invoke(page, 'groups.dissolve', { groupId: gid })
   expect((await place(page, two, one, 'right')).ok).toBe(true)
   const sid = groupOfTab(await groupsOf(page), one)!.id
-  const other = (await shells(cockpit, ['pz']))[0]!
+  await shells(cockpit, ['pz'])
   await expect(alert(page, sid), 'non-active split').toHaveText('!')
   await groupTab(page, sid).getByRole('tab').click()
   await expect(visiblePanes(page)).toHaveCount(2)
@@ -75,16 +74,14 @@ test('the ! is for needs-permission only: not waiting, not a flag; a zoomed spli
   await expect(page.locator('.tab .tab-group-zoom')).toHaveText('⤢')
   expect(await page.locator('.tab .tab-group-zoom').getAttribute('title')).toContain('zoomed, 1 hidden')
   const name = await groupTab(page, sid).getByRole('tab').evaluate((e) => `${e.getAttribute('aria-label')} / ${e.getAttribute('aria-description')}`)
-  console.log('zoomed split tab words:', name)
-  // ▾ pick of the hidden pane moves the zoom to it.
+  expect(name).toContain('two needs permission, zoomed, 1 hidden')
   await (await openMembers(page, sid)).locator(`[data-member-row="${two}"]`).click()
   await expect(paneOf(page, two)).toBeVisible()
   // The pick ends the zoom (qa-tab-groups-findings.spec.ts).
   await expect(alert(page, sid)).toHaveCount(0)
-  expect(other).toBeTruthy()
 })
 
-test('flag, rename and a queued mark stay with a tab through Group ▸ and Ungroup; the label follows a retitle', async ({ cockpit }) => {
+test('flag and rename stay with a tab through Group ▸ and Ungroup; the label follows a retitle', async ({ cockpit }) => {
   const { page } = cockpit
   const one = await claude(cockpit, 'alpha')
   const two = await claude(cockpit, 'beta')
@@ -115,7 +112,6 @@ test('Ctrl+Tab lists members with their hints (unnamed group by its label), not 
   const text = await page.locator('body').evaluate(() => (document.querySelector('.tab-switcher, [data-tab-switcher], [role=listbox]') as HTMLElement | null)?.innerText ?? '')
   await page.keyboard.press('Escape')
   await page.keyboard.up('Control')
-  console.log('switcher:', JSON.stringify(text))
   expect(text.match(/❐\s*in group "Shell · project"/g)?.length).toBe(2)
   expect(text.match(/◫\s*in split/g)?.length).toBe(2)
   expect(text.split('Shell · project').length - 1 - 2, 'four rows: the docked tab is not listed').toBe(4)
@@ -166,7 +162,6 @@ test('real drags: a plain tab past and between groups, a group block, nothing is
     await page.mouse.down()
     await page.mouse.move(body.x + body.width - 40, body.y + body.height / 2, { steps: 14 })
     await page.waitForTimeout(300)
-    await page.screenshot({ path: `/tmp/claude-1000/s/250643695000/scratchpad/shots/drag-${from === gid ? 'group-over-plain' : 'plain-over-group'}.png` })
     await page.mouse.up()
     await page.waitForTimeout(500)
     expect((await groupsOf(page)).groups, `after dropping ${from === gid ? 'a group tab' : 'a tab'} on the body`).toHaveLength(1)
@@ -202,8 +197,6 @@ test('All tabs lists a group with its members indented; picking one shows it; Se
     await all.click()
     const menu = page.getByRole('menu', { name: 'All tabs' })
     await expect(menu).toBeVisible()
-    await page.screenshot({ path: '/tmp/claude-1000/s/250643695000/scratchpad/shots/all-tabs.png' })
-    console.log('all tabs:', JSON.stringify(await menu.innerText()))
     await menu.getByRole('menuitem').filter({ hasText: 'first-claude' }).last().click()
     await expect(paneOf(page, one)).toBeVisible()
     await expect(groupTab(page, gid)).toBeInViewport()
@@ -258,22 +251,19 @@ test('page tabs in a group: full area, switching keeps unsaved text even past th
     }
     await pickMember(page, gid, cl)
     await expect(page.locator('iframe.page-tab-frame:visible')).toHaveCount(0)
-    await expectKeysIn(page, cl, 'inclaude').catch(async () => { await waitPaneText(paneOf(page, cl), 'inclaude') })
+    await typeBlind(page, 'inclaude')
+    await waitPaneText(paneOf(page, cl), 'inclaude')
     await pickMember(page, gid, ids[0]!)
     await expect((await frame('f0.txt')).locator('.cm-content')).toContainText('UNSAVED-MARK')
     await pickMember(page, gid, cl)
     const dirtyRow = (await openMembers(page, gid)).locator(`[data-member-row="${ids[0]}"]`)
-    console.log('dirty row:', await dirtyRow.getAttribute('aria-label'), (await dirtyRow.evaluate((e) => e.innerHTML)).replace(/<svg.*?<\/svg>/g, '<svg/>'))
-    await page.screenshot({ path: '/tmp/claude-1000/s/250643695000/scratchpad/shots/dirty-row.png' })
+    await expect(dirtyRow).toHaveAttribute('aria-label', /unsaved changes/)
     await page.keyboard.press('Escape')
     await pickMember(page, gid, ids[0]!)
     await frame('f0.txt')
-    console.log('dirty shown, group tab:', (await groupTab(page, gid).evaluate((e) => e.outerHTML)).replace(/<svg.*?<\/svg>/g, '<svg/>'))
     await pickMember(page, gid, cl)
     await groupTab(page, gid).getByRole('button', { name: /^Close all/ }).click()
     await expect(anyDialog(page)).toContainText('unsaved changes')
-    console.log('page group dialog:', JSON.stringify(await anyDialog(page).innerText()))
-    await page.screenshot({ path: '/tmp/claude-1000/s/250643695000/scratchpad/shots/close-with-pages.png' })
     await anyDialog(page).getByRole('button', { name: 'Cancel' }).click()
     expect((await order(page)).length).toBe(9)
     expect(readFileSync(join(projectDir, 'f0.txt'), 'utf8')).toBe('body of f0.txt\n')
@@ -334,7 +324,6 @@ test('into: a member anchor appends without changing what each view shows; split
     const n = (await order(page)).length
     for (const cmd of ['open-with-beside', 'open-unknown']) {
       const r = await run(cockpit, cmd)
-      console.log(cmd, r.error)
       expect(r.error).toBeTruthy()
     }
     expect((await order(page)).length).toBe(n)
@@ -342,7 +331,6 @@ test('into: a member anchor appends without changing what each view shows; split
     anchor(a!)
     writeFileSync(join(cockpit.root, 'home', 'count.txt'), String(16 - (await members(page, a!)).length + 1))
     const many = await run(cockpit, 'open-many')
-    console.log('open-many', JSON.stringify(many))
     expect((await members(page, a!)).length).toBeLessThanOrEqual(16)
     if (!many.error) expect(many.placed!.at(-1)).toBe(false)
   } finally {
@@ -350,7 +338,7 @@ test('into: a member anchor appends without changing what each view shows; split
   }
 })
 
-test('keys off: where the strip stands after a change from elsewhere (screenshot)', async ({ cockpit }) => {
+test('keys off: a shown member that exits on its own leaves its group and hands over no keys', async ({ cockpit }) => {
   const { page } = cockpit
   const [a, b, c] = await shells(cockpit, ['pa', 'pb', 'pc'])
   const gid = await stackOf(page, [a!, b!, c!])
@@ -358,10 +346,7 @@ test('keys off: where the strip stands after a change from elsewhere (screenshot
   await typeInPane(page, paneOf(page, b!), 'sleep 3; exit')
   await expect.poll(async () => (await members(page, a!)).includes(b!), { timeout: 12_000 }).toBe(false)
   await expectKeysOff(page, 'zz', [c!])
-  await page.screenshot({ path: '/tmp/claude-1000/s/250643695000/scratchpad/shots/keys-off-group.png' })
   expect(await domFocusInTerminal(page)).toBe(false)
-  console.log('keys-off strip:', await groupTab(page, gid).evaluate((e) => `${e.className} selected=${e.querySelector('[role=tab]')?.getAttribute('aria-selected')}`))
   await (await groupTabMenu(page, gid)).press('Escape')
   expect(leaves((await groupsOf(page)).groups[0]!.root)).toEqual([a, c])
-  expect(stack).toBeTruthy()
 })

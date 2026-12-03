@@ -59,12 +59,10 @@ test('a member dirty only in a browser view: the desktop’s group close does no
     const first = anyDialog(page)
     await expect(first).toBeVisible()
     const text = await first.innerText()
-    console.log('desktop group close, dirty in browser only, first dialog:', JSON.stringify(text))
     await first.getByRole('button', { name: /close 2 tabs/i }).click()
     await page.waitForTimeout(1500)
     const left = await order(page)
     const second = (await anyDialog(page).count()) ? await anyDialog(page).innerText() : ''
-    console.log('after confirming: tabs left', left.length, 'second dialog:', JSON.stringify(second))
     // Either the first dialog named the unsaved text, or main refused that one member and asks about it alone.
     if (!/unsaved/i.test(text)) {
       expect(left, 'the page dirty in the browser is still open').toContain(file)
@@ -99,7 +97,6 @@ test('server mode: a group with an unsaved page closes from a browser with "Disc
     await groupTab(p, gid).getByRole('button', { name: /^Close all/ }).click()
     const dlg = anyDialog(p)
     await expect(dlg).toContainText('unsaved changes')
-    console.log('server dialog:', JSON.stringify(await dlg.innerText()))
     const yes = dlg.getByRole('button', { name: 'Discard and close 2 tabs' })
     await p.waitForTimeout(1500)
     await yes.click()
@@ -133,11 +130,9 @@ test('a write guest: a member’s ✕ never closes the group; someone else’s t
     await list.locator('[aria-label^="Close "]:not([role=menuitem])').nth(1).click()
     const confirm = anyDialog(gp)
     if (await confirm.count()) {
-      console.log('guest confirm:', JSON.stringify(await confirm.innerText()))
       await confirm.getByRole('button', { name: /close|ask/i }).last().click()
     }
     await expect(anyDialog(page)).toBeVisible({ timeout: 8000 })
-    console.log('owner asked:', JSON.stringify(await anyDialog(page).innerText()))
     expect(await order(page)).toEqual([a, b, d])
     expect(groupOfTab(await groupsOf(page), b!)?.id).toBe(gid)
   } finally {
