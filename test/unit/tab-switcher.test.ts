@@ -75,4 +75,13 @@ describe('tab switcher: group and split members', () => {
     expect(switcherHint([stack, split], 'e', labelOf)).toBe('◫ in split')
     expect(switcherHint([stack, split], 'a', labelOf)).toBeUndefined()
   })
+
+  it('a pane of a tab group’s split member says its group, where the person finds it', () => {
+    const withMember: TabGroup = {
+      id: 'k',
+      kind: 'stack',
+      root: { id: 'r', dir: 'row', children: [{ tab: 'b' }, { id: 'm', dir: 'row', children: [{ tab: 'c' }, { tab: 'd' }], sizes: [0.5, 0.5] }], sizes: [0.5, 0.5] }
+    }
+    expect(switcherHint([withMember], 'd', () => 'Lead')).toBe('❐ in group "Lead"')
+  })
 })
