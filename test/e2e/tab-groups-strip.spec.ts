@@ -1,0 +1,82 @@
+// The strip's group tab and its ▾ list, two cases the tab groups e2e does not cover: a ▾ row's ✕ closes only that
+// member (its click must not reach the row, which would show the member first), and a write guest's group or split tab
+// has no ✕ (closing a whole group is the owner's; a write guest closes members one by one). Selectors:
+// test/e2e/SELECTORS.md ("Tab groups").
+import type { Page } from '@playwright/test'
+import type { GroupsReply, TabInfo } from '../../src/shared/ipc'
+import { expect, launchCockpit, test, type Cockpit } from './fixtures'
+import { inviteGuest } from './guest-fixtures'
+import { groupOfTab, groupsOf, groupTab, invoke, newTaggedShell, openMembers, paneShowing, plainTab, tabsOf } from './split-fixtures'
+import { enableWebAccess, openBrowser, type WebBrowser } from './web-fixtures'
+
+/** A tab group of the given tabs, in that order, through the intent Group ▸ sends; its id. */
+async function stackOf(page: Page, ids: readonly string[]): Promise<string> {
+  expect(await invoke<GroupsReply>(page, 'groups.stack', { tabId: ids[0]!, with: ids[1]! })).toMatchObject({ ok: true })
+  const gid = groupOfTab(await groupsOf(page), ids[0]!)!.id
+  for (const id of ids.slice(2)) expect(await invoke<GroupsReply>(page, 'groups.stack', { tabId: id, into: gid })).toMatchObject({ ok: true })
+  return gid
+}
+
+/** A new shell tab on the owner's desktop, nothing typed into it; its id. */
+async function newShell(c: Cockpit): Promise<string> {
+  const before = new Set((await tabsOf(c.page)).map((t) => t.id))
+  await c.newTab('shell')
+  let created: TabInfo | undefined
+  await expect
+    .poll(async () => {
+      created = (await tabsOf(c.page)).find((t) => !before.has(t.id))
+      return created !== undefined
+    })
+    .toBe(true)
+  return created!.id
+}
+
+test("a ▾ row's ✕ closes that member and leaves the shown one shown", async ({ cockpit }) => {
+  test.setTimeout(90_000)
+  const { page } = cockpit
+  const a = await newTaggedShell(cockpit, 'pa')
+  const b = await newTaggedShell(cockpit, 'pb')
+  const c = await newTaggedShell(cockpit, 'pc')
+  const gid = await stackOf(page, [a.id, b.id, c.id])
+  const gtab = groupTab(page, gid)
+  const list = await openMembers(page, gid)
+  await list.locator(`[data-member-row="${c.id}"]`).click()
+  await expect(gtab).toHaveAttribute('data-tab-id', c.id)
+  await expect(paneShowing(page, 'pc-2')).toBeVisible()
+
+  // Close a, the first member, from its row: c stays shown (a click reaching the row would show a, then close it).
+  const rows = await openMembers(page, gid)
+  await rows.locator(`[data-member-row="${a.id}"]`).hover()
+  await rows.getByRole('button', { name: /^Close / }).first().click()
+  await expect.poll(async () => (await tabsOf(page)).map((t) => t.id)).not.toContain(a.id)
+  await expect(gtab).toHaveAttribute('data-tab-id', c.id)
+  await expect(paneShowing(page, 'pc-2')).toBeVisible()
+  await expect(gtab.getByRole('tab')).toHaveAttribute('aria-label', /^Group .+ · .+, 2 tabs$/)
+})
+
+test("a write guest's group and split tabs have no ✕; its plain tab has one", async () => {
+  test.setTimeout(120_000)
+  const { cockpit: c, close } = await launchCockpit()
+  let guest: WebBrowser | undefined
+  try {
+    const [s1, s2, p1, p2, plain] = [await newShell(c), await newShell(c), await newShell(c), await newShell(c), await newShell(c)]
+    const stackId = await stackOf(c.page, [s1, s2])
+    expect(await invoke<GroupsReply>(c.page, 'groups.place', { tabId: p2, at: p1, edge: 'right' })).toMatchObject({ ok: true })
+    const splitId = groupOfTab(await groupsOf(c.page), p1)!.id
+    await enableWebAccess(c)
+    const invited = await inviteGuest(c, { name: 'Wren', role: 'write' })
+    guest = await openBrowser(invited.link)
+    const { page } = guest
+    await expect(page.getByTestId('guest-banner')).toHaveAttribute('data-role', 'write', { timeout: 20_000 })
+    await expect(groupTab(page, stackId)).toHaveCount(1)
+    await expect(groupTab(page, splitId)).toHaveCount(1)
+    await expect(groupTab(page, stackId).locator('.tab-close')).toHaveCount(0)
+    await expect(groupTab(page, splitId).locator('.tab-close')).toHaveCount(0)
+    // The same page draws a plain tab's ✕, so the two counts above are not a selector that matches nothing.
+    await expect(plainTab(page, plain)).toHaveCount(1)
+    await expect(page.locator(`.tab[data-tab-id="${plain}"]:not([data-group-id]) .tab-close`)).toHaveCount(1)
+  } finally {
+    await guest?.close()
+    await close()
+  }
+})

@@ -67,17 +67,17 @@ describe('groupLabel', () => {
 describe('stripTabWords', () => {
   it('a tab group: ❐, its label, and the shown member when it is not the first', () => {
     const g = stack('g', ['a', 'b', 'c'], 'Lead')
-    const first = stripTabWords(g, { current: 'a', active: true, statusOf: noStatus, titleOf: title })
+    const first = stripTabWords(g, { current: 'a', view: undefined, statusOf: noStatus, titleOf: title })
     expect(first).toMatchObject({ kind: 'stack', glyph: '❐', label: 'Lead', text: 'Lead', count: 3, alert: false })
     expect(first.name).toBe('Group Lead, 3 tabs')
     expect(first.caretLabel).toBe('Members of Lead')
-    const other = stripTabWords(g, { current: 'b', active: true, statusOf: noStatus, titleOf: title })
+    const other = stripTabWords(g, { current: 'b', view: undefined, statusOf: noStatus, titleOf: title })
     expect(other.text).toBe('Lead · t-b')
     expect(other.name).toBe('Group Lead · t-b, 3 tabs')
   })
 
   it('a split: ◫ and its members joined, never a shown suffix', () => {
-    const w = stripTabWords(split('s', ['a', 'b']), { current: 'b', active: true, statusOf: noStatus, titleOf: title })
+    const w = stripTabWords(split('s', ['a', 'b']), { current: 'b', view: { groupId: 's' }, statusOf: noStatus, titleOf: title })
     expect(w).toMatchObject({ kind: 'split', glyph: '◫', text: 't-a + t-b', count: 2, alert: false })
     expect(w.zoomText).toBeUndefined()
   })
@@ -86,25 +86,27 @@ describe('stripTabWords', () => {
     const g = stack('g', ['a', 'b', 'c'])
     const status = (id: string): TabStatus | undefined => ({ a: 'needs-permission', b: 'waiting', c: 'working' })[id] as TabStatus
     // The shown member asking is in sight: no alert.
-    expect(stripTabWords(g, { current: 'a', active: true, statusOf: status, titleOf: title }).alert).toBe(false)
-    const hidden = stripTabWords(g, { current: 'b', active: true, statusOf: status, titleOf: title })
+    expect(stripTabWords(g, { current: 'a', view: undefined, statusOf: status, titleOf: title }).alert).toBe(false)
+    const hidden = stripTabWords(g, { current: 'b', view: undefined, statusOf: status, titleOf: title })
     expect(hidden.alert).toBe(true)
     expect(hidden.asks).toBe('t-a needs permission')
     const waitingOnly = (id: string): TabStatus | undefined => (id === 'c' ? 'waiting' : undefined)
-    expect(stripTabWords(g, { current: 'a', active: false, statusOf: waitingOnly, titleOf: title }).alert).toBe(false)
+    expect(stripTabWords(g, { current: 'a', view: undefined, statusOf: waitingOnly, titleOf: title }).alert).toBe(false)
   })
 
-  it("a split's alert: any member while it is not the active tab, a zoomed split's hidden panes while it is", () => {
+  it("a split's alert: any member while the view draws something else, a zoomed split's hidden panes while it draws it", () => {
     const s = split('s', ['a', 'b', 'c'])
     const status = (id: string): TabStatus | undefined => (id === 'b' ? 'needs-permission' : undefined)
-    expect(stripTabWords(s, { current: 'a', active: false, statusOf: status, titleOf: title }).alert).toBe(true)
-    expect(stripTabWords(s, { current: 'a', active: true, statusOf: status, titleOf: title }).alert).toBe(false)
-    const zoomed = stripTabWords(s, { current: 'a', active: true, zoomTab: 'a', statusOf: status, titleOf: title })
+    expect(stripTabWords(s, { current: 'a', view: undefined, statusOf: status, titleOf: title }).alert).toBe(true)
+    expect(stripTabWords(s, { current: 'a', view: { groupId: 's' }, statusOf: status, titleOf: title }).alert).toBe(false)
+    const zoomed = stripTabWords(s, { current: 'a', view: { groupId: 's', zoomTab: 'a' }, statusOf: status, titleOf: title })
     expect(zoomed.alert).toBe(true)
     expect(zoomed.zoomText).toBe('zoomed, 2 hidden')
     expect(zoomed.name).toBe('Split t-a + t-b + t-c, 3 tabs, zoomed')
+    // The view draws another group (and the zoom it names is that group's): every pane here is hidden.
+    expect(stripTabWords(s, { current: 'a', view: { groupId: 'other', zoomTab: 'b' }, statusOf: status, titleOf: title }).alert).toBe(true)
     // Zoomed on the asking pane: it is in sight.
-    expect(stripTabWords(s, { current: 'b', active: true, zoomTab: 'b', statusOf: status, titleOf: title }).alert).toBe(false)
+    expect(stripTabWords(s, { current: 'b', view: { groupId: 's', zoomTab: 'b' }, statusOf: status, titleOf: title }).alert).toBe(false)
   })
 })
 

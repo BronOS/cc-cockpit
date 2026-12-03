@@ -659,18 +659,22 @@ describe('split groups in a browser view', () => {
       'web:2': { remote: true, selected: 'x', followed: ['x'] }
     })
     // a was closed elsewhere: the view that showed a joins b; the one showing x is untouched; another project's names nothing.
-    conns.groupsChanged('p2', new Map([['x', 'c']]))
-    conns.groupsChanged('p1', new Map([['a', 'b']]))
+    conns.groupsChanged('p2', new Map([['x', ['c']]]))
+    conns.groupsChanged('p1', new Map([['a', ['b', 'c']]]))
     await later()
     expect(m.joined()).toEqual(['a', 'x', 'b'])
     expect(conns.follows('p1')['web:1']!.selected).toBe('b')
     expect(conns.follows('p1')['web:2']!.selected).toBe('x')
-    // A successor this view may not see (a tab gone meanwhile) is not joined: the view stays on what it had.
+    // A candidate gone meanwhile is walked past: the next one (a, already followed) is the selection.
     shown.delete('c')
-    conns.groupsChanged('p1', new Map([['b', 'c']]))
+    conns.groupsChanged('p1', new Map([['b', ['c', 'a']]]))
+    await later()
+    expect(conns.follows('p1')['web:1']!.selected).toBe('a')
+    // None left: the view stays on what it had.
+    conns.groupsChanged('p1', new Map([['a', ['c']]]))
     await later()
     expect(m.joined()).toEqual(['a', 'x', 'b'])
-    expect(conns.follows('p1')['web:1']!.selected).toBe('b')
+    expect(conns.follows('p1')['web:1']!.selected).toBe('a')
   })
 })
 
@@ -715,6 +719,55 @@ describe('guest views', () => {
     })
     return { ...ctx, changes, setAccess: (f: () => GuestAccess) => (access = f) }
   }
+
+  it('a guest walks only the tab group members it may see: one hidden from it is skipped, as its page does', async () => {
+    const joins: string[] = []
+    const visible = new Set(['p1-t1', 'p1-t3'])
+    const guests: ConnectionGuests = {
+      access: (who) =>
+        who === 'owner' ? { kind: 'owner' } : { kind: 'guest', id: 'g1', name: 'Bob', role: 'read', projectId: 'p1', scope: [...visible] },
+      context: (viewId, a) =>
+        guestContext(
+          {
+            guests: { tabVisible: (_g, t) => visible.has(t), pluginVisible: () => false },
+            overlayVisible: () => false,
+            personOf: () => undefined,
+            tabOrder: () => ['p1-t1', 'p1-t2', 'p1-t3'],
+            ownerName: () => 'Alice'
+          },
+          viewId,
+          a
+        ),
+      viewsChanged: () => {}
+    }
+    const { connect, conns } = setup({
+      guests,
+      hasTab: (projectId) => projectId === 'p1',
+      joinOrder: (_projectId, tabId) => [tabId],
+      mirror: {
+        join: (tabId) => {
+          joins.push(tabId)
+          return () => {}
+        }
+      },
+      snapshot: (() => ({
+        tabs: [{ id: 'p1-t1' } as never, { id: 'p1-t2' } as never, { id: 'p1-t3' } as never],
+        layout: { layout: defaultLayout(), panels: [] },
+        overlays: [],
+        closeAsks: [],
+        linkAsks: []
+      })) as never
+    })
+    const ws = connect('p1', GUEST)
+    expect(ws.frames('ready')).toHaveLength(1)
+    conns.select('web:1', 'p1-t1')
+    expect(joins).toEqual(['p1-t1'])
+    // p1-t1 left its group elsewhere; the owner's candidates start with p1-t2, which this guest is not shown.
+    conns.groupsChanged('p1', new Map([['p1-t1', ['p1-t2', 'p1-t3']]]))
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(joins).toEqual(['p1-t1', 'p1-t3'])
+    expect(conns.follows('p1')['web:1']!.selected).toBe('p1-t3')
+  })
 
   it("binds a guest to its own project: ready is filtered and names the guest; the view's who is the guest", () => {
     const g = guestSetup()

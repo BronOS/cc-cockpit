@@ -37,7 +37,6 @@ import {
   restoreGroups,
   setSizes,
   stackJoin,
-  stackSuccessor,
   stackWith,
   isPaneKind,
   type CellSize,
@@ -89,11 +88,13 @@ export interface TabGroupsDeps {
   /**
    * The groups of the project changed (membership or tree): browser views whose selected tab is in a
    * group join its new members (web/connection.ts). `successors`: each tab that left a stack in this change (closed,
-   * ungrouped, moved out by a split, pruned) with the member its stack shows instead (stackSuccessor). A view that
-   * showed the tab shows that member now, keys off unless it acted itself (the page decides), and its browser joins
-   * it from main's own record of what the view selected, with no `tabs.selected` needed. Absent: nobody is told.
+   * ungrouped, moved out by a split, pruned) where its stack shows another member instead, with that stack's candidates
+   * in the order the page walks them (the members after it, then those before it, nearest first; only tabs still open
+   * and not in the Terminal panel). A view that showed the tab shows the first candidate IT may see now (a guest walks
+   * past members hidden from it, as its page does), keys off unless it acted itself (the page decides), and its browser
+   * joins it from main's own record of what the view selected, with no `tabs.selected` needed. Absent: nobody is told.
    */
-  groupsChanged?(projectId: string, successors: ReadonlyMap<string, string>): void
+  groupsChanged?(projectId: string, successors: ReadonlyMap<string, readonly string[]>): void
   /**
    * A tab's terminal size in cells now (TabManager.sizeOf): a plugin's `beside` is placed only when every pane it
    * shrinks keeps PANE_MIN_CELLS (D5). Read at each placement and at each layout change (`moved`), so a size is known
@@ -630,9 +631,9 @@ export class TabGroups {
       // group in reading order, or the one tab a dissolve left plain. A stack's is its successor alone (the one rule
       // the page shows it by), never the view's most recently used member: an exit typed in the view hands the keys
       // to the member the view now shows.
-      const successors = successorsOf(state.groups, result.groups, order)
+      const successors = this.successorsIn(projectId, state.groups, result.groups, order)
       const now = result.groups.find((g) => g.id === group.id)
-      const next = successors.get(tabId)
+      const next = successors.get(tabId)?.[0]
       const panes = isStack(group)
         ? next !== undefined ? [next] : []
         : now ? leavesOf(now.root) : leavesOf(group.root).filter((t) => t !== tabId && order.includes(t))
@@ -673,7 +674,7 @@ export class TabGroups {
       const live = normalizeGroups(state.groups, panes, undefined, this.mint)
       if (JSON.stringify(live) !== JSON.stringify(state.groups)) {
         // A member pruned here (moved to the Terminal panel, gone without a close) follows the same shape rule.
-        const successors = successorsOf(state.groups, live, order)
+        const successors = this.successorsIn(projectId, state.groups, live, order)
         this.moved(projectId, state.groups, live)
         state.groups = live
         this.told(projectId, successors)
@@ -783,7 +784,7 @@ export class TabGroups {
     const state = this.stateOf(projectId)
     const groupsMoved = JSON.stringify(groups) !== JSON.stringify(state.groups)
     const orderMoved = !sameList(before, order)
-    const successors = groupsMoved ? successorsOf(state.groups, groups, order) : new Map<string, string>()
+    const successors = groupsMoved ? this.successorsIn(projectId, state.groups, groups, order) : new Map<string, string[]>()
     if (groupsMoved) this.moved(projectId, state.groups, groups)
     state.groups = groups
     if (orderMoved) this.deps.setOrder(projectId, order)
@@ -817,7 +818,12 @@ export class TabGroups {
     this.call('save', () => this.deps.changed(projectId))
   }
 
-  private told(projectId: string, successors: ReadonlyMap<string, string> = new Map()): void {
+  /** successorsOf with this project's Terminal panel tabs counted as gone (a docked member left the main area). */
+  private successorsIn(projectId: string, before: readonly TabGroup[], after: readonly TabGroup[], order: readonly string[]): Map<string, string[]> {
+    return successorsOf(before, after, order, (t) => this.deps.dockedOf?.(projectId, t) === true)
+  }
+
+  private told(projectId: string, successors: ReadonlyMap<string, readonly string[]> = new Map()): void {
     this.call('groupsChanged', () => this.deps.groupsChanged?.(projectId, successors))
   }
 
@@ -893,25 +899,34 @@ function sameList(a: readonly string[], b: readonly string[]): boolean {
 }
 
 /**
- * The member each stack shows instead of one that left it, decided by the snapshots' shape alone, never by which op ran
- * (the page cannot tell the ops apart and applies the same rule): a tab that was in stack S in `before` and is not in it
- * in `after` maps to `stackSuccessor` over `before` when S still exists, or when the tab is closed (S gone with it: the
- * leftover tab). S gone and the tab still open (Ungroup all, a two-member stack ungrouped) keeps the tab shown: no entry.
- * `order` is the project's tab order after the change. A successor that is gone as well only costs a browser a join that
- * finds nothing.
+ * What each stack shows instead of a member that left it, decided by the snapshots' shape alone, never by which op ran
+ * (the page cannot tell the ops apart and applies the same rule, groups-state.ts selectionAfterSnapshot): a tab that was
+ * in stack S in `before` and is not in it in `after` gets candidates when S still exists, or when the tab is gone (closed,
+ * or moved to the Terminal panel: `docked`); S gone with the tab still open in the main area (Ungroup all, a two-member
+ * stack ungrouped, the tab moved into a split) keeps the tab shown: no entry. The candidates are S's other members in
+ * the page's walk (stackNext): those after the tab nearest first, then those before it nearest first, so the first is
+ * `stackSuccessor` when that one is still there; only tabs open in `order` (the project's order after the change) and
+ * not docked. Each view takes the first it may see (WebConnection.groupsChanged).
  */
-function successorsOf(before: readonly TabGroup[], after: readonly TabGroup[], order: readonly string[]): Map<string, string> {
-  const out = new Map<string, string>()
-  const open = new Set(order)
+function successorsOf(
+  before: readonly TabGroup[],
+  after: readonly TabGroup[],
+  order: readonly string[],
+  docked: (tabId: string) => boolean
+): Map<string, string[]> {
+  const out = new Map<string, string[]>()
+  const inOrder = new Set(order)
+  const open = (t: string): boolean => inOrder.has(t) && !docked(t)
   const kept = new Set(after.map((g) => g.id))
   for (const was of before) {
     if (!isStack(was)) continue
-    for (const t of leavesOf(was.root)) {
-      if (groupOf(after, t)?.id === was.id) continue
-      if (!kept.has(was.id) && open.has(t)) continue
-      const next = stackSuccessor(before, t)
-      if (next !== undefined && next !== t) out.set(t, next)
-    }
+    const members = leavesOf(was.root)
+    members.forEach((t, i) => {
+      if (groupOf(after, t)?.id === was.id) return
+      if (!kept.has(was.id) && open(t)) return
+      const walk = [...members.slice(i + 1), ...members.slice(0, i).reverse()].filter(open)
+      if (walk.length > 0) out.set(t, walk)
+    })
   }
   return out
 }

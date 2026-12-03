@@ -979,7 +979,7 @@ describe('tab groups (stacks) in main', () => {
   function stackSetup(order: string[], extra: { docked?: Set<string>; pages?: Set<string>; sizes?: Map<string, { cols: number; rows: number }> } = {}) {
     const orders = new Map([['p', [...order]], ['q', ['x', 'y']]])
     const published: GroupsSnapshot[] = []
-    const successors: Array<Record<string, string>> = []
+    const successors: Array<Record<string, readonly string[]>> = []
     const sizeReads: string[] = []
     const groups = new TabGroups({
       order: (p) => [...(orders.get(p) ?? [])],
@@ -1135,7 +1135,7 @@ describe('tab groups (stacks) in main', () => {
     expect(t.groups.createInto('p', 'a', () => null, { plugin: true }).placed).toBe(false)
   })
 
-  it('names the successor by the snapshots’ shape: the stack still there or the tab closed; a gone stack keeps an open tab', () => {
+  it('names the candidates by the snapshots’ shape: the stack still there or the tab gone; a gone stack keeps an open tab', () => {
     const docked = new Set<string>()
     const t = stackSetup(['a', 'b', 'c', 'd', 'e'], { docked })
     t.groups.stack('p', { tabId: 'a', with: 'b' })
@@ -1144,20 +1144,21 @@ describe('tab groups (stacks) in main', () => {
     t.successors.length = 0
     // Closed: the next member. An exit's focus is that member alone, not the view's most recently used.
     t.groups.tabClosed('b')
-    expect(t.successors.at(-1)).toEqual({ b: 'c' })
+    // The page's walk: the members after it nearest first, then those before it.
+    expect(t.successors.at(-1)).toEqual({ b: ['c', 'd', 'e', 'a'] })
     expect(t.groups.departedPanes('b')).toEqual(['c'])
     t.orders.set('p', ['a', 'c', 'd', 'e'])
     // Ungrouped: the next member; the last member: the previous one.
     t.groups.remove('p', 'e')
-    expect(t.successors.at(-1)).toEqual({ e: 'd' })
+    expect(t.successors.at(-1)).toEqual({ e: ['d', 'c', 'a'] })
     // Split out by the person: the member taken out of the stack.
     t.groups.place('p', { tabId: 'e', at: 'c', edge: 'right' })
-    expect(t.successors.at(-1)).toEqual({ c: 'd' })
-    // Pruned by a sync (moved to the Terminal panel elsewhere): the two-member stack is gone and d is still open, so a
-    // view showing d keeps it.
+    expect(t.successors.at(-1)).toEqual({ c: ['d', 'a'] })
+    // Moved to the Terminal panel elsewhere (pruned by a sync): it left the main area, so it counts as gone, as the page
+    // sees it: the two-member stack dissolves and a view showing d shows a.
     docked.add('d')
     t.groups.sync('p')
-    expect(t.successors.at(-1)).toEqual({})
+    expect(t.successors.at(-1)).toEqual({ d: ['a'] })
     // A split member's close names no successor; its departed panes are the rest of its split.
     t.groups.tabClosed('e')
     expect(t.successors.at(-1)).toEqual({})
@@ -1175,8 +1176,29 @@ describe('tab groups (stacks) in main', () => {
     u.groups.stack('p', { tabId: 'a', with: 'b' })
     u.orders.set('p', ['b', 'c'])
     u.groups.tabClosed('a')
-    expect(u.successors.at(-1)).toEqual({ a: 'b' })
+    expect(u.successors.at(-1)).toEqual({ a: ['b'] })
     expect(u.groups.departedPanes('a')).toEqual(['b'])
+    // A two-member stack whose shown member is moved into a split elsewhere: the stack is gone and the tab still open in
+    // the main area, so a view showing it keeps it (it does not jump to the other member).
+    const m = stackSetup(['a', 'b', 'c'])
+    m.groups.stack('p', { tabId: 'a', with: 'b' })
+    expect(m.groups.place('p', { tabId: 'a', at: 'c', edge: 'right' }).ok).toBe(true)
+    expect(m.groups.groupsOf('p').map((g) => [g.kind, leavesOf(g.root)])).toEqual([[undefined, ['c', 'a']]])
+    expect(m.successors.at(-1)).toEqual({})
+  })
+
+  it('several members leaving in one snapshot: a candidate that left too is never named', () => {
+    const docked = new Set<string>()
+    const t = stackSetup(['a', 'b', 'c', 'd', 'e'], { docked })
+    t.groups.stack('p', { tabId: 'a', with: 'b' })
+    const gid = t.groups.groupsOf('p')[0]!.id
+    for (const x of ['c', 'd', 'e']) t.groups.stack('p', { tabId: x, into: gid })
+    // b and c both moved to the Terminal panel before one sync: b's walk skips c.
+    docked.add('b')
+    docked.add('c')
+    t.groups.sync('p')
+    expect(t.groups.groupsOf('p').map((g) => leavesOf(g.root))).toEqual([['a', 'd', 'e']])
+    expect(t.successors.at(-1)).toEqual({ b: ['d', 'e', 'a'], c: ['d', 'e', 'a'] })
   })
 
   it('a placed into selects nothing anywhere (focus or not); an unplaced one is selected as a plain tab', () => {
