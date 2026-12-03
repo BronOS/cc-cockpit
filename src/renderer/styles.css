@@ -1371,6 +1371,16 @@ body.shell-dragging .page-tab-frame {
   font-size: var(--cc-text-xs);
   color: var(--cc-fg-subtle);
 }
+/* A group member's hint ("❐ in group \"Lead\"", "◫ in split"): quiet, after the label. */
+.switcher-group {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--cc-text-xs);
+  color: var(--cc-fg-subtle);
+}
 
 /* "Close <tab>?" (CloseTabDialog). z-index 120: above the palette (100), which a Close Tab run from
    it has closed already; below the settings screen (150), which no close starts under; below the
@@ -2393,6 +2403,21 @@ body.shell-dragging .page-tab-frame {
 .confirm-list {
   margin: 8px 0 0;
   padding-left: 18px;
+}
+/* A group close's member list: a status dot leads each row, so no bullet (the mock-up has none). */
+.confirm-list:has(.confirm-state) {
+  list-style: none;
+  padding-left: 4px;
+}
+/* Each member's state in words, quiet after its name. */
+.confirm-state {
+  font-size: 11px;
+  color: var(--cc-fg-subtle);
+}
+/* A group close's sentence about busy members and unsaved pages: in the needs-permission colour, and it
+   opens with ▲, so it reads as a warning by shape too. */
+.confirm-warn {
+  color: var(--cc-status-needs-permission, #e5a00d);
 }
 
 /* Splitters: a hairline with a grip mark in the middle. The element is the 1px line; its ::before

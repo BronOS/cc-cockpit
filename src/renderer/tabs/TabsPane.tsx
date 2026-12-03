@@ -2107,7 +2107,6 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
           // The [+] menu's entries are the owner's settings (`tabs.commands` is guest `no`): a guest's menu
           // has Claude and Shell only, with no read that would end in the error line.
           onMenuOpen={allows.ownerTools ? loadMenuCommands : () => {}}
-          onMove={move}
           onRename={rename}
           onFlag={flag}
           onRoomMark={roomMark}
@@ -2139,7 +2138,7 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
           onShowBeside={(tabId, at, edge) => placeTab(tabId, at, edge, true)}
           // Ungroup (a member's menu, the ▾ list): the tab becomes plain right after its old group or split
           // and stays (or becomes) this view's selection with its keys: the person picked it.
-          {...(allows.arrange ? { onStack: stack } : {})}
+          onStack={stack}
           onMoveOut={(tabId) => {
             if (!allows.arrange) return
             intents.current.set(tabId, 'stay')
