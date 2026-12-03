@@ -27,13 +27,17 @@ import {
   evenRoot,
   extentFrom,
   groupOf,
+  isLeaf,
   isStack,
   leavesOf,
+  memberOf,
+  membersOf,
   normalizeGroups,
   pathTo,
   place,
   projectGroups,
   removeLeaf,
+  removeMember,
   rename,
   restoreGroups,
   setSizes,
@@ -210,16 +214,18 @@ export class TabGroups {
 
   /**
    * A browser view's terminals (design §1 "Web and cost"): the tabs to join for a view that selected
-   * `tabId`, the selected one first, then the rest of its group in reading order. Just `[tabId]` for
-   * a plain tab or one not of this project (the caller checks the tab against the view's window).
+   * `tabId`, the selected one first, then the rest of what the view shows with it in reading order: its split, or
+   * its split member in a tab group. Just `[tabId]` for a plain tab, a tab group's tab member or a tab not of this
+   * project (the caller checks the tab against the view's window).
    * Terminal members only: a page member has no mirror to join, so it never waits in the view's set.
    */
   joinOrder(projectId: string, tabId: string): string[] {
-    const group = groupOf(this.groupsOf(projectId), tabId)
-    // A stack draws one member, so a browser streams only that one; the others join when the view shows them.
-    if (!group || isStack(group)) return [tabId]
+    // A tab group draws one member, so a browser streams only that one (every pane of a split member, the selected
+    // first); the other members join when the view shows them. A split's member is its whole tree.
+    const ref = memberOf(this.groupsOf(projectId), tabId)
+    if (!ref) return [tabId]
     const k = this.deps.kindOf
-    return [tabId, ...leavesOf(group.root).filter((t) => t !== tabId && (!k || k(projectId, t) !== 'page') && !this.docked(projectId, t))]
+    return [tabId, ...leavesOf(ref.member).filter((t) => t !== tabId && (!k || k(projectId, t) !== 'page') && !this.docked(projectId, t))]
   }
 
   /**
@@ -269,8 +275,21 @@ export class TabGroups {
   }
 
   /**
+   * Ungroup split (`groups.remove { member }`): a tab group's split member (its node id) leaves as its own split group,
+   * right after what is left of the block. Only this project's groups are looked in: another project's id, a tab
+   * member's and a split group's are the same `unknown-split`. A view showing one of its panes keeps showing it
+   * only when the group is gone; otherwise the next member (the successors' shape rule, as the page's).
+   */
+  removeMember(projectId: string, memberId: string): GroupsReply {
+    const order = this.deps.order(projectId)
+    const result = removeMember(this.groupsOf(projectId), order, memberId, this.mint)
+    if (!result.ok) return result
+    return this.apply(projectId, result.groups, order, result.order)
+  }
+
+  /**
    * The person's Group ▸ (`groups.stack`): a new stack of two plain tabs (`with`), or a plain tab appended to a stack
-   * (`into`, a group id). Both tab ids are looked up in the project's own live tabs, as `place`'s: an unknown and
+   * (`into`, a group id); or a whole split (`group`, its group id) with a plain tab or into a stack, as one member. Both tab ids are looked up in the project's own live tabs, as `place`'s: an unknown and
    * another project's id are the same `unknown-tab`; a kind outside isPaneKind and a Terminal panel tab are refused
    * as the tab or as `with`. A refusal changes nothing and publishes nothing.
    */
@@ -643,11 +662,18 @@ export class TabGroups {
       // view takes the first it may see (the one rule its page shows it by, a guest's included), never its most
       // recently used member, so an exit typed in the view hands the keys to the member the view now shows.
       const change = this.changeIn(projectId, state.groups, result.groups, order)
-      const now = result.groups.find((g) => g.id === group.id)
-      const panes = isStack(group)
-        ? [...(change().get(tabId) ?? [])]
-        : now ? leavesOf(now.root) : leavesOf(group.root).filter((t) => t !== tabId && order.includes(t))
-      this.departed = { tabId, panes, ordered: isStack(group) }
+      // A pane of a tab group's split member: the split rule inside that member (what is left of it, the view's most
+      // recently used); the member is never empty here (a split member has two panes at least).
+      const member = memberOf(state.groups, tabId)!.member
+      const inSplit = !isStack(group) || !isLeaf(member)
+      let panes: string[]
+      if (!inSplit) panes = [...(change().get(tabId) ?? [])]
+      else {
+        const other = leavesOf(member).find((t) => t !== tabId && order.includes(t))
+        const now = other === undefined ? undefined : memberOf(result.groups, other)?.member
+        panes = now ? leavesOf(now) : other === undefined ? [] : [other]
+      }
+      this.departed = { tabId, panes, ordered: !inSplit }
       this.moved(projectId, state.groups, result.groups)
       state.seen.delete(tabId)
       state.groups = result.groups
@@ -662,29 +688,33 @@ export class TabGroups {
    * function of what that view may see (its page judges over `projectGroups`): `pane` when the tab is a split's pane in
    * that view's arrangement, with `next` the pane that took its space (`tookItsSpace`, as the page's close picks).
    * Not a pane there (a split whose other panes are hidden from a guest is a plain tab on its page): `pane: false`.
-   * Undefined for a plain tab and a tab group's member (a member's successor comes through `groupsChanged`).
+   * A pane of a tab group's split member is a split's pane too: the pane that took its space inside that member.
+   * Undefined for a plain tab and a tab group's tab member (a member's successor comes through `groupsChanged`).
    */
   paneCloseOf(tabId: string): PaneClose | undefined {
     for (const [projectId, state] of this.projects) {
-      const own = groupOf(state.groups, tabId)
+      const own = memberOf(state.groups, tabId)
       if (!own) continue
-      if (isStack(own)) return undefined
+      // A tab group's tab member: the stack rule (a projection only shrinks, so no view sees it as a pane).
+      if (isStack(own.group) && isLeaf(own.member)) return undefined
       const before = state.groups
       const pre = this.deps.order(projectId)
       return (visible) => {
         const shown = visible === undefined ? before : projectedGroups(before, pre, visible)
-        const g = groupOf(shown, tabId)
-        if (!g || isStack(g)) return { pane: false }
+        // The split the pane is drawn in on this view's page: its split group, or its split member in a tab group.
+        const ref = memberOf(shown, tabId)
+        if (!ref || isLeaf(ref.member)) return { pane: false }
         // As the page gets it: main drops the leaf from its own arrangement, and the view's page is then sent that,
         // projected. Projecting first and dropping after can reflow the tree differently around a hidden pane.
         const rest = pre.filter((t) => t !== tabId)
         const result = removeLeaf(before, rest, tabId)
         if (!result.ok) return { pane: true }
         const now = visible === undefined ? result.groups : projectedGroups(result.groups, rest, visible)
-        const after = now.find((x) => x.id === g.id)
         const order = rest.filter((t) => visible === undefined || visible(t))
-        const remaining = after ? undefined : leavesOf(g.root).find((t) => t !== tabId && order.includes(t))
-        const next = tookItsSpace(g.root, after?.root, tabId, remaining)
+        // What is left of that split: the member holding its first remaining pane (a split, or one tab left).
+        const other = leavesOf(ref.member).find((t) => t !== tabId && order.includes(t))
+        const after = other === undefined ? undefined : memberOf(now, other)?.member
+        const next = after && !isLeaf(after) ? tookItsSpace(ref.member, after, tabId) : tookItsSpace(ref.member, undefined, tabId, other)
         return next === undefined ? { pane: true } : { pane: true, next }
       }
     }
@@ -979,9 +1009,11 @@ function projectedGroups(groups: readonly TabGroup[], order: readonly string[], 
  * in stack S in `before` and is not in it in `after` gets candidates when S still exists, or when the tab is gone (closed,
  * or moved to the Terminal panel: `docked`); S gone with the tab still open in the main area (Ungroup all, a two-member
  * stack ungrouped, the tab moved into a split) keeps the tab shown: no entry. The candidates are S's other members in
- * the page's walk (stackNext): those after the tab nearest first, then those before it nearest first, so the first is
- * `stackSuccessor` when that one is still there; only tabs open in `order` (the project's order after the change) and
- * not docked. Each view takes the first it may see (WebConnection.groupsChanged).
+ * the page's walk (stackNext): those after the tab's member nearest first, then those before it nearest first, each
+ * named by its first pane open in `order` (the project's order after the change) and not docked, so the first is
+ * `stackSuccessor` when that one is still there. A pane of a split member that leaves while other panes of that
+ * member stay in S follows the split rule inside the member: no entry (Ungroup split takes the whole member, so its
+ * panes get candidates). Each view takes the first it may see (WebConnection.groupsChanged).
  */
 function successorsOf(
   before: readonly TabGroup[],
@@ -995,12 +1027,21 @@ function successorsOf(
   const kept = new Set(after.map((g) => g.id))
   for (const was of before) {
     if (!isStack(was)) continue
-    const members = leavesOf(was.root)
-    members.forEach((t, i) => {
-      if (groupOf(after, t)?.id === was.id) return
-      if (!kept.has(was.id) && open(t)) return
-      const walk = [...members.slice(i + 1), ...members.slice(0, i).reverse()].filter(open)
-      if (walk.length > 0) out.set(t, walk)
+    const members = membersOf(was)
+    // A member stands for itself by its first pane still open (memberTab once the change is applied).
+    const reps = members.map((m) => leavesOf(m).find(open))
+    members.forEach((m, i) => {
+      const tabs = leavesOf(m)
+      // Panes of a split member some of which stay in the group: the split rule inside it (a close goes to the pane
+      // that took its space, paneCloseOf; an Ungroup keeps the tab shown), never another member.
+      const stays = tabs.some((t) => groupOf(after, t)?.id === was.id)
+      for (const t of tabs) {
+        if (groupOf(after, t)?.id === was.id) continue
+        if (!kept.has(was.id) && open(t)) continue
+        if (stays) continue
+        const walk = [...reps.slice(i + 1), ...reps.slice(0, i).reverse()].filter((r): r is string => r !== undefined)
+        if (walk.length > 0) out.set(t, walk)
+      }
     })
   }
   return out

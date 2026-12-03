@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { HostStatus } from '../../src/main/plugins/host-manager'
 import type { GroupsReply } from '../../src/shared/ipc'
-import type { StackIntent } from '../../src/shared/tab-groups'
+import type { PaneSplit, StackIntent, TabGroup } from '../../src/shared/tab-groups'
 import { expect, test, type Cockpit } from './fixtures'
 import {
   domFocusInTerminal,
@@ -371,5 +371,94 @@ test.describe('tab groups on the strip', () => {
     await page.mouse.up()
     await expect.poll(async () => (await groupsOf(page)).order).toEqual([a.id, b.id, p2.id, p1.id, p3.id])
     expect((await groupsOf(page)).groups.map((g) => [g.id, leaves(g.root)])).toEqual([[gid, [a.id, b.id]]])
+  })
+})
+
+test.describe('a split as a member of a tab group', () => {
+  /** A group's members as tab lists: a tab group's row children, a split's whole tree as its one member. */
+  const membersIn = (g: TabGroup): string[][] => (g.kind === 'stack' && !('tab' in g.root) ? g.root.children.map(leaves) : [leaves(g.root)])
+  const shape = async (page: Page): Promise<Array<[string | undefined, string[][]]>> =>
+    (await groupsOf(page)).groups.map((g) => [g.kind, membersIn(g)])
+  const splitMemberId = async (page: Page, tabId: string): Promise<string> => {
+    const g = groupOfTab(await groupsOf(page), tabId)!
+    const m = (g.root as PaneSplit).children.find((n) => !('tab' in n) && leaves(n).includes(tabId)) as PaneSplit
+    return m.id
+  }
+
+  test('a whole split joins, Split ▸ on a member keeps it in the group, Ungroup split and Ungroup all keep splits', async ({ cockpit }) => {
+    test.setTimeout(150_000)
+    const { page } = cockpit
+    const a = await newTaggedShell(cockpit, 'pa')
+    const b = await newTaggedShell(cockpit, 'pb')
+    const c = await newTaggedShell(cockpit, 'pc')
+    const d = await newTaggedShell(cockpit, 'pd')
+    const gid = await stackOf(page, [a.id, b.id])
+    expect(await invoke<GroupsReply>(page, 'groups.place', { tabId: c.id, at: d.id, edge: 'right' })).toMatchObject({ ok: true })
+    const sid = groupOfTab(await groupsOf(page), d.id)!.id
+    const splitRoot = groupOfTab(await groupsOf(page), d.id)!.root.id
+    // Group ▸ on the split: one member of the tab group, its own group gone in the same snapshot, its id kept.
+    expect(await stack(page, { group: sid, into: gid })).toMatchObject({ ok: true })
+    expect(await shape(page)).toEqual([['stack', [[a.id], [b.id], [d.id, c.id]]]])
+    expect(await splitMemberId(page, d.id)).toBe(splitRoot)
+    expect((await groupsOf(page)).order).toEqual([a.id, b.id, d.id, c.id])
+    // A pane of a split member is no plain tab for Group ▸; a tab group never joins one.
+    expect(await stack(page, { tabId: c.id, with: a.id })).toMatchObject({ ok: false, reason: 'grouped' })
+    expect(await stack(page, { group: gid, into: gid })).toMatchObject({ ok: false, reason: 'grouped' })
+    // Split ▸ on a tab member: it becomes a split member in place, the group stays.
+    const e = await newTaggedShell(cockpit, 'pe')
+    expect(await invoke<GroupsReply>(page, 'groups.place', { tabId: e.id, at: a.id, edge: 'down' })).toMatchObject({ ok: true })
+    expect(await shape(page)).toEqual([['stack', [[a.id, e.id], [b.id], [d.id, c.id]]]])
+    // Ungroup split: the member leaves as its own split right after the block.
+    expect(await invoke<GroupsReply>(page, 'groups.remove', { member: splitRoot })).toMatchObject({ ok: true })
+    expect(await shape(page)).toEqual([
+      ['stack', [[a.id, e.id], [b.id]]],
+      [undefined, [[d.id, c.id]]]
+    ])
+    expect((await groupsOf(page)).order).toEqual([a.id, e.id, b.id, d.id, c.id])
+    expect((await groupsOf(page)).groups[1]!.root.id).toBe(splitRoot)
+    // Ungroup all: tab members plain, the split member a split.
+    expect(await invoke<GroupsReply>(page, 'groups.dissolve', { groupId: gid })).toMatchObject({ ok: true })
+    expect(await shape(page)).toEqual([
+      [undefined, [[a.id, e.id]]],
+      [undefined, [[d.id, c.id]]]
+    ])
+  })
+
+  test('a browser view on a pane of a split member streams that member; a pane closed elsewhere and Ungroup split move it', async ({ cockpit }) => {
+    test.setTimeout(150_000)
+    const { page } = cockpit
+    const a = await newTaggedShell(cockpit, 'pa')
+    const b = await newTaggedShell(cockpit, 'pb')
+    const c = await newTaggedShell(cockpit, 'pc')
+    const x = await newTaggedShell(cockpit, 'px')
+    await stackOf(page, [a.id, b.id, c.id])
+    expect(await invoke<GroupsReply>(page, 'groups.place', { tabId: x.id, at: b.id, edge: 'right' })).toMatchObject({ ok: true })
+    const { browser, web } = await joinBrowser(cockpit)
+    try {
+      await expect.poll(async () => (await groupsOf(web)).groups.length).toBe(1)
+      // What the view joined on opening stays joined until it goes (view-terminals.ts): the check is on what is added.
+      await expect.poll(async () => Object.values(await follows(cockpit))[0]?.selected ?? null).not.toBeNull()
+      const before = new Set(Object.values(await follows(cockpit))[0]!.followed)
+      // The view's selection as its page reports it: x, a pane of the split member [b, x].
+      await invoke(web, 'tabs.selected', { tabId: x.id })
+      await expect.poll(async () => Object.values(await follows(cockpit))[0]?.selected).toBe(x.id)
+      // Both panes of the member stream (joined one at a time), never the group's other members.
+      const added = async (): Promise<string[]> => Object.values(await follows(cockpit))[0]!.followed.filter((t) => !before.has(t)).sort()
+      await expect.poll(added).toEqual([b.id, x.id].filter((t) => !before.has(t)).sort())
+      expect(Object.values(await follows(cockpit))[0]!.followed).toEqual(expect.arrayContaining([b.id, x.id]))
+      await cockpit.page.waitForTimeout(300)
+      expect(await added()).toEqual([b.id, x.id].filter((t) => !before.has(t)).sort())
+      // x closed on the desktop: the view goes to b, which took its space.
+      await invoke(page, 'tabs.close', { tabId: x.id })
+      await expect.poll(async () => Object.values(await follows(cockpit))[0]?.selected).toBe(b.id)
+      // A new split member [b, y]; Ungroup split on the desktop: the view goes to the next member, c.
+      const y = await newTaggedShell(cockpit, 'py')
+      expect(await invoke<GroupsReply>(page, 'groups.place', { tabId: y.id, at: b.id, edge: 'down' })).toMatchObject({ ok: true })
+      expect(await invoke<GroupsReply>(page, 'groups.remove', { member: await splitMemberId(page, b.id) })).toMatchObject({ ok: true })
+      await expect.poll(async () => Object.values(await follows(cockpit))[0]?.selected).toBe(c.id)
+      await expect.poll(async () => Object.values(await follows(cockpit))[0]!.followed).toContain(c.id)
+    } finally {
+      await browser.close()
+    }
   })
 })

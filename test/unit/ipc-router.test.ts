@@ -3299,6 +3299,7 @@ describe('registerGroupHandlers', () => {
       place: rec('place') as GroupHandlerDeps['place'],
       stack: rec('stack') as GroupHandlerDeps['stack'],
       remove: rec('remove') as GroupHandlerDeps['remove'],
+      removeMember: rec('removeMember') as GroupHandlerDeps['removeMember'],
       dissolve: rec('dissolve') as GroupHandlerDeps['dissolve'],
       resize: rec('resize') as GroupHandlerDeps['resize'],
       rename: rec('rename') as GroupHandlerDeps['rename']
@@ -3314,6 +3315,10 @@ describe('registerGroupHandlers', () => {
     await ipc.invoke('groups.stack', 11, [{ tabId: 'a', with: 'b', projectId: PROJECT_B }])
     await router.dispatch(web, 'groups.stack', { tabId: 'c', into: 'g1' })
     await router.dispatch(web, 'groups.remove', { tabId: 'a' })
+    // A whole split into a tab group, and Ungroup split.
+    await router.dispatch(web, 'groups.stack', { group: 's1', into: 'g1', tabId: undefined })
+    await router.dispatch(web, 'groups.stack', { group: 's1', with: 'd' })
+    await router.dispatch(web, 'groups.remove', { member: 'm1' })
     await router.dispatch(web, 'groups.dissolve', { groupId: 'g1' })
     await router.dispatch(web, 'groups.resize', { groupId: 'g1', splitId: 's1', sizes: [0.3, 0.7] })
     await ipc.invoke('groups.rename', 12, [{ groupId: 'g1', name: null }])
@@ -3325,6 +3330,9 @@ describe('registerGroupHandlers', () => {
       ['stack', PROJECT_A, { tabId: 'a', with: 'b' }],
       ['stack', PROJECT_B, { tabId: 'c', into: 'g1' }],
       ['remove', PROJECT_B, 'a'],
+      ['stack', PROJECT_B, { group: 's1', into: 'g1' }],
+      ['stack', PROJECT_B, { group: 's1', with: 'd' }],
+      ['removeMember', PROJECT_B, 'm1'],
       ['dissolve', PROJECT_B, 'g1'],
       ['resize', PROJECT_B, 'g1', 's1', [0.3, 0.7]],
       ['rename', PROJECT_B, 'g1', null],
@@ -3348,7 +3356,14 @@ describe('registerGroupHandlers', () => {
       ['groups.stack', [{ tabId: 'a', with: 5 }]],
       ['groups.stack', [{ tabId: 'a', into: null }]],
       ['groups.stack', [null]],
+      ['groups.stack', [{ tabId: 'a', group: 's', with: 'b' }]],
+      ['groups.stack', [{ group: 's' }]],
+      ['groups.stack', [{ group: 5, into: 'g' }]],
+      ['groups.stack', [{ group: 's', with: 'b', into: 'g' }]],
       ['groups.remove', [{ tabId: 1 }]],
+      ['groups.remove', [{ tabId: 'a', member: 'm' }]],
+      ['groups.remove', [{ member: 5 }]],
+      ['groups.remove', [{}]],
       ['groups.dissolve', [{}]],
       ['groups.resize', [{ groupId: 'g', splitId: 's', sizes: 'half' }]],
       ['groups.resize', [{ groupId: 'g', splitId: 's', sizes: [0.5, '0.5'] }]],

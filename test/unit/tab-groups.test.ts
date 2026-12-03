@@ -1023,7 +1023,9 @@ describe('place with stacks', () => {
     expect(place(full, [...sixteen, 'x'], { tabId: 'x', at: 't0', edge: 'right' }, { mint: minter() })).toEqual({ ok: false, reason: 'stack-full' })
     expect(JSON.stringify(full)).toBe(before)
     // Moving within the group is no new tab.
-    expect(place(full, sixteen, { tabId: 't1', at: 't0', edge: 'right' }, { mint: minter() }).ok).toBe(true)
+    const within = ok(place(full, sixteen, { tabId: 't1', at: 't0', edge: 'right' }, { mint: minter() }))
+    expect(membersOf(within.groups[0]!).map(leavesOf)[0]).toEqual(['t0', 't1'])
+    expect(leavesOf(within.groups[0]!.root)).toHaveLength(16)
     const eight = Array.from({ length: 8 }, (_, i) => `p${i}`)
     const wide = [{ id: 'g', kind: 'stack' as const, root: split('r', 'row', [split('m', 'row', eight.map(leaf)), leaf('z')]) }]
     expect(place(wide, [...eight, 'z', 'x'], { tabId: 'x', at: 'p0', edge: 'down' }, { mint: minter() })).toEqual({ ok: false, reason: 'full' })
@@ -1081,6 +1083,28 @@ describe('place with stacks', () => {
     // Resize inside a split member; the group's own row has no divider.
     expect(setSizes([g], 'g', 'm', [0.7, 0.3]).ok).toBe(true)
     expect(setSizes([g], 'g', 'r', [0.5, 0.5, 0.5])).toEqual({ ok: false, reason: 'unknown-split' })
+  })
+
+  it('a split member keeps its id across the ops inside it, a whole split joining, Ungroup split and a lifted child', () => {
+    const inner = split('n', 'column', [leaf('x'), leaf('y')])
+    const g: TabGroup = { id: 'g', kind: 'stack', root: split('r', 'row', [leaf('a'), split('m', 'row', [leaf('b'), inner])]) }
+    const order = ['a', 'b', 'x', 'y', 'z']
+    const idOf = (groups: TabGroup[]): string | undefined => (membersOf(groups[0]!).find((n) => !isLeaf(n)) as PaneSplit | undefined)?.id
+    // A pane placed inside, a divider moved, a pane leaving.
+    const placed = ok(place([g], order, { tabId: 'z', at: 'b', edge: 'down' }, { mint: minter() }))
+    expect(idOf(placed.groups)).toBe('m')
+    const sized = setSizes([g], 'g', 'm', [0.6, 0.4])
+    expect(sized.ok && idOf(sized.groups)).toBe('m')
+    // b leaving lifts the lone column under the member's own id.
+    const left = ok(removeLeaf([g], order, 'b'))
+    expect(membersOf(left.groups[0]!)[1]).toEqual(split('m', 'column', [leaf('x'), leaf('y')], [0.5, 0.5]))
+    expect(normalizeGroups(left.groups, left.order)).toEqual(left.groups)
+    // A whole split joining keeps its root's id; out again by Ungroup split, the same id.
+    const sp = group('s', split('sr', 'row', [leaf('b'), leaf('x')]))
+    const joined = ok(stackSplit([sp], ['a', 'b', 'x'], 's', { with: 'a' }, { mint: minter() }))
+    expect(idOf(joined.groups)).toBe('sr')
+    const out = ok(removeMember(joined.groups, joined.order, 'sr', minter()))
+    expect(out.groups.map((x) => x.root.id)).toEqual(['sr'])
   })
 
   it('stackSuccessor walks members: the next member’s first pane, else the previous one’s', () => {

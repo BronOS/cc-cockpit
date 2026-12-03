@@ -543,15 +543,20 @@ groups per project). Every pane is still its own tab with its dot, status, flag 
 plain tab has no group, and a project without groups behaves as before. A group is one of two kinds
 (`TabGroup.kind`; design and decisions in `design-tab-groups.md`): a *split* (no `kind`, the panes side by side,
 everything below) or a *tab group* (`kind: 'stack'`, one member shown at a time).
-- *Tab groups (stacks).* Its root is one flat row of leaves with equal shares (`canonGroup` flattens it, cap
-  `GROUP_CAPS.maxStack` 16, each kind normalized with its own cap; both kinds count toward the 32). An absent or unknown
+- *Tab groups (stacks).* Its root is one row of members with equal shares: a tab, or a *split member* (a pane subtree
+  drawn with the split rules when shown, canonicalised as a split from its own root; `membersOf`, `memberOf`;
+  design-tab-groups.md §12). Cap `GROUP_CAPS.maxStack` 16 tabs (each pane counts one), 8 panes per split member, each
+  kind normalized with its own cap; both kinds count toward the 32. An absent or unknown
   `kind` reads as a split, so records saved before need no migration, and an older app reads a stack as a split clamped
   at 8. A tab is in one group of either kind at most. `groups.stack` (`with`: a new tab group of the two where
-  `tabId` stood; `into`: appended to that group) makes and joins them (`stackWith`, `stackJoin`); the person's split
-  or placement naming a member as anchor takes the member out of its stack in the same step (one snapshot), and a
-  plugin's is refused (`in-stack`). `resize` refuses a stack. Which member a view shows is per view and is its
+  `tabId` stood; `into`: appended to that group; `group` instead of `tabId`: a whole split as one member) makes and
+  joins them (`stackWith`, `stackJoin`, `stackSplit`); `groups.remove { member }` takes a split member out as its own
+  split right after the block (`removeMember`), and Ungroup all keeps split members as splits. The person's split or
+  placement naming a member as anchor keeps it in the group (a tab member becomes a split member in place; a pane of a
+  split member places inside it), and a plugin's is refused (`in-stack`). `resize` refuses a stack's own row only. Which member a view shows is per view and is its
   selected tab, like a split's focused pane. When the shown member leaves its stack the view shows
-  `stackSuccessor` (next member, else previous, else the tab a dissolve left), decided by the snapshot's shape alone,
+  `stackSuccessor` (next member, else previous, else the tab a dissolve left; a split member is named by its first open
+  pane, and a pane leaving a split member that stays follows the split rule inside it), decided by the snapshot's shape alone,
   in the page (`selectionAfterSnapshot`) and in main (`successorsOf` in `TabGroups`, handed to `groupsChanged`) alike:
   the stack still there, or the tab gone (closed, or moved to the Terminal panel), gives the successor; the stack gone
   with the tab still open in the main area keeps the tab. A member closed or docked meanwhile is walked past, and so is
@@ -596,8 +601,9 @@ everything below) or a *tab group* (`kind: 'stack'`, one member shown at a time)
   (`ViewTerminals.selectGroup`, the list from main's groups): the selected one first, the others one
   at a time, each after the previous snapshot went out and the socket drained below 1 MiB; a group
   gaining a member joins it for every view showing that group. A reselect (every `groups.changed`
-  re-runs it) replaces the queue but never forgets a join whose snapshot is still out (D23 R4). A tab group's member
-  joins alone (`joinOrder` is `[tabId]`): a view streams only the member it shows. When that member leaves its stack
+  re-runs it) replaces the queue but never forgets a join whose snapshot is still out (D23 R4). A tab group's tab member
+  joins alone (`joinOrder` is `[tabId]`), a pane of a split member with that member's panes: a view streams only the
+  member it shows. When that member leaves its stack
   elsewhere, main joins the successor for that view from its own record of the view's selection (`WebConnection`
   walks the candidates `groupsChanged` carries and takes the first that view may see), so stream and page agree with
   no message from the page. A view whose selected tab closes with no such successor (a plain tab, or the last tab of a

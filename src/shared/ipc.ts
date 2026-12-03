@@ -1946,8 +1946,11 @@ export interface IpcInvokeMap {
    * already in a group or split, a split as `into`, a full stack.
    */
   'groups.stack': { req: StackIntent; res: GroupsReply }
-  /** Move a tab out of its group: a plain tab right after the block (the group may dissolve). */
-  'groups.remove': { req: { tabId: string }; res: GroupsReply }
+  /**
+   * Move a tab out of its group: a plain tab right after the block (the group may dissolve). `member` instead (Ungroup
+   * split): a tab group's split member, by its node id, leaves as its own split group right after the block.
+   */
+  'groups.remove': { req: { tabId: string } | { member: string }; res: GroupsReply }
   /** Ungroup: the members become plain tabs where they are; nothing closes. */
   'groups.dissolve': { req: { groupId: string }; res: GroupsReply }
   /** A divider drag's result, sent once on release: one share per child of split `splitId`. Shared by every view (D1). */
