@@ -50,7 +50,7 @@ import { useLayout } from '../zones/use-layout'
 import { useShellLayer } from '../zones/use-shell-layer'
 import { Zones } from '../zones/Zones'
 import { closeAnswer, closeGroupQuestion, groupCloseTargets, closeMayAsk, closeQuestion, unsavedQuestion, type CloseQuestion } from './close-confirm'
-import { stripRuns } from './strip-groups'
+import { groupLabel, stepTarget, stripKeyOf, stripRuns } from './strip-groups'
 import { UnlistedCloseAsks } from './close-ask-wait'
 import { CloseTabApproval, CloseTabDialog } from './CloseTabDialog'
 import { CccOfferDialog } from './CccOfferDialog'
@@ -806,9 +806,8 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
     const t = state.tabs.find((x) => x.id === tabId)
     return t ? tabLabel(t, own.get(tabId)?.title, own.get(tabId)?.name) : ''
   }
-  /** A group's label as its strip tab shows it: the person's name, else a stack's first member, a split's members joined. */
-  const groupLabelOf = (g: TabGroup): string =>
-    g.name ?? (isStack(g) ? memberTitle(leavesOf(g.root)[0] ?? '') : leavesOf(g.root).map(memberTitle).join(' + '))
+  /** A group's label as its strip tab shows it (the strip's own rule). */
+  const groupLabelOf = (g: TabGroup): string => groupLabel(g, memberTitle)
   /** The strip's label of a tab, for the drop preview ("Right of npm dev"). */
   const labelOf = (tabId: string): string => {
     const t = state.tabs.find((x) => x.id === tabId)
@@ -870,18 +869,16 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
     run(window.cockpit.invoke('tabs.reorder', { tabId: first.id, toIndex: full, block: true }))
   }
   /**
-   * A member dragged out of its segment (D9, D17): a plain reorder, which main turns into leaving the
-   * group there. Marked as the person's own move out, so this view's focus follows D3's own rule.
+   * Group ▸ (the owner's): a new tab group of `tabId` and `with` where `tabId` stood, or `tabId` added
+   * to the group `into`. The acting view then shows the right-clicked tab, in its group, as the
+   * person's own pick; other views keep what they showed (main moves nothing of theirs).
    */
-  const detach = (tabId: string, toIndex: number): void => {
+  const stack = (tabId: string, target: { with: string } | { into: string }): void => {
     if (!allows.arrange) return
-    intents.current.set(tabId, 'leave')
-    const full = fullIndexOf(state.tabs.map((t) => t.id), mainTabs.map((t) => t.id), [tabId], toIndex)
-    run(
-      window.cockpit.invoke('tabs.reorder', { tabId, toIndex: full }).finally(() => {
-        intents.current.delete(tabId)
-      })
-    )
+    const intent = 'with' in target ? { tabId, with: target.with } : { tabId, into: target.into }
+    void groupEdit(window.cockpit.invoke('groups.stack', intent)).then((r) => {
+      if (r.ok) pickTab(tabId)
+    })
   }
   /**
    * Close a whole group or split (its strip tab's ✕, Close all): always one question listing every
@@ -1097,9 +1094,18 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
   // The tab menu's Move left / right, within its own strip (the main area's or the panel's).
   const move = (tabId: string, delta: -1 | 1): void => {
     const s = stateRef.current
-    const docked = isDocked(s.tabs.find((t) => t.id === tabId))
-    const to = stepIndex((docked ? panelTabsOf(s) : mainTabsOf(s)).map((t) => t.id), tabId, delta)
-    if (to !== undefined) reorder(tabId, to)
+    if (isDocked(s.tabs.find((t) => t.id === tabId))) {
+      const to = stepIndex(panelTabsOf(s).map((t) => t.id), tabId, delta)
+      if (to !== undefined) reorder(tabId, to)
+      return
+    }
+    // The main strip steps by strip tabs, as its menu does: a plain tab jumps a whole group, and a
+    // member moves its group's block (a plain reorder of a member would take it out of its group).
+    const to = stepTarget(stripRuns(mainTabsOf(s), s.groups), stripKeyOf(s.groups, tabId), delta)
+    if (to === undefined) return
+    const g = groupOf(s.groups, tabId)
+    if (g) moveGroup(g.id, to)
+    else reorder(tabId, to)
   }
 
   // main refused a close for unsaved changes this view did not know of yet: the page tab's question,
@@ -2117,6 +2123,7 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
           onCancelQueued={cancelQueued}
           groups={state.groups}
           zoom={view.group ? { groupId: view.group.id, ...(view.zoomTab !== undefined ? { zoomTab: view.zoomTab } : {}), auto: view.auto } : undefined}
+          current={current}
           onSelectGroup={selectGroup}
           onRenameGroup={(groupId, name) => {
             if (allows.arrange) void groupEdit(window.cockpit.invoke('groups.rename', { groupId, name }))
@@ -2125,7 +2132,6 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
           onUngroup={ungroup}
           onCloseGroup={closeGroup}
           onMoveGroup={moveGroup}
-          onDetach={detach}
           onPaneDrag={dragToPane}
           onPaneDrop={dropOnPane}
           splitBlocked={splitBlocked}
@@ -2133,6 +2139,7 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
           onShowBeside={(tabId, at, edge) => placeTab(tabId, at, edge, true)}
           // Ungroup (a member's menu, the ▾ list): the tab becomes plain right after its old group or split
           // and stays (or becomes) this view's selection with its keys: the person picked it.
+          {...(allows.arrange ? { onStack: stack } : {})}
           onMoveOut={(tabId) => {
             if (!allows.arrange) return
             intents.current.set(tabId, 'stay')
