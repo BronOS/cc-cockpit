@@ -642,6 +642,14 @@ function canonStack(raw: unknown, ctx: CanonCtx, local: Set<string>): { lone: bo
       ctx.maxLeaves = Math.min(room, ctx.leaves + ctx.splitLeaves)
       m = canonNode(c, 1, ctx, local)
       ctx.maxLeaves = room
+      // A split member keeps its id while it stays a split (the page keys its zoom and remembered pane by it): a
+      // root left with one child split is that child under the member's id (canonNode lifts it with its own).
+      const rawId = own(c, 'id')
+      if (m && !isLeaf(m) && m.id !== rawId && !ctx.remint && isId(rawId) && !ctx.ids.has(rawId)) {
+        ctx.ids.delete(m.id)
+        ctx.ids.add(rawId)
+        m = { ...m, id: rawId }
+      }
     }
     if (m) members.push(m)
   }
