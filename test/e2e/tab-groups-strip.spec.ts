@@ -175,7 +175,7 @@ async function stackWithSplit(page: Page, ids: { a: string; b: string; c: string
   return gid
 }
 
-test("a split member is one ▾ row (◫, its panes' names) with its own menu, whose Split ▸ leaves out its own panes", async ({ cockpit }) => {
+test("a split member is a ◫ Split heading with its panes' rows under it; the heading's menu is the split's, whose Split ▸ leaves out its own panes", async ({ cockpit }) => {
   test.setTimeout(120_000)
   const { page } = cockpit
   const [a, b, c, d] = [await newShell(cockpit), await newShell(cockpit), await newShell(cockpit), await newShell(cockpit)]
@@ -189,32 +189,56 @@ test("a split member is one ▾ row (◫, its panes' names) with its own menu, w
   // ▾ n counts members: a, the split, d.
   await expect(page.locator(`[data-group-caret="${gid}"]`)).toContainText('▾ 3')
   const list = await openMembers(page, gid)
-  await expect(list.locator('[data-member-row]')).toHaveCount(3)
   // Close all counts tabs, each pane one.
   await expect(list.getByRole('menuitem', { name: 'Close all (4 tabs)…' })).toBeVisible()
-  const splitRow = list.locator('[data-member-split]')
-  await expect(splitRow).toHaveCount(1)
-  // The row stands for the split's first pane, says ◫ and both panes' names.
-  await expect(splitRow).toHaveAttribute('data-member-row', b)
-  await expect(splitRow).toContainText('◫')
-  await expect(splitRow).toHaveAttribute('aria-label', / \+ /)
-  // The flag sits in the flag column, left of the ✕ column, whether the row has a ✕ or keeps its slot empty.
-  await expect(splitRow).toHaveAttribute('aria-label', /flagged red on /)
-  const swatch = await splitRow.locator('.flag-swatch').boundingBox()
+  // The split is a "◫ Split" heading, then one indented row per pane: every tab has its own row.
+  const heading = list.locator('[data-member-split]')
+  await expect(heading).toHaveCount(1)
+  await expect(heading).toContainText('◫')
+  await expect(heading).toContainText('Split')
+  await expect(heading).not.toHaveAttribute('data-member-row')
+  await expect(heading).toHaveAttribute('aria-label', /^Split .+ \+ .+/)
+  await expect(list.locator('[data-member-row]')).toHaveCount(4)
+  await expect(list.locator(`[data-member-row][data-in-split]`)).toHaveCount(2)
+  const rowOrder = await list.locator('.member-row').evaluateAll((els) => els.map((el) => el.getAttribute('data-member-row') ?? 'heading'))
+  expect(rowOrder).toEqual([a, 'heading', b, c, d])
+  // Indented under it: the panes' rows start right of a tab member's row.
+  const aBox = (await list.locator(`[data-member-row="${a}"] .member-name`).boundingBox())!
+  const cBox = (await list.locator(`[data-member-row="${c}"] .member-name`).boundingBox())!
+  expect(cBox.x).toBeGreaterThan(aBox.x + 8)
+  // c's flag is its own row's, in the flag column, left of the ✕ column.
+  await expect(list.locator(`[data-member-row="${c}"]`)).toHaveAttribute('aria-label', /flagged red/)
+  const swatch = await list.locator(`[data-member-row="${c}"] .flag-swatch`).boundingBox()
   const closeCol = await list.locator(`[data-member-row="${a}"] .member-close`).boundingBox()
-  expect(swatch!.x + swatch!.width).toBeLessThanOrEqual(closeCol!.x)
+  expect(swatch!.x + swatch!.width).toBeLessThanOrEqual(closeCol!.x + 1)
 
-  // Its menu is the member's: Split ▸ (and, once wired, the split's items), never a tab's rename, group or close.
-  await splitRow.click({ button: 'right' })
+  // The keys walk heading and pane rows alike.
+  await heading.focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(list.locator(`[data-member-row="${b}"]`)).toBeFocused()
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('ArrowUp')
+  await expect(list.locator(`[data-member-row="${a}"]`)).toBeFocused()
+
+  // A pane row's menu is that tab's own (Close, Ungroup), the list staying open.
+  await list.locator(`[data-member-row="${c}"]`).click({ button: 'right' })
   const menu = page.getByRole('menu', { name: 'Tab' })
+  await expect(menu.getByRole('menuitem', { name: 'Close', exact: true })).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: 'Ungroup', exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+  await expect(list).toBeVisible()
+
+  // The heading's menu is the split's: Split ▸ and the split's items, never a tab's rename, group or close.
+  await heading.click({ button: 'right' })
   await expect(menu).toBeVisible()
-  await expect(splitRow).toHaveClass(/menu-open/)
+  await expect(heading).toHaveClass(/menu-open/)
   await expect(list).toBeVisible()
   await expect(menu.getByRole('menuitem', { name: 'Split ▸', exact: true })).toBeVisible()
   for (const name of ['Ungroup', 'Group ▸', 'Close', 'Rename', 'Edit note…']) {
     await expect(menu.getByRole('menuitem', { name, exact: true })).toHaveCount(0)
   }
-  // Split ▸ beside b: the new tab pair, then a and d (sibling tab members) and e (plain), never c (b's own split).
+  // Split ▸ beside b (the member's first pane): the new tab pair, then a and d (sibling tab members) and e (plain), never c.
   await menu.getByRole('menuitem', { name: 'Split ▸', exact: true }).click()
   const sub = page.getByRole('menu', { name: 'Split' })
   await expect(sub).toBeVisible()
@@ -291,6 +315,14 @@ test("a split member's row: picked it shows its last pane; Equalize, the foot's 
   await expect(gtab).toHaveAttribute('data-tab-id', a)
   await (await row()).click()
   await expect(gtab).toHaveAttribute('data-tab-id', c)
+  // A pane's own row shows the split focused on that pane: b, from a shown again.
+  await (await openMembers(page, gid)).locator(`[data-member-row="${a}"]`).click()
+  await expect(gtab).toHaveAttribute('data-tab-id', a)
+  await (await openMembers(page, gid)).locator(`[data-member-row="${b}"]`).click()
+  await expect(gtab).toHaveAttribute('data-tab-id', b)
+  await expect(paneShowing(page, 'qc-2')).toBeVisible()
+  await (await row()).click()
+  await expect(gtab).toHaveAttribute('data-tab-id', b)
 
   // Equalize from the row's menu: the member's own split goes back to even shares.
   const node = (await memberNode(page, gid, c))!
@@ -447,8 +479,8 @@ test("a split member's row menu: Split ▸ beside its remembered pane, kept by n
   // b's shell exits (its tab closes, as one closed elsewhere would): no click, which would close the menu itself.
   await invoke(page, 'tabs.input', { tabId: b, data: 'exit\r' })
   await expect.poll(panes).toEqual([c, made, x])
-  // Once the page has dropped b: the row stands on c now, and the menu is still there.
-  await expect(page.locator(`[data-member-split="${node}"]`)).toHaveAttribute('data-member-row', c)
+  // Once the page has dropped b's row, the menu is still there.
+  await expect(page.locator(`[data-member-row="${b}"]`)).toHaveCount(0)
   await expect(paneOf(page, b)).toHaveCount(0, { timeout: 15_000 })
   await expect(menu.getByRole('menuitem', { name: 'Close split… (3 tabs)' })).toBeVisible()
   await expect(page.locator(`[data-member-split="${node}"]`)).toHaveClass(/menu-open/)

@@ -84,7 +84,8 @@ test('Group ▸ from a plain tab onto a split: one tab ▾ 2; the list picks the
   await expectShown(page, [c!])
   await expectKeysIn(page, c!, 'joined')
   const list = await openMembers(page, gid)
-  await expect(list.locator('[data-member-row]')).toHaveCount(2)
+  // c's row, then the split's ◫ heading with a row per pane (a and b).
+  await expect(list.locator('[data-member-row]')).toHaveCount(3)
   await expect(splitRow(list)).toContainText('◫')
   await expect(list.getByRole('menuitem', { name: 'Close all (3 tabs)…' })).toBeVisible()
   await page.keyboard.press('Escape')
@@ -470,7 +471,8 @@ test('a hidden split member’s needs-permission pane raises !, as does a zoomed
   await expect(alert(page, gid)).toHaveCount(0)
   await pickTab(page, gid, c!)
   await expect(alert(page, gid), 'hidden member').toHaveText('!')
-  const row = splitRow(await openMembers(page, gid))
+  // The pane's own row, under the split's heading, says it.
+  const row = (await openMembers(page, gid)).locator(`[data-member-row="${two}"]`)
   await expect(row).toContainText('needs permission')
   await expect(row).toContainText('two')
   await page.keyboard.press('Escape')

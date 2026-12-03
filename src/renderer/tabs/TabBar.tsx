@@ -38,7 +38,7 @@ import { PresenceAvatars } from '../guests/PresenceAvatars'
 import { avatarsForTab, presenceLines, selfPersonId } from '../guests/presence-model'
 import { guestNameOf, shareItems, tabControls } from '../guests/tab-access-model'
 import { canWidenGuests, useGuests, usePresence, useProjectId } from '../guests/use-guests'
-import { currentWord, memberListHeader, memberRows, memberRowName } from './member-list'
+import { currentWord, isHeading, memberListHeader, memberRows, memberRowName, splitHeadingName } from './member-list'
 import {
   besideBlocked,
   groupItems,
@@ -1723,84 +1723,133 @@ export function TabBar(props: {
                 own (the strip tab carries only the current member's); its ✕ closes that member alone, with the
                 usual one-tab question. */}
             {rows.map((row) => {
-              const tab = tabs.find((t) => t.id === row.tabId)
-              if (!tab) return null
-              // A split member's row stands for its split: picking shows it (at its last focused pane, the page's
-              // pick), its menu is the member's own, its ✕ asks the split question.
-              const split = row.split
-              const lead = split ? (tabs.find((t) => t.id === split.lead) ?? tab) : tab
-              const pick = (): void =>
-                split ? props.onSelectMember(listGroup.id, split.node) : props.onSelect(row.tabId)
-              // The member's last focused pane in this view (TabsPane remembers it), else its shown one, else its first.
-              const anchorOf = (s: { node: string; panes: string[] }): string => {
-                const kept = props.rememberedPane(s.node)
-                if (kept !== undefined && s.panes.includes(kept)) return kept
-                return s.panes.includes(current) ? current : s.panes[0]!
+              // With a row's menu open, a click on a row or its ✕ closes that menu only (as a click anywhere else
+              // does), kept from the window's listener: by then the menu is gone, and it would close the list too.
+              const closesMenuOnly = (e: React.MouseEvent): boolean => {
+                if (!menu?.fromRow) return false
+                e.stopPropagation()
+                setMenu(null)
+                setSub(null)
+                return true
               }
-              const rowMenuOf = (el: HTMLElement): void =>
-                openRowMenu(
-                  row.tabId,
-                  el,
-                  split ? { member: split.node, anchor: anchorOf(split) } : undefined
+              // A row's ✕: the list stays open, but this row goes, so the keys move to the next row (else the one
+              // before, else the group's ▾), not to <body> with the row.
+              const focusAfterClose = (el: HTMLElement): void => {
+                const here = el.closest('.member-row')
+                const near = [here?.nextElementSibling, here?.previousElementSibling].find(
+                  (x): x is HTMLElement => x instanceof HTMLElement && x.classList.contains('member-row')
                 )
-              const closeRow = split
-                ? controls.groupMenu && controls.closeButton
-                  ? (): void => props.onCloseMember(listGroup.id, split.node)
-                  : undefined
-                : controls.closeButton
-                  ? (): void => props.onClose(row.tabId)
-                  : undefined
-              return (
-                <div
-                  key={split?.node ?? row.tabId}
-                  role="menuitem"
-                  tabIndex={-1}
-                  className={`member-row${row.current ? ' current' : ''}${menu?.fromRow && (menu.member !== undefined ? menu.member === row.split?.node : menu.tabId === row.tabId && !row.split) ? ' menu-open' : ''}`}
-                  data-member-row={row.tabId}
-                  data-member-split={split?.node}
-                  data-flag={row.flag}
-                  aria-current={row.current ? 'true' : undefined}
-                  aria-label={memberRowName(row, now)}
-                  onClick={(e) => {
-                    // With a row's menu open, a click on a row closes that menu only (as a click anywhere else does).
-                    // Kept from the window's listener: by then the menu is gone, and it would close the list too.
-                    if (menu?.fromRow) {
+                const caret = el.ownerDocument.querySelector<HTMLElement>(`[data-group-caret="${CSS.escape(listGroup.id)}"]`)
+                ;(near ?? caret)?.focus()
+              }
+              const rowKeys = (e: React.KeyboardEvent<HTMLElement>, menuOf: (el: HTMLElement) => void, pick: () => void, close: (() => void) | undefined): void => {
+                if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+                  e.preventDefault()
+                  menuOf(e.currentTarget)
+                } else if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  pick()
+                  setMemberList(null)
+                } else if (e.key === 'Delete' && close) {
+                  e.preventDefault()
+                  setMemberList(null)
+                  close()
+                }
+              }
+              const closeButton = (label: string, close: (() => void) | undefined): React.JSX.Element =>
+                close ? (
+                  <button
+                    type="button"
+                    className="member-close"
+                    tabIndex={-1}
+                    aria-label={`Close ${label}`}
+                    onClick={(e) => {
+                      // Its own click only: bubbling to the row would pick (show) what it is closing.
                       e.stopPropagation()
-                      setMenu(null)
-                      setSub(null)
-                      return
-                    }
-                    pick()
-                  }}
-                  onContextMenu={(e) => {
-                    e.preventDefault()
-                    rowMenuOf(e.currentTarget)
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+                      if (closesMenuOnly(e)) return
+                      focusAfterClose(e.currentTarget)
+                      close()
+                    }}
+                  >
+                    <CloseGlyph size={11} />
+                  </button>
+                ) : (
+                  // A row with no ✕ (a guest's) keeps the ✕'s slot empty, so its flag stays in the flag column and
+                  // never reads as the close control.
+                  <span className="member-close-slot" aria-hidden="true" />
+                )
+
+              // A split member's heading ("◫ Split"): it stands for the split. A click shows it at its last focused
+              // pane; its menu is the split's (Split ▸, Equalize, Ungroup split, Close split…); its ✕ is Close split….
+              if (isHeading(row)) {
+                const { node, panes } = row.heading
+                const pick = (): void => props.onSelectMember(listGroup.id, node)
+                const kept = props.rememberedPane(node)
+                // The pane its Split ▸ places beside: the member's last focused pane, else its shown one, else its first.
+                const anchor = kept !== undefined && panes.includes(kept) ? kept : panes.includes(current) ? current : panes[0]!
+                const menuOf = (el: HTMLElement): void => openRowMenu(panes[0]!, el, { member: node, anchor })
+                const close = controls.groupMenu && controls.closeButton ? (): void => props.onCloseMember(listGroup.id, node) : undefined
+                return (
+                  <div
+                    key={`split:${node}`}
+                    role="menuitem"
+                    tabIndex={-1}
+                    className={`member-row member-split-heading${row.current ? ' current-split' : ''}${menu?.fromRow && menu.member === node ? ' menu-open' : ''}`}
+                    data-member-split={node}
+                    aria-label={splitHeadingName(row, now)}
+                    onClick={(e) => {
+                      if (!closesMenuOnly(e)) pick()
+                    }}
+                    onContextMenu={(e) => {
                       e.preventDefault()
-                      rowMenuOf(e.currentTarget)
-                    } else if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault()
-                      pick()
-                      setMemberList(null)
-                    } else if (e.key === 'Delete' && closeRow) {
-                      e.preventDefault()
-                      setMemberList(null)
-                      closeRow()
-                    }
-                  }}
-                >
-                  {split && (
+                      menuOf(e.currentTarget)
+                    }}
+                    onKeyDown={(e) => rowKeys(e, menuOf, pick, close)}
+                  >
                     <span className="tab-group-glyph" aria-hidden="true">
                       ◫
                     </span>
-                  )}
-                  {kindMark(lead)}
+                    <span className="member-name">Split</span>
+                    <span className="member-status">{row.current && <span className="member-current">{now}</span>}</span>
+                    {closeButton(`split ${row.label}`, close)}
+                  </div>
+                )
+              }
+
+              // A member row: a tab member, a split's pane, or a pane under a split heading (indented). A click shows
+              // it (a pane: its split, focused on it); its menu is the tab's own; its ✕ closes that tab alone.
+              const tab = tabs.find((t) => t.id === row.tabId)
+              if (!tab) return null
+              const pick = (): void => props.onSelect(row.tabId)
+              const menuOf = (el: HTMLElement): void => openRowMenu(row.tabId, el)
+              const close = controls.closeButton ? (): void => props.onClose(row.tabId) : undefined
+              // A pane under a heading is the split's focused pane when it is the current one.
+              const word = row.inSplit !== undefined ? 'focused' : now
+              return (
+                <div
+                  key={row.tabId}
+                  role="menuitem"
+                  tabIndex={-1}
+                  className={`member-row${row.inSplit !== undefined ? ' member-pane' : ''}${row.current ? ' current' : ''}${menu?.fromRow && menu.member === undefined && menu.tabId === row.tabId ? ' menu-open' : ''}`}
+                  data-member-row={row.tabId}
+                  data-in-split={row.inSplit}
+                  data-flag={row.flag}
+                  aria-current={row.current ? 'true' : undefined}
+                  aria-label={memberRowName(row, word)}
+                  onClick={(e) => {
+                    if (!closesMenuOnly(e)) pick()
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    menuOf(e.currentTarget)
+                  }}
+                  onKeyDown={(e) => rowKeys(e, menuOf, pick, close)}
+                >
+                  {kindMark(tab)}
                   <span className="member-name">{row.label}</span>
                   <span className="member-status">
                     {row.statusWords}
-                    {row.current && <span className="member-current"> · {now}</span>}
+                    {row.current && <span className="member-current"> · {word}</span>}
                   </span>
                   {row.dirty && <span className="tab-dirty" aria-hidden="true" />}
                   {row.unseen && <span className="tab-unseen" aria-hidden="true" />}
@@ -1810,45 +1859,13 @@ export function TabBar(props: {
                     </span>
                   )}
                   {row.held && (
-                    <span
-                      className="member-held"
-                      title={row.split && row.markPanes?.held !== undefined ? `${row.held.words} on ${row.markPanes.held}` : row.held.words}
-                      aria-hidden="true"
-                    >
+                    <span className="member-held" title={row.held.words} aria-hidden="true">
                       {row.held.text}
                     </span>
                   )}
                   <PresenceAvatars avatars={avatarsForTab(presence, row.tabId, selfId)} />
                   {row.flag && <FlagSwatch color={row.flag} />}
-                  {/* A row with no ✕ (a guest's, a split member's until it can close) keeps the ✕'s slot empty, so its flag
-                      stays in the flag column and never reads as the close control. */}
-                  {closeRow ? (
-                    <button type="button" className="member-close" tabIndex={-1} aria-label={`Close ${row.label}`}
-                      onClick={(e) => {
-                        // Its own click only: bubbling to the row would pick (show) the member it is closing.
-                        e.stopPropagation()
-                        // With a row's menu open, a click here closes that menu only, as on the row itself.
-                        if (menu?.fromRow) {
-                          setMenu(null)
-                          setSub(null)
-                          return
-                        }
-                        // The list stays open, but this row goes: the keys move to the next row (else the one before,
-                        // else the group's ▾), not to <body> with the row.
-                        const here = e.currentTarget.closest('[data-member-row]')
-                        const near = [here?.nextElementSibling, here?.previousElementSibling].find(
-                          (el): el is HTMLElement => el instanceof HTMLElement && el.hasAttribute('data-member-row')
-                        )
-                        const caret = e.currentTarget.ownerDocument.querySelector<HTMLElement>(`[data-group-caret="${CSS.escape(listGroup.id)}"]`)
-                        ;(near ?? caret)?.focus()
-                        closeRow()
-                      }}
-                    >
-                      <CloseGlyph size={11} />
-                    </button>
-                  ) : (
-                    <span className="member-close-slot" aria-hidden="true" />
-                  )}
+                  {closeButton(row.label, close)}
                 </div>
               )
             })}
