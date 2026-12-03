@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { GroupsSnapshot, TabGroup } from '../../src/shared/tab-groups'
 import { leavesOf } from '../../src/shared/tab-groups'
-import { refusalOf, TabGroups } from '../../src/main/tabs/tab-groups'
+import { refusalOf, TabGroups, type GroupsChange } from '../../src/main/tabs/tab-groups'
+import { dockTab, type DockDeps } from '../../src/main/tabs/dock'
+import type { ViewId } from '../../src/shared/views'
 
 /** A TabGroups over plain arrays: `orders` stands in for TabManager's order per project. */
 function setup(initial: Record<string, string[]> = { p: ['a', 'b', 'c', 'd'] }) {
@@ -980,6 +982,7 @@ describe('tab groups (stacks) in main', () => {
     const orders = new Map([['p', [...order]], ['q', ['x', 'y']]])
     const published: GroupsSnapshot[] = []
     const successors: Array<Record<string, readonly string[]>> = []
+    const changes: GroupsChange[] = []
     const sizeReads: string[] = []
     const groups = new TabGroups({
       order: (p) => [...(orders.get(p) ?? [])],
@@ -990,7 +993,10 @@ describe('tab groups (stacks) in main', () => {
       dockedOf: (_p, t) => extra.docked?.has(t) === true,
       publish: (_p, snapshot) => published.push(structuredClone(snapshot)),
       changed: () => {},
-      groupsChanged: (_p, s) => successors.push(Object.fromEntries(s)),
+      groupsChanged: (_p, s) => {
+        changes.push(s)
+        successors.push(Object.fromEntries(s()))
+      },
       sizeOf: (_p, t) => {
         sizeReads.push(t)
         return extra.sizes?.get(t)
@@ -998,7 +1004,7 @@ describe('tab groups (stacks) in main', () => {
       log: () => {}
     })
     const stacks = (): Array<[string | undefined, string[]]> => groups.groupsOf('p').map((g) => [g.kind, leavesOf(g.root)])
-    return { groups, orders, published, successors, sizeReads, stacks }
+    return { groups, orders, published, successors, changes, sizeReads, stacks }
   }
 
   it('stack with: a new tab group where tabId stood, one snapshot; into appends at the end of the block', () => {
@@ -1146,7 +1152,8 @@ describe('tab groups (stacks) in main', () => {
     t.groups.tabClosed('b')
     // The page's walk: the members after it nearest first, then those before it.
     expect(t.successors.at(-1)).toEqual({ b: ['c', 'd', 'e', 'a'] })
-    expect(t.groups.departedPanes('b')).toEqual(['c'])
+    // An exit's focus takes these in order (the first the view sees), never the view's most recent member.
+    expect(t.groups.departure('b')).toEqual({ panes: ['c', 'd', 'e', 'a'], ordered: true })
     t.orders.set('p', ['a', 'c', 'd', 'e'])
     // Ungrouped: the next member; the last member: the previous one.
     t.groups.remove('p', 'e')
@@ -1201,11 +1208,72 @@ describe('tab groups (stacks) in main', () => {
     expect(t.successors.at(-1)).toEqual({ b: ['d', 'e', 'a'], c: ['d', 'e', 'a'] })
   })
 
-  it('splitPaneOf: true for a split’s pane only, never a tab group’s member or a plain tab', () => {
-    const t = stackSetup(['a', 'b', 'c', 'd', 'e'])
+  it('paneCloseOf: a split’s pane goes to the pane that took its space, per view; a member or a plain tab has none', () => {
+    const t = stackSetup(['a', 'b', 'c', 'd', 'e', 'f'])
     t.groups.stack('p', { tabId: 'a', with: 'b' })
     expect(t.groups.place('p', { tabId: 'd', at: 'c', edge: 'right' }).ok).toBe(true)
-    expect(['a', 'b', 'c', 'd', 'e'].map((x) => t.groups.splitPaneOf(x))).toEqual([false, false, true, true, false])
+    expect(t.groups.place('p', { tabId: 'e', at: 'd', edge: 'down' }).ok).toBe(true)
+    expect(t.groups.paneCloseOf('a')).toBeUndefined()
+    expect(t.groups.paneCloseOf('f')).toBeUndefined()
+    // c | (d over e): closing d, e grows into its space; closing c, d and e share it and the first wins.
+    expect(t.groups.paneCloseOf('d')!()).toEqual({ pane: true, next: 'e' })
+    expect(t.groups.paneCloseOf('c')!()).toEqual({ pane: true, next: 'd' })
+    // A guest shown d and e only: closing d, e. One shown c alone: c is a plain tab on its page, not a pane.
+    expect(t.groups.paneCloseOf('d')!((x) => x !== 'c')).toEqual({ pane: true, next: 'e' })
+    expect(t.groups.paneCloseOf('c')!((x) => x === 'c')).toEqual({ pane: false })
+    // Read before the close: after it the tab is in no group.
+    t.groups.tabClosed('d')
+    expect(t.groups.paneCloseOf('d')).toBeUndefined()
+  })
+
+  it('docking through dockTab’s real order (out of the group, then docked): the docked member counts as gone', () => {
+    const docked = new Set<string>()
+    const t = stackSetup(['a', 'b', 'c'], { docked })
+    t.groups.stack('p', { tabId: 'a', with: 'b' })
+    // index.ts's DockDeps: the same ungroup call, and setDock marks it docked only after.
+    const deps: DockDeps = {
+      kindOf: () => 'shell',
+      dockOf: (_p, x) => (docked.has(x) ? 'panel' : undefined),
+      ungroup: (p, x) => void t.groups.remove(p, x, { docking: true }),
+      setDock: (_p, x, d) => {
+        if (d === 'panel') docked.add(x)
+        else docked.delete(x)
+        return true
+      },
+      docked: () => {},
+      undocked: () => {},
+      announce: () => {},
+      selectIn: () => {}
+    }
+    dockTab(deps, 'p', 'a', 'panel', 'desktop:1' as ViewId)
+    expect(docked.has('a')).toBe(true)
+    // The two-member stack dissolved and a left the main area: a view showing a shows b, as its page does.
+    expect(t.successors.at(-1)).toEqual({ a: ['b'] })
+    // The person's own Ungroup (no docking) of a two-member stack keeps the tab.
+    t.groups.stack('p', { tabId: 'b', with: 'c' })
+    t.groups.remove('p', 'b')
+    expect(t.successors.at(-1)).toEqual({})
+  })
+
+  it('a guest’s successors are judged over the projection its page gets', () => {
+    const t = stackSetup(['a', 'b', 'h', 'c'])
+    t.groups.stack('p', { tabId: 'a', with: 'b' })
+    const gid = t.groups.groupsOf('p')[0]!.id
+    t.groups.stack('p', { tabId: 'h', into: gid })
+    const sees = (x: string): boolean => x !== 'h'
+    // a ungrouped: the owner's stack survives as [b, h], so the owner's view moves to b; the guest's page sees [b] alone,
+    // a plain tab, so its stack is gone and a (still open) stays shown.
+    t.groups.remove('p', 'a')
+    expect(t.successors.at(-1)).toEqual({ a: ['b', 'h'] })
+    expect(Object.fromEntries(t.changes.at(-1)!(sees))).toEqual({})
+    // A member closed next to a hidden one: the guest's walk skips it; the exit focus takes the candidates in order.
+    t.groups.stack('p', { tabId: 'a', into: gid })
+    t.groups.stack('p', { tabId: 'c', into: gid })
+    expect(t.groups.groupsOf('p').map((g) => leavesOf(g.root))).toEqual([['b', 'h', 'a', 'c']])
+    t.groups.tabClosed('b')
+    expect(t.successors.at(-1)).toEqual({ b: ['h', 'a', 'c'] })
+    expect(Object.fromEntries(t.changes.at(-1)!(sees))).toEqual({ b: ['a', 'c'] })
+    expect(t.groups.departure('b')).toEqual({ panes: ['h', 'a', 'c'], ordered: true })
   })
 
   it('a placed into selects nothing anywhere (focus or not); an unplaced one is selected as a plain tab', () => {

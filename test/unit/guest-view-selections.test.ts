@@ -91,6 +91,13 @@ describe('exitFocus with guests', () => {
     expect(out).toEqual([{ viewId: 'web:9', tabId: 't3' }])
   })
 
+  it('a tab group member (ordered): the first candidate the guest sees, never its most recent one or a hidden one', () => {
+    sel.guestActed(P, 'web:9', 't4')
+    sel.guestTyped(P, 'web:9', 't1')
+    const out = sel.exitFocus(P, 't1', ['t2', 't3', 't4'], (_viewId, tab) => tab !== 't2', true)
+    expect(out).toEqual([{ viewId: 'web:9', tabId: 't3' }])
+  })
+
   it('leaves a guest keys-off when it sees none of the panes, or when there is no guestSees', () => {
     typedAndExited('web:9')
     expect(sel.exitFocus(P, 't1', ['t2', 't3'], () => false)).toEqual([])

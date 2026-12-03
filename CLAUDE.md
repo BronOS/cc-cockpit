@@ -492,8 +492,10 @@ overrides the rest). The frame e2e ran on Linux only, never macOS.
   `maxStack` 16; an absent or unknown `kind` reads as a split), made and joined only by `groups.stack`
   (`TabGroups.stack`); a tab is in one group at most, and the person's split of a stack member takes it out in the same
   step. When a view's shown member leaves its stack, the page and main both pick the next member, else the previous, by
-  the snapshot's shape, never by the op (a docked tab counts as gone; main's `successorsOf` hands `groupsChanged` the
-  candidates and each `WebConnection` joins the first its view may see, so a guest skips hidden members); keys-off unless
+  the snapshot's shape, never by the op (a docked tab counts as gone, the dock path's too; `groupsChanged` carries a
+  function each `WebConnection` calls with what its view may see, so a guest's candidates come from the same
+  `projectGroups` its page judges by); a closed tab with no successor moves the view to its page's pick (a split's pane
+  that took its space, else the neighbour; never on a window close); keys-off unless
   the view's own act (its close, Ungroup, move to the Terminal panel, an exit typed there). A stack member joins alone
   (`joinOrder` is `[tabId]`). Plugins reach groups only through `beside` and `into` on `ctx.sessions.open*` and
   `ctx.rooms.open` (only the new tab is placed, never focused; `into` goes through `TabGroups.createInto` with

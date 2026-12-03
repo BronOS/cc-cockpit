@@ -141,7 +141,8 @@ export class ViewSelections {
     projectId: string,
     closedTabId: string,
     panes: readonly string[],
-    guestSees?: (viewId: ViewId, tabId: string) => boolean
+    guestSees?: (viewId: ViewId, tabId: string) => boolean,
+    ordered = false
   ): Array<{ viewId: ViewId; tabId: string }> {
     const out: Array<{ viewId: ViewId; tabId: string }> = []
     if (panes.length === 0) return out
@@ -154,7 +155,9 @@ export class ViewSelections {
       // way to ask (`guestSees` absent) it is left keys-off, as every other view of the close is.
       const own = sel.guest === true ? (guestSees ? panes.filter((t) => guestSees(viewId, t)) : []) : panes
       if (own.length === 0) continue
-      const tabId = (this.recent.get(viewId) ?? []).find((t) => own.includes(t)) ?? own[0]!
+      // `ordered` (a tab group's member): the first it may see, the member its page now shows (the page's walk over what
+      // it sees); a split's: the view's most recently used pane.
+      const tabId = ordered ? own[0]! : ((this.recent.get(viewId) ?? []).find((t) => own.includes(t)) ?? own[0]!)
       out.push({ viewId, tabId })
     }
     return out

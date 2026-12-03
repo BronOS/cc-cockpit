@@ -2439,17 +2439,18 @@ function start(server: boolean): void {
         claudeInstallExited(tabId, code, signal)
         claudeTabExited(tabId)
       },
-      closed: (tabId) => {
+      closed: (tabId, gone) => {
         sessions.tabClosed(tabId)
         rooms.tabClosed(tabId)
         // Read before its pane goes: a split's pane closed in a view is replaced there by the pane that took its space.
-        const splitPane = tabGroups.splitPaneOf(tabId)
+        const pane = tabGroups.paneCloseOf(tabId)
         // Its pane goes (the group may dissolve); TabManager's own change right after saves it. First, so a stack
         // successor moves the browser views that showed it before they are told the tab is gone.
         tabGroups.tabClosed(tabId)
         // A browser that selected the tab before it ever started stops waiting for it; one still on it (no successor:
         // a plain tab, or the last of a group closed by Close all) joins the neighbour its page shows.
-        webConnections.tabClosed(tabId, { splitPane })
+        // Not while the window closes (`gone`): its tabs all go, and a view would only hop through dying ones.
+        webConnections.tabClosed(tabId, { pane, gone: gone === 'gone' })
         // Nobody shows it or types in it any more; a guest's ask to close it is moot (every dialog goes).
         presence.tabClosed(tabId)
         settleGoneCloseAsks(guestCloseAsks, (t) => t !== tabId)
@@ -2484,10 +2485,11 @@ function start(server: boolean): void {
         }
         return
       }
-      const panes = tabGroups.departedPanes(tabId)
-      if (!panes) return
-      // A guest's view is handed only a pane it sees (design-guests §7).
-      for (const to of selections.exitFocus(projectId, tabId, panes, guestSeesOf((viewId) => views.whoOf(viewId), guestStore))) {
+      const departed = tabGroups.departure(tabId)
+      if (!departed) return
+      const { panes, ordered } = departed
+      // A guest's view is handed only a pane it sees (design-guests §7); a tab group's member, the first it sees.
+      for (const to of selections.exitFocus(projectId, tabId, panes, guestSeesOf((viewId) => views.whoOf(viewId), guestStore), ordered)) {
         views.toView(to.viewId, 'tabs.exitFocus', { tabId: to.tabId, closed: tabId })
       }
     },
@@ -3963,7 +3965,8 @@ function start(server: boolean): void {
         {
           kindOf: (p, t) => tabs.kindOf(p, t),
           dockOf: (p, t) => tabs.dockOf(p, t),
-          ungroup: (p, t) => void tabGroups.remove(p, t),
+          // Docked right after: the successors count it as gone already.
+          ungroup: (p, t) => void tabGroups.remove(p, t, { docking: true }),
           setDock: (p, t, d) => tabs.setDock(p, t, d),
           docked: (p, t) => selections.docked(p, t),
           undocked: (p, t) => selections.undocked(p, t),

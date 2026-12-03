@@ -672,16 +672,26 @@ describe('split groups in a browser view', () => {
     conns.tabClosed('d')
     await later()
     expect(conns.follows('p1')['web:1']!.selected).toBe('a')
-    // A split's pane: the page shows the pane that took its space, so main does not pick a plain neighbour.
+    // A split's pane: the page shows the pane that took its space (TabGroups.paneCloseOf), not a plain neighbour.
     open.add('c')
     order = ['a', 'c']
     conns.select('web:2', 'c')
-    conns.tabClosed('c', { splitPane: true })
+    conns.tabClosed('c', { pane: () => ({ pane: true, next: 'a' }) })
+    await later()
+    expect(conns.follows('p1')['web:2']!.selected).toBe('a')
+    // A pane whose replacement is not known (or gone) stays; no plain neighbour either.
+    conns.select('web:2', 'c')
+    conns.tabClosed('c', { pane: () => ({ pane: true }) })
     await later()
     expect(conns.follows('p1')['web:2']!.selected).toBe('c')
+    // The window closing (closeProject's `gone`): nobody moves.
+    conns.select('web:2', 'a')
+    conns.tabClosed('a', { gone: true })
+    await later()
+    expect(conns.follows('p1')['web:2']!.selected).toBe('a')
     // A view a stack successor already moved is not on the closed tab: nothing more happens to it.
     conns.select('web:1', 'a')
-    conns.groupsChanged('p1', new Map([['a', ['c']]]))
+    conns.groupsChanged('p1', () => new Map([['a', ['c']]]))
     conns.tabClosed('a')
     await later()
     expect(conns.follows('p1')['web:1']!.selected).toBe('c')
@@ -708,19 +718,19 @@ describe('split groups in a browser view', () => {
       'web:2': { remote: true, selected: 'x', followed: ['x'] }
     })
     // a was closed elsewhere: the view that showed a joins b; the one showing x is untouched; another project's names nothing.
-    conns.groupsChanged('p2', new Map([['x', ['c']]]))
-    conns.groupsChanged('p1', new Map([['a', ['b', 'c']]]))
+    conns.groupsChanged('p2', () => new Map([['x', ['c']]]))
+    conns.groupsChanged('p1', () => new Map([['a', ['b', 'c']]]))
     await later()
     expect(m.joined()).toEqual(['a', 'x', 'b'])
     expect(conns.follows('p1')['web:1']!.selected).toBe('b')
     expect(conns.follows('p1')['web:2']!.selected).toBe('x')
     // A candidate gone meanwhile is walked past: the next one (a, already followed) is the selection.
     shown.delete('c')
-    conns.groupsChanged('p1', new Map([['b', ['c', 'a']]]))
+    conns.groupsChanged('p1', () => new Map([['b', ['c', 'a']]]))
     await later()
     expect(conns.follows('p1')['web:1']!.selected).toBe('a')
     // None left: the view stays on what it had.
-    conns.groupsChanged('p1', new Map([['a', ['c']]]))
+    conns.groupsChanged('p1', () => new Map([['a', ['c']]]))
     await later()
     expect(m.joined()).toEqual(['a', 'x', 'b'])
     expect(conns.follows('p1')['web:1']!.selected).toBe('a')
@@ -811,9 +821,14 @@ describe('guest views', () => {
     expect(ws.frames('ready')).toHaveLength(1)
     conns.select('web:1', 'p1-t1')
     expect(joins).toEqual(['p1-t1'])
-    // p1-t1 left its group elsewhere; the owner's candidates start with p1-t2, which this guest is not shown.
-    conns.groupsChanged('p1', new Map([['p1-t1', ['p1-t2', 'p1-t3']]]))
+    // p1-t1 left its group elsewhere; the change is worked out over what this guest sees (its page's projection).
+    const asked: Array<boolean | undefined> = []
+    conns.groupsChanged('p1', (visible) => {
+      asked.push(visible?.('p1-t2'))
+      return new Map([['p1-t1', ['p1-t2', 'p1-t3']]])
+    })
     await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(asked).toEqual([false])
     expect(joins).toEqual(['p1-t1', 'p1-t3'])
     expect(conns.follows('p1')['web:1']!.selected).toBe('p1-t3')
   })
