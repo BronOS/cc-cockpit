@@ -115,14 +115,15 @@ export function mountAsk(container, opts = {}) {
   const picks = h(doc, 'span', { class: 'cc-kit-ask-picks', hidden: true }, model, effort)
   const quoteText = h(doc, 'span', { class: 'cc-kit-ask-quote-text' })
   const quoteBox = h(doc, 'div', { class: 'cc-kit-ask-quote', hidden: true }, quoteText)
-  const context = h(doc, 'p', { class: 'cc-kit-ask-context' })
+  const contextText = h(doc, 'span', { class: 'cc-kit-ask-context-text' })
+  const context = h(doc, 'div', { class: 'cc-kit-ask-context' }, contextText)
   const input = h(doc, 'textarea', { class: 'cc-kit-input', rows: '3', 'aria-label': 'Ask', placeholder: 'Ask about it…' })
   const error = h(doc, 'p', { class: 'cc-kit-error-line', role: 'alert', hidden: true })
   /** Notes go with a question only when the page's onAsk puts them in (`notesInAsk`); the line says so when there are some. */
   let noteCount = 0
   const syncContext = () => {
     const notesToo = opts.notesInAsk === true && noteCount > 0
-    setText(context, `Claude gets: the whole ${word}${quote ? ' with this part marked' : ''}${notesToo ? ' and your notes' : ''}`)
+    setText(contextText, `Claude gets: the whole ${word}${quote ? ' with this part marked' : ''}${notesToo ? ' and your notes' : ''}`)
     input.setAttribute('placeholder', quote ? 'Ask about the marked part…' : 'Ask about it…')
   }
   const submit = () => {
@@ -167,8 +168,11 @@ export function mountAsk(container, opts = {}) {
         setText(error, errorText(err, 'Not ended.'))
         show(error, true)
       }),
-    { class: 'cc-kit-ghost' }
+    { class: 'cc-kit-ask-end', title: 'End the Claude process; the next question resumes the chat' }
   )
+  // On the line above the box, not in the row: the row stays the mock-up's one line (picks, Continue in a tab, Ask)
+  // in the drawer's width while a chat runs.
+  context.appendChild(end)
   const cont = button(
     'Continue in a tab',
     () => {
@@ -205,7 +209,7 @@ export function mountAsk(container, opts = {}) {
       quoteBox,
       context,
       input,
-      h(doc, 'div', { class: 'cc-kit-ask-row' }, picks, h(doc, 'span', { class: 'cc-kit-ask-actions' }, end, cont, askButton))
+      h(doc, 'div', { class: 'cc-kit-ask-row' }, picks, h(doc, 'span', { class: 'cc-kit-ask-actions' }, cont, askButton))
     )
   )
 

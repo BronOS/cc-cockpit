@@ -6,7 +6,7 @@ export { sanitizeTree, render, safeHref, assetRef, isImageDataUrl, ALLOWED_TAGS,
 export { QUOTE_MAX, CONTEXT, TAIL_MAX, makeAnchor, locate, tailOf } from './anchor.mjs'
 export { upsertNote, removeNote } from './note-ops.mjs'
 export { mountSelectionMenu } from './selection-menu.mjs'
-export { mountNotes, mountGlobalNote, authorLabel, noteByline } from './notes.mjs'
+export { mountNotes, mountGlobalNote, authorLabel, noteByline, noteTime, notesLabel } from './notes.mjs'
 export { toast } from './toast.mjs'
 export { mountAsk, renderMarkdown, ASK_QUOTE_MAX } from './ask.mjs'
 export { markdownTree } from './chat-markdown.mjs'

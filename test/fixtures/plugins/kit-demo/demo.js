@@ -57,7 +57,7 @@ ccKit.connect({
       word: 'document',
       access: init.access,
       person: init.person,
-      onCount: (n) => drawer && drawer.setLabel('notes', n ? `Notes ${n}` : 'Notes'),
+      onCount: (n) => drawer && drawer.setLabel('notes', ccKit.notesLabel(n)),
     })
     mounted.push(notes)
     const askPane = document.createElement('div')
@@ -69,7 +69,7 @@ ccKit.connect({
     drawer = ccKit.mountSideTabs(side, { tabs, selected: init.tab, drawer: true })
     mounted.push(drawer)
     const count = notes.state() ? notes.state().notes.length : 0
-    if (count) drawer.setLabel('notes', `Notes ${count}`)
+    if (count) drawer.setLabel('notes', ccKit.notesLabel(count))
 
     mounted.push(ccKit.mountSelectionMenu(doc, { canWrite, ask, notes, drawer }))
   },

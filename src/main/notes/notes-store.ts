@@ -47,7 +47,10 @@ function noteOf(v: unknown): OverlayNote | undefined {
   const author = authorOf(v.author)
   if (typeof v.id !== 'string' || v.id === '' || typeof v.quote !== 'string' || typeof v.text !== 'string') return undefined
   if (typeof v.rev !== 'number' || !Number.isSafeInteger(v.rev) || v.rev < 1 || !author) return undefined
-  return { id: v.id, quote: v.quote, anchor: v.anchor ?? null, text: v.text, rev: v.rev, author }
+  const note: OverlayNote = { id: v.id, quote: v.quote, anchor: v.anchor ?? null, text: v.text, rev: v.rev, author }
+  // A note stored by an older app has no `at`; a value that is not a time is dropped (the note stays).
+  if (typeof v.at === 'number' && Number.isSafeInteger(v.at) && v.at > 0) note.at = v.at
+  return note
 }
 
 function stateOf(v: unknown): NotesState | undefined {

@@ -67,6 +67,8 @@ export interface NotesApiDeps {
   overlays: Pick<OverlayManager, 'overlaysWithNotes' | 'copiesOf' | 'postEnvelope' | 'onCopyEnd'>
   /** The project's open window (one per project), or undefined when it is closed. Main's own table. */
   windowOfProject(projectId: string): number | undefined
+  /** The clock a new note's `at` reads (tests pin it); Date.now by default. */
+  now?: () => number
 }
 
 /** Re-exported for the service's copy listeners. */

@@ -102,7 +102,8 @@ export class NotesService implements NotesApi {
       const by = checkAuthor(author)
       if (isNew && keyCount >= MAX_NOTES_KEYS) throw new Error(`Not saved: this plugin keeps notes on at most ${n(MAX_NOTES_KEYS)} documents in a project`)
       if (state.notes.length >= MAX_NOTES) throw new Error(`Not saved: at most ${n(MAX_NOTES)} notes on one document`)
-      const note: OverlayNote = { id: randomUUID(), quote, anchor, text, rev: 1, author: by }
+      // `at` is when main added it, kept through changes (the card says "You · 5 min ago"); main's clock, never the page's.
+      const note: OverlayNote = { id: randomUUID(), quote, anchor, text, rev: 1, author: by, at: (this.deps.now ?? Date.now)() }
       return { state: { ...state, notes: [...state.notes, note] }, note }
     })
   }
