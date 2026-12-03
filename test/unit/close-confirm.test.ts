@@ -122,6 +122,10 @@ describe('closeGroupQuestion (closing a whole group or split)', () => {
     ])
     // The Claude members carry their status for the dot; nothing else does.
     expect(q.group!.members.map((m) => m.status)).toEqual(['waiting', 'working', undefined, undefined, undefined, undefined])
+    // Every member has a mark of its kind, as the ▾ list draws it.
+    expect(q.group!.members.map((m) => m.mark)).toEqual(['claude', 'claude', 'shell', 'shell', 'page', 'page'])
+    const file = closeGroupQuestion(stack, [page({ page: { title: 'a.ts', icon: 'file' } as TabInfo['page'] }), tab({ id: 'k', kind: 'command' })], status)!
+    expect(file.group!.members.map((m) => m.mark)).toEqual(['file', 'command'])
   })
 
   it('warns by name about Claude members that are working or need permission, never a waiting one or a shell', () => {
@@ -230,6 +234,21 @@ describe('desktop view: the group dialog', () => {
     expect(html).toContain('data-tab-id="c"')
     expect(html).toContain('running')
     expect(html).not.toContain('ask again')
+  })
+
+  it('every member row starts with a mark (a dot, a kind glyph, or a blank of its width), so the names line up', async () => {
+    const q = closeGroupQuestion(
+      { id: 'g', kind: 'stack', label: 'Lead' },
+      [tab({ id: 'c', kind: 'claude', label: 'lead' }), tab({ id: 'n', kind: 'claude', label: 'new' }), tab({ id: 's' }), tab({ id: 'k', kind: 'command' })],
+      (id) => (id === 'c' ? 'waiting' : undefined),
+      undefined,
+      (t) => t.id
+    )
+    const html = await render(q)
+    const rows = [...html.matchAll(/<li data-tab-id="(\w+)">(.*?)<\/li>/g)].map((m) => [m[1], m[2]!])
+    expect(rows.map((r) => r[0])).toEqual(['c', 'n', 's', 'k'])
+    for (const [, row] of rows) expect(row).toMatch(/^<(span|svg)[^>]*class="[^"]*\b(status-dot|tab-kind)\b/)
+    expect(rows[0]![1]).toContain('status-dot status-waiting')
   })
 
   it('a single tab still offers "Don\'t ask again"', async () => {
