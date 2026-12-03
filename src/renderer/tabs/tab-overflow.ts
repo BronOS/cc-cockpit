@@ -45,6 +45,16 @@ export function wheelScrollsSideways(deltaX: number, deltaY: number, hasOverflow
   return hasOverflow && Math.abs(deltaY) > Math.abs(deltaX)
 }
 
+/**
+ * The overflow list's entries ("All tabs"): one per strip entry, the flagged ones first (what the
+ * person must not lose), each side in strip order. A group counts as flagged when any member is: a
+ * flagged member is not hidden behind an unflagged first member. Its members are listed under it.
+ */
+export function allEntriesOrder<E extends { tabs: readonly { flag?: unknown }[] }>(entries: readonly E[]): E[] {
+  const flagged = (e: E): boolean => e.tabs.some((t) => t.flag !== undefined)
+  return [...entries.filter(flagged), ...entries.filter((e) => !flagged(e))]
+}
+
 /** Where a tab sits in the strip's viewport coordinates, and its flag colour (only flagged tabs are passed). */
 export interface FlaggedRect<C extends string = string> {
   left: number

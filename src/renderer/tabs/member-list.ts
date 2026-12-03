@@ -1,0 +1,96 @@
+// The ▾ list of a group's strip tab (design-tab-groups.md §3): a header, then one row per member
+// with its status in words and its own marks, the current member said in words too. Pure, so the
+// rows are unit-tested without a DOM; TabBar draws them.
+import type { SessionDetail, TabInfo, TabStatus } from '../../shared/ipc'
+import type { TabKind } from '../../shared/types'
+import { isStack, leavesOf, type TabGroup } from '../../shared/tab-groups'
+import type { FlagColor } from '../../shared/tab-flag'
+import type { TabToggleCatalog } from '../../shared/tab-toggles'
+import { statusLabel } from '../status/strip-order'
+import { tabLabel } from './tab-label'
+import { heldBadge, roomMarker } from './tab-room'
+import { markerWords, toggleMarkers } from './tab-toggles'
+
+/** One member's row. */
+export interface MemberRow {
+  tabId: string
+  kind: TabKind
+  label: string
+  /** A Claude member's status (the row's dot); none for the other kinds, whose glyph says the kind. */
+  status?: TabStatus
+  /** The status in words, for every kind: what the dot or glyph shows, never colour alone. */
+  statusWords: string
+  /** The member this view's strip tab stands for. */
+  current: boolean
+  /** The person's flag colour and note, as on a plain tab. */
+  flag?: FlagColor
+  flagNote?: string
+  dirty: boolean
+  unseen: boolean
+  /** The room member's name (the tab's room marker). */
+  room?: string
+  /** Held room messages, as the badge's text and its words: a mark here, delivered from the tab itself. */
+  held?: { text: string; words: string }
+  /** The plugin switches that are on, in words. */
+  toggles?: string
+}
+
+/**
+ * A member's status in words: a Claude tab's status; a shell or command tab running, exited or not
+ * started; a page tab "unsaved changes" or "page".
+ */
+export function memberStatusWords(tab: TabInfo, detail: SessionDetail | undefined): string {
+  if (tab.kind === 'claude') return detail ? statusLabel(detail.status) : 'starting'
+  if (tab.kind === 'page') return tab.dirty ? 'unsaved changes' : 'page'
+  if (tab.notStarted) return 'not started'
+  return tab.exit ? 'exited' : 'running'
+}
+
+/** "shown" for a tab group's current member, "focused" for a split's. */
+export function currentWord(group: TabGroup): 'shown' | 'focused' {
+  return isStack(group) ? 'shown' : 'focused'
+}
+
+/**
+ * The header and the menu's accessible name. `label` is strip-groups.ts groupLabel. A split's
+ * header names it only when the person did (its default label is the members' names, listed below).
+ */
+export function memberListHeader(group: TabGroup, label: string): { text: string; name: string } {
+  if (isStack(group)) return { text: `❐ Group "${label}"`, name: `Group ${label}` }
+  return { text: group.name !== undefined ? `◫ Split "${group.name}"` : '◫ Split', name: `Split ${label}` }
+}
+
+/** The rows, in member order (a member this view cannot see is not in `tabs` and gets no row). */
+export function memberRows(
+  group: TabGroup,
+  tabs: readonly TabInfo[],
+  current: string,
+  sessions: ReadonlyMap<string, SessionDetail>,
+  toggles: TabToggleCatalog | null
+): MemberRow[] {
+  return leavesOf(group.root).flatMap((id) => {
+    const tab = tabs.find((t) => t.id === id)
+    if (!tab) return []
+    const detail = sessions.get(id)
+    const room = roomMarker(tab, detail)
+    const held = heldBadge(tab, detail)
+    const words = markerWords(toggleMarkers(tab, toggles))
+    const row: MemberRow = {
+      tabId: id,
+      kind: tab.kind,
+      label: tabLabel(tab, detail?.title, detail?.name),
+      statusWords: memberStatusWords(tab, detail),
+      current: id === current,
+      dirty: tab.dirty === true,
+      unseen: tab.unseen === true,
+      ...(detail ? { status: detail.status } : {}),
+      ...(tab.flag ? { flag: tab.flag.color, ...(tab.flag.note ? { flagNote: tab.flag.note } : {}) } : {}),
+      ...(room ? { room: room.name } : {}),
+      // The badge's first tooltip line is the count in words ("2 room messages waiting"); its click
+      // text is the strip's, not a row's.
+      ...(held ? { held: { text: held.text, words: held.tooltip.split('\n')[0]! } } : {}),
+      ...(words !== undefined ? { toggles: words } : {})
+    }
+    return [row]
+  })
+}
