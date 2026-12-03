@@ -29,11 +29,11 @@ import { fullIndexOf, isDocked, stepIndex } from './dock-order'
 import { TerminalPanelContext, type TerminalPanelApi } from './terminal-panel-context'
 import { PanelFocusAsks } from './panel-focus'
 import { mainSelectHandlers, ownerOfFocus, panelCommandHandlers, type KeysOwner } from './panel-keys'
-import { currentMembers, ignoresMainSelect, inStack, paneDropAllowed, paneView, stripTargets, type PaneView } from '../state/groups-state'
+import { currentMembers, ignoresMainSelect, inStack, paneDropAllowed, paneView, rememberedPane, stripTargets, type PaneView } from '../state/groups-state'
 import { usePrefs } from '../prefs/prefs-store'
 import type { GroupsReply } from '../../shared/ipc'
 import type { TabToggleCatalog } from '../../shared/tab-toggles'
-import { groupOf, isPaneKind, isSplitMember, isStack, leavesOf, memberOf, rectsOf, type GroupsSnapshot, type PaneEdge, type StackIntent, type TabGroup } from '../../shared/tab-groups'
+import { groupOf, isPaneKind, isSplitMember, isStack, leavesOf, memberOf, membersOf, rectsOf, type GroupsSnapshot, type PaneEdge, type StackIntent, type TabGroup } from '../../shared/tab-groups'
 import { autoZoomed, cellEstimate, dragMinShare, edgePreview, edgeZone, equalizeSplits, paneSizeIn, splitFits, splitMemberById, tilingOf, type Size } from './pane-layout'
 import { paneAtPoint } from './SplitArea'
 import { activeTabHandlers, HeldChordKeys, inGroupHandlers, paneCommandHandlers, refusalText, TOO_SMALL_TO_SPLIT, type NewTabKind } from './pane-commands'
@@ -852,11 +852,29 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
     if (active !== null) intents.current.set(active, 'stay')
     return groupEdit(window.cockpit.invoke('groups.dissolve', { groupId }), active ?? undefined)
   }
-  const equalizeGroup = (groupId: string): void => {
+  /**
+   * A split member's ▾ row: the pane last focused in it in this view (a page-only memory, kept by node
+   * id), else its first; the same pane an own close onto that member lands on.
+   */
+  const selectMember = (groupId: string, memberId: string): void => {
+    const m = splitMemberById(state.groups, memberId)
+    if (!m || m.group.id !== groupId) return
+    const open = (id: string): boolean => state.tabs.some((t) => t.id === id)
+    const first = leavesOf(m.member).find(open)
+    if (first) pickTab(rememberedPane(state.groups, state.lastFocus, first, open))
+  }
+  /**
+   * Equalize: every split in the group made even. A tab group's own row is never sized (main refuses
+   * it: one member shows at a time), so for a tab group that is each split member's splits.
+   */
+  const equalizeGroup = (groupId: string, memberId?: string): void => {
     if (!allows.arrange) return
     const g = state.groups.find((x) => x.id === groupId)
     if (!g) return
-    for (const { splitId, sizes } of equalizeSplits(g.root)) void groupEdit(window.cockpit.invoke('groups.resize', { groupId, splitId, sizes }))
+    const roots = !isStack(g) ? [g.root] : membersOf(g).filter((m) => isSplitMember(m) && (memberId === undefined || m.id === memberId))
+    for (const root of roots) {
+      for (const { splitId, sizes } of equalizeSplits(root)) void groupEdit(window.cockpit.invoke('groups.resize', { groupId, splitId, sizes }))
+    }
   }
   /**
    * A group's strip tab was dragged along the strip or moved by its menu: `block` moves the whole
@@ -2137,7 +2155,10 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
           onRenameGroup={(groupId, name) => {
             if (allows.arrange) void groupEdit(window.cockpit.invoke('groups.rename', { groupId, name }))
           }}
-          onEqualizeGroup={equalizeGroup}
+          onEqualizeGroup={(groupId) => equalizeGroup(groupId)}
+          onEqualizeMember={equalizeGroup}
+          onSelectMember={selectMember}
+          onCloseMember={closeGroup}
           onUngroup={ungroup}
           onCloseGroup={closeGroup}
           onMoveGroup={moveGroup}
