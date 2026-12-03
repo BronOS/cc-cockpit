@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { successorInGroup } from '../../src/renderer/tabs/pane-layout'
 import type { TabInfo } from '../../src/shared/ipc'
 import {
   applyOrder,
@@ -592,6 +593,50 @@ const memberBase = (): TabsState =>
 const ORDER = ['a', 'b', 'c', 'd', 'e', 'f']
 
 describe('tab groups with a split member', () => {
+  // A memory kept while the keys were off can be stale; the same member's own successor never reads it.
+  const stale = (): { s: TabsState; took: string; other: string } => {
+    const s = run([{ type: 'selected', tabId: 'd' }], memberBase())
+    const took = successorInGroup(s.groups, ORDER, 'd')!
+    const other = took === 'c' ? 'e' : 'c'
+    return { s: { ...s, lastFocus: { ...s.lastFocus, m: other } }, took, other }
+  }
+
+  it('an own close inside a member that survives: the pane that took its space, never the memory', () => {
+    const { s, took } = stale()
+    expect(run([{ type: 'closed', tabId: 'd', own: true }], s)).toMatchObject({ activeId: took, keysOff: false })
+  })
+
+  it('an own exit inside a member that survives: main’s pick, the pane that took its space, is kept', () => {
+    const { s, took } = stale()
+    const gone = run([{ type: 'closed', tabId: 'd' }], s)
+    expect(gone).toMatchObject({ activeId: took, keysOff: true })
+    expect(run([{ type: 'exitFocus', tabId: took, closed: 'd' }], gone)).toMatchObject({ activeId: took, keysOff: false })
+  })
+
+  it('an own dock inside a member that survives: the pane that took its space', () => {
+    const { s, took } = stale()
+    expect(run([{ type: 'docked', tabId: 'd', dock: 'panel', own: true }], s)).toMatchObject({ activeId: took, keysOff: false })
+  })
+
+  it('a two-pane split that joins a tab group elsewhere, whole: the view keeps its pane and its keys', () => {
+    const s = run([
+      { type: 'loaded', tabs: ['a', 'b', 'c', 'd'].map(tab) },
+      { type: 'groups', snapshot: snap(1, ['a', 'b', 'c', 'd'], [{ id: 'g', root: row('s', leaf('c'), leaf('d')) }]) },
+      { type: 'selected', tabId: 'c' }
+    ])
+    const joined = snap(2, ['a', 'b', 'c', 'd'], [{ id: 'k', kind: 'stack', root: row('r', leaf('a'), row('s', leaf('c'), leaf('d'))) }])
+    const after = run([{ type: 'groups', snapshot: joined }], s)
+    expect(after).toMatchObject({ activeId: 'c', keysOff: false })
+    expect(paneView(after.groups, 'c', after.zoomed, () => false).visible).toEqual(['c', 'd'])
+  })
+
+  it('an own Ungroup split while another member is shown: that member stays, with its keys', () => {
+    const k: TabGroup = { id: 'k', kind: 'stack', root: row('r', leaf('b'), row('m', leaf('c'), leaf('d'))) }
+    const s = run([{ type: 'loaded', tabs: ['a', 'b', 'c', 'd'].map(tab) }, { type: 'groups', snapshot: snap(1, ['a', 'b', 'c', 'd'], [k]) }, { type: 'selected', tabId: 'b' }])
+    const out = snap(2, ['a', 'b', 'c', 'd'], [{ id: 'n', root: row('m', leaf('c'), leaf('d')) }])
+    expect(run([{ type: 'groups', snapshot: out, intent: { b: 'stay' } }], s)).toMatchObject({ activeId: 'b', keysOff: false })
+  })
+
   it('a pane of a split member shows that member as a split (edits name the group); a tab member stays alone', () => {
     const s = run([{ type: 'selected', tabId: 'd' }], memberBase())
     const v = paneView(s.groups, 'd', s.zoomed, () => false)
