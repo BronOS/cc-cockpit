@@ -484,6 +484,33 @@ describe('tabs store: tab groups (stacks)', () => {
     expect(elsewhere.keysOff).toBe(true)
   })
 
+  it('a two-member stack whose shown member is docked from another view: the other member, keys off, in either event order', () => {
+    // b is the group's last member: its next one is a, its strip neighbour c (what a plain tab's dock picks).
+    const two = run([
+      { type: 'loaded', tabs: ['a', 'b', 'c'].map(tab) },
+      { type: 'groups', snapshot: snap(1, ['a', 'b', 'c'], [stackOf('a', 'b')]) },
+      { type: 'selected', tabId: 'b' }
+    ])
+    // Main's order: the snapshot (the group dissolved; a docked tab stays in the order), then tabs.docked.
+    const s = run([{ type: 'groups', snapshot: snap(2, ['a', 'b', 'c'], []) }, { type: 'docked', tabId: 'b', dock: 'panel' }], two)
+    expect(s.activeId).toBe('a')
+    expect(s.keysOff).toBe(true)
+    expect(s.stackLeft).toBeUndefined()
+    const t = run([{ type: 'docked', tabId: 'b', dock: 'panel' }, { type: 'groups', snapshot: snap(2, ['a', 'b', 'c'], []) }], two)
+    expect(t.activeId).toBe('a')
+    expect(t.keysOff).toBe(true)
+    // A selection in between clears it: a later dock is a plain tab's (its strip neighbour).
+    const u = run([{ type: 'groups', snapshot: snap(2, ['a', 'b', 'c'], []) }, { type: 'selected', tabId: 'b' }, { type: 'docked', tabId: 'b', dock: 'panel' }], two)
+    expect(u.activeId).toBe('c')
+  })
+
+  it('the snapshot walk counts a Terminal panel tab as gone', () => {
+    const before = [stackOf('a', 'b', 'c')]
+    const docked = (id: string): boolean => id === 'b'
+    expect(selectionAfterSnapshot(before, [stackOf('b', 'c')], ['a', 'b', 'c'], 'a', undefined, false, docked)).toEqual({ activeId: 'c', keysOff: true })
+    expect(selectionAfterSnapshot(before, [stackOf('b', 'c')], ['a', 'b', 'c'], 'a', undefined)).toEqual({ activeId: 'b', keysOff: true })
+  })
+
   it('a stack the view does not show moves its current member to the successor when that one goes', () => {
     const s = run([{ type: 'selected', tabId: 'c' }, { type: 'selected', tabId: 'a' }, { type: 'closed', tabId: 'c' }], stackBase())
     expect(s.activeId).toBe('a')

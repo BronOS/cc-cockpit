@@ -156,7 +156,8 @@ export function selectionAfterSnapshot(
   order: readonly string[],
   activeId: string | null,
   intent: 'leave' | 'stay' | undefined,
-  ownEdit = false
+  ownEdit = false,
+  docked: (tabId: string) => boolean = () => false
 ): { activeId: string; keysOff: boolean } | undefined {
   if (activeId === null || intent === 'stay') return undefined
   const was = groupOf(before, activeId)
@@ -164,7 +165,8 @@ export function selectionAfterSnapshot(
   const now = after.find((g) => g.id === was.id)
   if (now && leavesOf(now.root).includes(activeId)) return undefined
   if (isStack(was)) {
-    const open = (id: string): boolean => order.includes(id)
+    // A Terminal panel tab is in main's order but gone for a group's next member, as main counts it.
+    const open = (id: string): boolean => order.includes(id) && !docked(id)
     if (intent !== 'leave' && !now && open(activeId)) return ownEdit ? undefined : { activeId, keysOff: true }
     const next = stackNext(before, activeId, open)
     return next === undefined ? undefined : { activeId: next, keysOff: intent !== 'leave' }

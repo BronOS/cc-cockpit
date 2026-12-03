@@ -60,6 +60,14 @@ export interface TabsState extends GroupsViewState {
    */
   focusRefused: boolean
   /**
+   * The shown tab this view kept, keys off, because its two-member tab group dissolved elsewhere,
+   * with that group's next member. Docking a shown member from another view takes it out of its
+   * group first: main publishes that snapshot before `tabs.docked`, and joins the next member for a
+   * docked tab (a docked tab counts as gone), so the dock that follows needs the dissolved group's
+   * next member. Cleared by the next snapshot, a selection and the dock itself.
+   */
+  stackLeft?: { tabId: string; next: string }
+  /**
    * The Terminal panel's selected tab in this view (design-terminal-panel.md §2 "Selection", §13.10):
    * page-local, never saved, a docked tab or null when the panel has none. `activeId` is the main
    * area's and is never a docked tab (the rule after every step, tabsReducer).
@@ -400,7 +408,7 @@ function step(state: TabsState, action: TabsAction): TabsState {
       const unzoom = g !== undefined && zoomedTab !== undefined && zoomedTab !== action.tabId
       if (state.activeId === action.tabId && !unzoom && !state.keysOff) return state
       const zoomed = unzoom ? omit(state.zoomed, g.id) : state.zoomed
-      return { ...state, activeId: action.tabId, zoomed, keysOff: false }
+      return { ...state, activeId: action.tabId, zoomed, keysOff: false, stackLeft: undefined }
     }
     case 'groups': {
       const { snapshot } = action
@@ -410,7 +418,9 @@ function step(state: TabsState, action: TabsAction): TabsState {
       // group (moving the other pane out, a close here) makes a dissolve this view's own.
       const was = state.activeId !== null ? groupOf(state.groups, state.activeId) : undefined
       const ownEdit = was !== undefined && leavesOf(was.root).some((t) => action.intent?.[t] !== undefined)
-      const moved = selectionAfterSnapshot(state.groups, snapshot.groups, snapshot.order, state.activeId, intent, ownEdit)
+      // A Terminal panel tab is gone for a group's next member, as main counts it.
+      const docked = (id: string): boolean => isDocked(state.tabs.find((t) => t.id === id))
+      const moved = selectionAfterSnapshot(state.groups, snapshot.groups, snapshot.order, state.activeId, intent, ownEdit, docked)
       // A tab this page closed before its list came (closedEarly) may still be in a snapshot taken
       // before the close: it must not come back as a pane.
       let groups = snapshot.groups
@@ -422,7 +432,13 @@ function step(state: TabsState, action: TabsAction): TabsState {
         ...state,
         groups,
         groupsSeq: snapshot.seq,
-        tabs: applyOrder(state.tabs, snapshot.order)
+        tabs: applyOrder(state.tabs, snapshot.order),
+        stackLeft: undefined
+      }
+      const kept = state.activeId
+      if (kept !== null && was && isStack(was) && moved?.activeId === kept && moved.keysOff && !snapshot.groups.some((g) => g.id === was.id)) {
+        const after = stackNext(state.groups, kept, (id) => id !== kept && snapshot.order.includes(id) && !docked(id))
+        if (after !== undefined) next.stackLeft = { tabId: kept, next: after }
       }
       if (moved && next.tabs.some((t) => t.id === moved.activeId)) {
         next.activeId = moved.activeId
@@ -467,16 +483,17 @@ function step(state: TabsState, action: TabsAction): TabsState {
       if (!tab) return state.listed ? state : { ...state, earlyDocks: early }
       const moved = withDock(tab, action.dock)
       const tabs = moved === tab ? state.tabs : state.tabs.map((t) => (t.id === tab.id ? moved : t))
-      let next: TabsState = { ...state, tabs, earlyDocks: early }
+      let next: TabsState = { ...state, tabs, earlyDocks: early, stackLeft: undefined }
       if (action.dock === 'panel') {
         if (action.own === true) next = { ...next, panelActiveId: tab.id }
         if (state.activeId === tab.id) {
           // As a close would (the neighbour that slides in; a stack's next member, which the view shows in
           // its place), keys off unless it was this view's own move.
           const g = groupOf(state.groups, tab.id)
-          const after =
-            (g && isStack(g) ? stackNext(state.groups, tab.id, (id) => tabs.some((t) => t.id === id && !isDocked(t))) : undefined) ??
-            nearestIn(tabs, state.tabs, tab.id, false)
+          const inMain = (id: string): boolean => tabs.some((t) => t.id === id && !isDocked(t))
+          // Its group already dissolved by the snapshot before this event: that group's next member.
+          const left = state.stackLeft?.tabId === tab.id && inMain(state.stackLeft.next) ? state.stackLeft.next : undefined
+          const after = (g && isStack(g) ? stackNext(state.groups, tab.id, inMain) : left) ?? nearestIn(tabs, state.tabs, tab.id, false)
           next = { ...next, activeId: after, keysOff: action.own !== true, focusRefused: false }
         }
       } else if (action.own === true) {
