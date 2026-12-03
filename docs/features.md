@@ -559,9 +559,11 @@ looking at **needs permission** (a tab group's hidden members, a split's members
 zoomed split's hidden panes); waiting for input does not raise it. A zoomed split shows ⤢. Cmd+1…9 count strip
 tabs, so a group or split is one.
 
-The **▾ list** has a row per member (its mark, title, status, flag, and `· shown` / `· focused` on the current one,
-with a ✕ that closes that member). A click on a row shows that member (a tab group) or moves the keyboard to its pane
-(a split). Below the rows: **Ungroup** (the current member), **Rename group…** / **Rename split…**, **Equalize**
+The **▾ list** has a row per member (its mark, title, status, flag, with a ✕ that closes that member); the current one
+is bold on a highlighted background. A split inside a tab group is a **◫ Split** heading with a row per pane under it:
+the heading shows the split (right-click: Split ▸, Equalize, Ungroup split, Close split…; its ✕ closes the split), a
+pane row shows the split with that pane focused, and right-clicking any row gives that tab's own menu while the list
+stays open. A click on a row shows that member (a tab group) or moves the keyboard to its pane (a split). Below the rows: **Ungroup** (the current member), **Rename group…** / **Rename split…**, **Equalize**
 (a split), **Ungroup all** (every member becomes a plain tab where it is; nothing closes) and **Close all (n tabs)…**.
 Right-clicking the group's tab gives the current member's own menu followed by the same group items. The ✕ on a group's
 tab and Close all close **every member**, after one question that lists them and what still runs (unsaved files
@@ -580,11 +582,14 @@ How to make one:
   Claude, Shell, your tab commands, starting on the last choice used for a split in this project, else Shell; Escape or
   a click elsewhere makes nothing), or any other tab outside a tab group to the right or below: that tab comes beside
   the one you right-clicked, which stays where it is. Split ▸ on a tab group's member keeps it in the group: the member
-  becomes a split there (its ▾ row reads "◫ A + B"), and Split ▸ on a pane of such a split places inside it.
+  becomes a split there (a ◫ Split heading in the ▾ list), and Split ▸ on a pane of such a split places inside it.
   Also Cmd+Shift+D / Cmd+Alt+Shift+D and the palette.
 - **Drag a tab** from the strip down into the terminal area: about 24px below the strip the drag switches to pane
   mode; each pane has four edge zones and a preview says where it goes ("Right of npm dev"). Escape, or a drop in the
   middle of a pane or outside the area, cancels. A tab group's member is not a drop target (Group ▸ is the way in).
+- **Drag a pane by its header bar** to another pane's edge in the same split (a plain split, or a split inside a tab
+  group) to rearrange it, with the same preview. A click on the header only focuses that pane; Escape or a drop outside
+  the zones cancels; the keyboard stays with the pane that had it. Guests cannot.
 - The palette's Show Tab Beside (Right)… / (Below)…: the tab you pick comes beside the pane you are in, and the
   keyboard stays where it was.
 

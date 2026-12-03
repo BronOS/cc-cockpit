@@ -286,3 +286,24 @@ moves the whole split. Members are not reordered inside a group, and nothing mov
 `tab-groups-service.test.ts`, `ipc-router.test.ts` (the intent shapes), `web-protocol.test.ts` (a browser view with the
 real `TabGroups`), `host-api.test.ts` (`into` a pane of a split member), e2e `tab-groups.spec.ts` ("a split as a member
 of a tab group").
+
+## 13. Additions after the try-out (Oleg, 2026-12-03)
+
+- **▾ rows for a split member** (R44): a `◫ Split` heading row (`data-member-split=<node id>`: click shows the split at
+  its remembered pane; right-click is the split's menu; its ✕ and Delete are Close split…, owner only) and one indented
+  row per pane (`data-member-row=<tabId>`: an ordinary member row; click shows the split focused on that pane;
+  right-click is that tab's menu, the list stays). This replaces §12's single `◫ A + B` row.
+- **No visible `· shown` / `· focused`** on any ▾ row (R48): the current row is marked by weight and background; the
+  words stay in the accessible names (`focused` only while the pane has the view's keys, else `shown`). The shown
+  split's heading is bold.
+- **Pane header drag** (R45, `SplitArea.tsx` `useHeaderDrag`, `groups-state.ts` `headerDropAllowed`): a drag of a
+  pane's header bar past the threshold moves it to another pane's edge zone **in the same tiling** (its split or split
+  member), through the person's `groups.place`; same zones and preview as the strip's pane mode. A release without a
+  move is the click (picks the pane and focuses it); the press itself takes nothing, so the keys stay where they were
+  and a drop selects the moved pane only if it had them. Cancelled by Esc (captured), a lost pointer capture, the pane
+  leaving what is shown, or the area unmounting. Owner only (`allows.arrange`); no drag from an interactive element;
+  the header is not selectable or natively draggable.
+- **`groupName` on `into`** (R47): a plugin's open may name the tab group **its own open creates** (a plain anchor),
+  checked like a tab name (1-60 characters, no control characters) in the host and again in HostApi before the open
+  budget; applied in the same `TabGroups` op; never renames an existing group; nothing when not placed. bronos.team's
+  default "Tab group" layout passes the team's name.

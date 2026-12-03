@@ -44,7 +44,7 @@ with a ▾ member list, Group ▸ and Split ▸ in the tab menu, `groups.stack`,
 007); design in `docs/design-tab-groups.md` (§11 "As built" overrides the rest), summary in `docs/design.md` §3 "Split
 groups", user docs in `docs/features.md` ("Tab groups and split view"). A split can be a member of a tab group (a split
 member: Group ▸ on a split, Split ▸ on a member keeps it in, Ungroup split; design-tab-groups.md §12). The e2e
-(`tab-groups.spec.ts`) has run on Linux only, never macOS.
+(`tab-groups.spec.ts`, `pane-header-drag.spec.ts`) has run on Linux only, never macOS; plan in `docs/plans/completed/20261203-tab-groups.md`; §13 lists the try-out additions (pane header drag, `groupName` on `into`).
 
 Downloads to the person's device (Files menu Download and `ccc download`, a file or a folder as a streamed `.zip`, to a browser view
 or the desktop's remote window: `main/files/downloads.ts`, `zip-writer.ts`, the gateway's `/d/<token>`, `main/remote/remote-downloads.ts`)
