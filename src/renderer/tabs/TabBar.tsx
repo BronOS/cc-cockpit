@@ -11,7 +11,7 @@ import { StatusDot } from '../status/StatusDot'
 import { useShellLayer } from '../zones/use-shell-layer'
 import { acquireDrag } from '../zones/shell-layers'
 import { ChevronDownGlyph, CloseGlyph, CommandGlyph, FileGlyph, PageGlyph, PlusGlyph, ShellGlyph } from '../window-icons'
-import { groupOf, isPaneKind, isStack, type PaneEdge, type TabGroup } from '../../shared/tab-groups'
+import { groupOf, isPaneKind, isStack, leavesOf, type PaneEdge, type TabGroup } from '../../shared/tab-groups'
 import { PANE_MODE_PX } from './pane-layout'
 import {
   entryFlag,
@@ -293,7 +293,8 @@ export function TabBar(props: {
   const listRef = useRef<HTMLDivElement>(null)
   // The tab menu. `groupId`: opened on a group's strip tab, so the group's own items follow the
   // member's (the member has no strip tab of its own to right-click).
-  const [menu, setMenu] = useState<{ tabId: string; x: number; y: number; groupId?: string } | null>(null)
+  // `fromRow`: opened on a ▾ row; the list stays open under it, and Escape or a click outside closes this menu alone.
+  const [menu, setMenu] = useState<{ tabId: string; x: number; y: number; groupId?: string; fromRow?: true } | null>(null)
   // The Rename entry swaps the context menu for a one-line editor at the same place.
   const [renaming, setRenaming] = useState<{ tabId: string; x: number; y: number; value: string } | null>(null)
   // "Edit note…" swaps it for a one-line note editor the same way.
@@ -303,21 +304,44 @@ export function TabBar(props: {
   // width is known only once drawn (a layout effect places it then, before paint).
   const [sub, setSub] = useState<{ kind: 'split' | 'group'; x: number; y: number; flipAt?: number } | null>(null)
   // A group's ▾ list (its members, then the group's items), anchored under its strip tab.
-  const [memberList, setMemberList] = useState<{ groupId: string; x: number; y: number; byKey: boolean } | null>(null)
+  // `active`: the view's active tab when the list opened; a row menu's action that selects a tab outside the group closes it.
+  const [memberList, setMemberList] = useState<{ groupId: string; x: number; y: number; byKey: boolean; active: string | null } | null>(null)
   // Rename group… / Rename split…: a one-line editor.
   const [groupRenaming, setGroupRenaming] = useState<{ groupId: string; x: number; y: number; value: string } | null>(null)
 
-  // Any click elsewhere or Escape closes whichever menu is open.
-  const anyOpen =
-    createOpen || allOpen || menu !== null || renaming !== null || noting !== null ||
-    // A list whose group went is not drawn, so it holds nothing open.
-    (memberList !== null && groups.some((g) => g.id === memberList.groupId)) ||
-    groupRenaming !== null
+  // The ▾ list is drawn while its group exists and the view's active tab is the one it opened with or one of the group's
+  // (a row menu's action that selected another tab ends it). One that is not drawn holds nothing open; its stale state
+  // goes at the next open or dismiss.
+  const listShown =
+    memberList !== null &&
+    groups.some(
+      (g) => g.id === memberList.groupId && (activeId === memberList.active || (activeId !== null && leavesOf(g.root).includes(activeId)))
+    )
+  // A row menu's state for the window's listeners, which are set up once per open spell.
+  // When that menu closes (Escape, a click outside, an action), the keys go back to its row, else the list's current row,
+  // while the list is still drawn (the menu took them when it opened).
+  const rowMenu = useRef<string | null>(null)
+  useEffect(() => {
+    const back = rowMenu.current
+    rowMenu.current = menu?.fromRow ? menu.tabId : null
+    if (menu !== null || back === null) return
+    const list = listMenuRef.current
+    ;(
+      list?.querySelector<HTMLElement>(`[data-member-row="${CSS.escape(back)}"]`) ?? list?.querySelector<HTMLElement>('[aria-current="true"]')
+    )?.focus()
+  }, [menu])
+  // Any click elsewhere or Escape closes whichever menu is open; over a ▾ row, only that row's menu.
+  const anyOpen = createOpen || allOpen || menu !== null || renaming !== null || noting !== null || listShown || groupRenaming !== null
   // A webview panel's native view would paint over the menu (shell-layers.ts).
   useShellLayer(anyOpen)
   useEffect(() => {
     if (!anyOpen) return
     const dismiss = (): void => {
+      if (rowMenu.current !== null) {
+        setMenu(null)
+        setSub(null)
+        return
+      }
       setCreateOpen(false)
       setAllOpen(false)
       setMenu(null)
@@ -367,8 +391,7 @@ export function TabBar(props: {
     const el = listMenuRef.current
     ;(el?.querySelector<HTMLElement>('[aria-current="true"]') ?? el?.querySelector<HTMLElement>('[role^="menuitem"]'))?.focus()
   }, [listOpenId])
-  // A ▾ list whose group went is closed for this (it is no longer drawn), so the pane's give-back runs as for any close.
-  const listShown = memberList !== null && groups.some((g) => g.id === memberList.groupId)
+  // A ▾ list no longer drawn (listShown) is closed for this, so the pane's give-back runs as for any close.
   const tookFocus = menu !== null || renaming !== null || noting !== null || listShown || groupRenaming !== null
   const hadFocus = useRef(false)
   const onMenuClosed = props.onMenuClosed
@@ -607,13 +630,16 @@ export function TabBar(props: {
 
   /**
    * A ▾ row's right-click (or Shift+F10, the context-menu key): that member's own tab menu, the one its tab would give
-   * (acting on that member, not the shown one), with the group's section; the list closes. A read guest has none.
+   * (acting on that member, not the shown one), with the group's section. It opens at the row, over the list's right
+   * edge, and the list stays open with the row marked; closing the menu gives the keys back to the row. A read guest
+   * has none.
    */
-  const openRowMenu = (tabId: string, x: number, y: number): void => {
+  const openRowMenu = (tabId: string, rowEl: HTMLElement): void => {
     if (controls.menu.size === 0 || !listGroup) return
+    const row = rowEl.getBoundingClientRect()
+    const list = (rowEl.closest<HTMLElement>('[data-member-list]') ?? rowEl).getBoundingClientRect()
     setSub(null)
-    setMemberList(null)
-    setMenu({ tabId, x, y, groupId: listGroup.id })
+    setMenu({ tabId, x: list.right - 12, y: row.top, groupId: listGroup.id, fromRow: true })
   }
 
   /** Opens Split ▸ or Group ▸ beside the tab menu, level with its opener (flipped left at the window's edge). */
@@ -705,7 +731,7 @@ export function TabBar(props: {
       return
     }
     const r = (anchor.closest<HTMLElement>('.tab') ?? anchor).getBoundingClientRect()
-    setMemberList({ groupId, x: r.left, y: r.bottom + 4, byKey })
+    setMemberList({ groupId, x: r.left, y: r.bottom + 4, byKey, active: activeId })
   }
   /** The ▾ list's keys: Escape (the window's listener closes it) goes back to the ▾ when the keyboard opened it. */
   const listKeys = (e: React.KeyboardEvent<HTMLDivElement>): void => {
@@ -1470,7 +1496,7 @@ export function TabBar(props: {
           })()}
         </div>
       )}
-      {memberList && listGroup && listRun && (() => {
+      {memberList && listShown && listGroup && listRun && (() => {
         const current = currentOf(listRun)
         const label = wordsOf(listRun, current).label
         const header = memberListHeader(listGroup, label)
@@ -1502,7 +1528,7 @@ export function TabBar(props: {
                   key={row.tabId}
                   role="menuitem"
                   tabIndex={-1}
-                  className={`member-row${row.current ? ' current' : ''}`}
+                  className={`member-row${row.current ? ' current' : ''}${menu?.fromRow && menu.tabId === row.tabId ? ' menu-open' : ''}`}
                   data-member-row={row.tabId}
                   data-flag={row.flag}
                   aria-current={row.current ? 'true' : undefined}
@@ -1510,16 +1536,12 @@ export function TabBar(props: {
                   onClick={pick}
                   onContextMenu={(e) => {
                     e.preventDefault()
-                    const box = e.currentTarget.getBoundingClientRect()
-                    // A keyboard-made event (Shift+F10, the context-menu key) has no pointer: open under the row.
-                    const keyed = e.clientX === 0 && e.clientY === 0
-                    openRowMenu(row.tabId, keyed ? box.left + 12 : e.clientX, keyed ? box.bottom : e.clientY)
+                    openRowMenu(row.tabId, e.currentTarget)
                   }}
                   onKeyDown={(e) => {
                     if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
                       e.preventDefault()
-                      const box = e.currentTarget.getBoundingClientRect()
-                      openRowMenu(row.tabId, box.left + 12, box.bottom)
+                      openRowMenu(row.tabId, e.currentTarget)
                     } else if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault()
                       pick()
