@@ -868,7 +868,7 @@ test('two files side by side by Split ▸: distinct boxes, a divider drag moves 
     await openFile(c, 'b.txt')
     // Split ▸ on a.txt brings b.txt to its right; a.txt stays where it is.
     await page.getByRole('tab', { name: /a\.txt/ }).click({ button: 'right' })
-    await page.getByRole('menuitem', { name: 'Split ▸' }).click()
+    await page.getByRole('menuitem', { name: 'Split ▸', exact: true }).click()
     await page.getByRole('menu', { name: 'Split' }).getByRole('menuitem', { name: 'b.txt to the right' }).click()
     await expect(visiblePanes(page)).toHaveCount(2)
     await expect(frameEl(page, 'a.txt')).toBeVisible()
@@ -927,7 +927,7 @@ test('menus over a file pane: the New tab menu of a split is on top of the frame
     // The split's strip tab stands for its focused pane, so the file pane is focused first (its ▾ row).
     await showTab(page, file)
     await page.locator(`.tab[data-tab-id="${file}"] [role=tab]`).click({ button: 'right' })
-    await page.getByRole('menuitem', { name: 'Split ▸' }).click()
+    await page.getByRole('menuitem', { name: 'Split ▸', exact: true }).click()
     await page.getByRole('menuitem', { name: 'New tab below' }).click()
     const menu = page.getByRole('menu').last()
     await expect(menu).toBeVisible()
