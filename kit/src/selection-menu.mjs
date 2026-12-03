@@ -41,6 +41,7 @@ export function mountSelectionMenu(rendered, opts = {}) {
   if (canWrite && ask) {
     items.push({
       id: 'ask',
+      icon: '✦',
       label: 'Ask about this',
       run: (sel) => {
         if (opts.drawer && typeof opts.drawer.open === 'function') opts.drawer.open('ask')
@@ -50,11 +51,12 @@ export function mountSelectionMenu(rendered, opts = {}) {
     })
   }
   if (canWrite && notes && notesApi && typeof notes.noteAt === 'function') {
-    items.push({ id: 'note', label: 'Note', run: (sel, at) => notes.noteAt(sel, at) })
+    items.push({ id: 'note', icon: '✎', label: 'Note', run: (sel, at) => notes.noteAt(sel, at) })
   }
   if (canWrite && opts.discuss !== false && discussApi) {
     items.push({
       id: 'discuss',
+      icon: '→',
       label: 'Discuss',
       run: (sel) => {
         const noted = !notesApi || (notes && typeof notes.hasNoteAt === 'function' && notes.hasNoteAt(sel))
@@ -70,7 +72,8 @@ export function mountSelectionMenu(rendered, opts = {}) {
     if (action && typeof action.run === 'function') items.push({ id: String(action.id), label: String(action.label), run: (sel) => action.run(sel) })
   }
   for (const item of items) {
-    const b = h(doc, 'button', { type: 'button', 'data-action': item.id }, item.label)
+    // The icon is decoration (aria-hidden): the button's name stays its label.
+    const b = h(doc, 'button', { type: 'button', 'data-action': item.id }, item.icon ? h(doc, 'span', { class: 'cc-kit-ico', 'aria-hidden': 'true' }, item.icon) : null, item.label)
     // Pressing the button must not clear the selection it acts on.
     listen(b, 'mousedown', (e) => e.preventDefault && e.preventDefault(), offs)
     listen(

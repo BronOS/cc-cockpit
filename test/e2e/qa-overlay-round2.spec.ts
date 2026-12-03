@@ -141,6 +141,8 @@ test("S-10: an open note edit survives another view's add; saved, everyone sees 
     // The desktop opens Edit and types, unsaved: the list is in the drawer (the header's Ask button, then Notes).
     await headerAsk(c.page).click()
     await desk.getByRole('tab', { name: /^Notes/ }).click()
+    // Edit sits in the card's ⋯ menu.
+    await desk.getByRole('button', { name: 'Note actions' }).first().click()
     await desk.getByRole('button', { name: 'Edit' }).first().click()
     // The edit box is the textarea holding the note's text (the Ask box is another textarea).
     await expect.poll(() => desk.locator('textarea').evaluateAll((els) => els.findIndex((e) => (e as HTMLTextAreaElement).value === 'first text'))).toBeGreaterThanOrEqual(0)

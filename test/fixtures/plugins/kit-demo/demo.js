@@ -1,7 +1,7 @@
 /* global document, ccKit */
 // Every kit component on one page (task 06's demo): the renderer with a selection menu (Ask about this, Note, Discuss)
-// and note highlights, the Original frame, the Discuss button, the drawer (Ask · Notes, the note for Claude at the
-// foot of Notes) and the error state. The host's makePage sends the state, and its header Ask button opens this view's
+// and note highlights, the Original frame, the Discuss button, the drawer (Ask · Notes, with Notes' own field for a
+// note on the whole document) and the error state. The host's makePage sends the state, and its header Ask button opens this view's
 // drawer (page.drawer). A read copy gets no header buttons, so it has its own Notes toggle. Nothing here posts without
 // a click.
 const main = document.getElementById('main')
@@ -54,9 +54,11 @@ ccKit.connect({
     const notes = ccKit.mountNotes(notesPane, {
       canWrite,
       rendered: doc,
+      word: 'document',
+      access: init.access,
       onCount: (n) => drawer && drawer.setLabel('notes', n ? `Notes ${n}` : 'Notes'),
     })
-    mounted.push(notes, ccKit.mountGlobalNote(notesPane, { canWrite }))
+    mounted.push(notes)
     const askPane = document.createElement('div')
     const ask = canWrite ? ccKit.mountAsk(askPane, { word: 'document', canContinue: init.access === 'owner' && init.features.ask }) : { el: null, destroy() {} }
     mounted.push(ask)
