@@ -605,6 +605,17 @@ export function TabBar(props: {
   const listGroup = memberList ? groups.find((g) => g.id === memberList.groupId) : undefined
   const listRun = listGroup ? runs.find((r) => r.group === listGroup) : undefined
 
+  /**
+   * A ▾ row's right-click (or Shift+F10, the context-menu key): that member's own tab menu, the one its tab would give
+   * (acting on that member, not the shown one), with the group's section; the list closes. A read guest has none.
+   */
+  const openRowMenu = (tabId: string, x: number, y: number): void => {
+    if (controls.menu.size === 0 || !listGroup) return
+    setSub(null)
+    setMemberList(null)
+    setMenu({ tabId, x, y, groupId: listGroup.id })
+  }
+
   /** Opens Split ▸ or Group ▸ beside the tab menu, level with its opener (flipped left at the window's edge). */
   const openSub = (kind: 'split' | 'group', opener: HTMLElement): void => {
     const item = opener.getBoundingClientRect()
@@ -1497,8 +1508,19 @@ export function TabBar(props: {
                   aria-current={row.current ? 'true' : undefined}
                   aria-label={memberRowName(row, now)}
                   onClick={pick}
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    const box = e.currentTarget.getBoundingClientRect()
+                    // A keyboard-made event (Shift+F10, the context-menu key) has no pointer: open under the row.
+                    const keyed = e.clientX === 0 && e.clientY === 0
+                    openRowMenu(row.tabId, keyed ? box.left + 12 : e.clientX, keyed ? box.bottom : e.clientY)
+                  }}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
+                    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+                      e.preventDefault()
+                      const box = e.currentTarget.getBoundingClientRect()
+                      openRowMenu(row.tabId, box.left + 12, box.bottom)
+                    } else if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault()
                       pick()
                       setMemberList(null)
