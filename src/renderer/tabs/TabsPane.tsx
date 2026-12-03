@@ -29,12 +29,12 @@ import { fullIndexOf, isDocked, stepIndex } from './dock-order'
 import { TerminalPanelContext, type TerminalPanelApi } from './terminal-panel-context'
 import { PanelFocusAsks } from './panel-focus'
 import { mainSelectHandlers, ownerOfFocus, panelCommandHandlers, type KeysOwner } from './panel-keys'
-import { currentMembers, ignoresMainSelect, inStack, paneView, stripTargets, type PaneView } from '../state/groups-state'
+import { currentMembers, ignoresMainSelect, inStack, paneDropAllowed, paneView, stripTargets, type PaneView } from '../state/groups-state'
 import { usePrefs } from '../prefs/prefs-store'
 import type { GroupsReply } from '../../shared/ipc'
 import type { TabToggleCatalog } from '../../shared/tab-toggles'
 import { groupOf, isPaneKind, isStack, leavesOf, rectsOf, type GroupsSnapshot, type PaneEdge, type TabGroup } from '../../shared/tab-groups'
-import { autoZoomed, cellEstimate, dragMinShare, edgePreview, edgeZone, equalizeSplits, splitFits, type Size } from './pane-layout'
+import { autoZoomed, cellEstimate, dragMinShare, edgePreview, edgeZone, equalizeSplits, paneSizeIn, splitFits, type Size } from './pane-layout'
 import { paneAtPoint } from './SplitArea'
 import { activeTabHandlers, HeldChordKeys, inGroupHandlers, paneCommandHandlers, refusalText, TOO_SMALL_TO_SPLIT, type NewTabKind } from './pane-commands'
 import { SplitArea, type PaneDrop } from './SplitArea'
@@ -68,6 +68,7 @@ import {
   step,
   SWITCH_NEXT,
   SWITCH_PREV,
+  switcherHint,
   touchRecent,
   type SwitcherState
 } from './tab-switcher'
@@ -800,6 +801,14 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
     },
     [groupEdit, pickTab, access, keepAnchor]
   )
+  /** A member's label as the strip and the ▾ list show it (a Claude session's own title or name). */
+  const memberTitle = (tabId: string): string => {
+    const t = state.tabs.find((x) => x.id === tabId)
+    return t ? tabLabel(t, own.get(tabId)?.title, own.get(tabId)?.name) : ''
+  }
+  /** A group's label as its strip tab shows it: the person's name, else a stack's first member, a split's members joined. */
+  const groupLabelOf = (g: TabGroup): string =>
+    g.name ?? (isStack(g) ? memberTitle(leavesOf(g.root)[0] ?? '') : leavesOf(g.root).map(memberTitle).join(' + '))
   /** The strip's label of a tab, for the drop preview ("Right of npm dev"). */
   const labelOf = (tabId: string): string => {
     const t = state.tabs.find((x) => x.id === tabId)
@@ -811,13 +820,9 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
   const dragToPane = (tabId: string, point: { x: number; y: number } | null): void => {
     let next: PaneDrop | null = null
     const s = stateRef.current
-    // A group or split tab moves as a block along the strip only; Split ▸ and Group ▸ are the ways in.
-    if (point && allows.arrange && isPaneKind(s.tabs.find((t) => t.id === tabId)?.kind) && !groupOf(s.groups, tabId)) {
+    if (point && allows.arrange && isPaneKind(s.tabs.find((t) => t.id === tabId)?.kind)) {
       const hit = paneAtPoint(document.querySelector<HTMLElement>('[data-split-area]'), point.x, point.y)
-      // No drop zones over a tab group's body: a drop there would make a split of a member, which
-      // only the person's Split ▸ on that member does (it leaves its group first).
-      const overStack = hit ? inStack(s.groups, hit.tabId) : false
-      const edge = hit && hit.tabId !== tabId && !overStack ? edgeZone(hit.rect, point) : null
+      const edge = hit && paneDropAllowed(s.groups, tabId, hit.tabId) ? edgeZone(hit.rect, point) : null
       if (hit && edge) next = { at: hit.tabId, edge, label: labelOf(hit.tabId) }
     }
     paneDropRef.current = next
@@ -888,15 +893,14 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
     const g = state.groups.find((x) => x.id === groupId)
     if (!g || confirmFor.current !== null || !allows.arrange || settingsShown.current || overlayOpen.current) return
     const members = leavesOf(g.root).flatMap((id) => state.tabs.find((t) => t.id === id) ?? [])
-    const memberLabel = (t: TabInfo): string => tabLabel(t, own.get(t.id)?.title, own.get(t.id)?.name)
-    // The strip's label: a stack's name, else its first member's; a split only by the person's name.
-    const label = g.name ?? (g.kind === 'stack' && members[0] ? memberLabel(members[0]) : '')
+    // A stack is named by its label; a split only by the person's name ("Close the split and its 2 tabs?").
+    const label = isStack(g) ? groupLabelOf(g) : (g.name ?? '')
     const question = closeGroupQuestion(
-      { id: groupId, kind: g.kind === 'stack' ? 'stack' : 'split', label },
+      { id: groupId, kind: isStack(g) ? 'stack' : 'split', label },
       members,
       (id) => ownRef.current.get(id)?.status,
       (id) => pageFrames().isDirty(id),
-      memberLabel
+      (t) => memberTitle(t.id)
     )
     if (!question) return
     confirmFor.current = `group:${groupId}`
@@ -906,13 +910,7 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
   }
   /** A pane's rect in pixels in this view: from the layout, so a tab not on screen has one too. */
   const paneSize = useCallback(
-    (tabId: string): { w: number; h: number } => {
-      const g = groupOf(stateRef.current.groups, tabId)
-      // A stack's member is drawn alone at the full area, as a plain tab.
-      if (!g || isStack(g)) return { w: area.width, h: area.height }
-      const r = rectsOf(g.root).panes.find((p) => p.tab === tabId)
-      return r ? { w: r.w * area.width, h: r.h * area.height } : { w: area.width, h: area.height }
-    },
+    (tabId: string): { w: number; h: number } => paneSizeIn(stateRef.current.groups, tabId, area),
     [area]
   )
   /** Why a split of `tabId` on `edge` cannot be made here, or undefined (D5: the menu disables it with this). */
@@ -985,7 +983,7 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
     return mainTabs
       .filter((t) => t.id !== state.activeId && isPaneKind(t.kind) && !inStack(state.groups, t.id))
       .map((t) => ({ id: t.id, title: tabLabel(t, own.get(t.id)?.title, own.get(t.id)?.name), source: 'core' as const }))
-  }, [besidePick, mainTabs, state.activeId, own])
+  }, [besidePick, mainTabs, state.activeId, state.groups, own])
 
   // The strip's "+": main shows the project picker, or focuses the one already open.
   // The web shell has no host picker to show (`projects.showPicker` is `no`-class): its "+" goes to
@@ -2228,6 +2226,7 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
           tabs={switcher.order.flatMap((id) => mainTabs.find((t) => t.id === id) ?? [])}
           index={switcher.index}
           sessions={own}
+          hintOf={(tabId) => switcherHint(state.groups, tabId, groupLabelOf)}
           onPick={(tabId) => endSwitcher(tabId, 'person')}
           onHover={(index) => {
             const open = switcherRef.current

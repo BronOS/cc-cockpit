@@ -4,6 +4,7 @@ import { paneView } from '../../src/renderer/state/groups-state'
 import { initialTabsState, tabsReducer, type TabsAction, type TabsState } from '../../src/renderer/state/tabs-store'
 import { activeTabHandlers, HeldChordKeys, inGroupEdge, inGroupHandlers, paneCommandHandlers, refusalText, TOO_SMALL_TO_SPLIT } from '../../src/renderer/tabs/pane-commands'
 import { chordTarget } from '../../src/renderer/tabs/frame-focus'
+import { paneSizeIn, splitFits } from '../../src/renderer/tabs/pane-layout'
 import { TOGGLE_FLAG_COMMAND } from '../../src/shared/tab-flag'
 import { GROUP_CAPS, isPaneKind, type PaneNode, type PaneSplit, type PlaceIntent, type TabGroup } from '../../src/shared/tab-groups'
 
@@ -526,6 +527,17 @@ describe('pane commands on a tab group member: a plain tab, except Ungroup', () 
     expect(h.state().activeId).toBe('c')
     expect(h.focusAsks).toEqual([])
     expect(h.reports).toEqual([])
+  })
+
+  it('size checks read a member as the whole area, as a plain tab', () => {
+    const area = { width: 1000, height: 600 }
+    expect(paneSizeIn([K], 'c', area)).toEqual({ w: 1000, h: 600 })
+    expect(paneSizeIn([G], 'b', area)).toEqual({ w: 500, h: 600 })
+    expect(paneSizeIn([G], 'a', area)).toEqual({ w: 1000, h: 600 })
+    // Three members side by side would leave a third each; drawn alone, the member splits as a plain tab does.
+    const cell = { width: 10, height: 20 }
+    const narrow = { width: 900, height: 600 }
+    expect(splitFits(paneSizeIn([K], 'c', narrow), 'right', cell)).toBe(splitFits({ w: 900, h: 600 }, 'right', cell))
   })
 
   it('split right / down open beside the member (main takes it out of its group)', () => {

@@ -74,6 +74,16 @@ export function inStack(groups: readonly TabGroup[], tabId: string): boolean {
 }
 
 /**
+ * Whether a tab dragged below the strip may be dropped on an edge of `under`'s pane. Not over a tab
+ * group's body: a drop there would split a member, which only the person's Split ▸ on that member does
+ * (it leaves its group first). Not for a dragged group or split tab either: those move as a block
+ * along the strip; Group ▸ and Split ▸ are the ways in. Not on itself.
+ */
+export function paneDropAllowed(groups: readonly TabGroup[], dragged: string, under: string): boolean {
+  return dragged !== under && !groupOf(groups, dragged) && !inStack(groups, under)
+}
+
+/**
  * The member a stack shows after `tabId` (its shown member) closed or left: the shared successor
  * (next member, else the previous one, else the tab left when the stack dissolved), the one main
  * picks too, so a browser view's stream and its page agree. When that tab went as well (two members

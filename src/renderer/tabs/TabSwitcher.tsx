@@ -16,6 +16,8 @@ export function TabSwitcher(props: {
   tabs: readonly TabInfo[]
   index: number
   sessions: ReadonlyMap<string, SessionDetail>
+  /** A member's hint (`❐ in group "Lead"`, `◫ in split`; tab-switcher.ts switcherHint), undefined for a plain tab. */
+  hintOf?: (tabId: string) => string | undefined
   onPick: (tabId: string) => void
   onHover: (index: number) => void
   onCancel: () => void
@@ -54,6 +56,7 @@ export function TabSwitcher(props: {
             const status = props.sessions.get(tab.id)
             const folder = tab.cwd.split(/[\\/]/).filter(Boolean).pop() ?? tab.cwd
             const note = tab.notStarted ? 'not started' : tab.exit ? 'exited' : ''
+            const hint = props.hintOf?.(tab.id)
             return (
               <li
                 key={tab.id}
@@ -77,6 +80,7 @@ export function TabSwitcher(props: {
                   {tab.kind === 'command' && <CommandGlyph size={14} className="tab-kind" />}
                 </span>
                 <span className="switcher-label">{tabLabel(tab, status?.title, status?.name)}</span>
+                {hint !== undefined && <span className="switcher-group">{hint}</span>}
                 {/* The flag: its note (the reminder) then its colour, before the folder. */}
                 {tab.flag && (
                   <span className="switcher-flag" aria-hidden="true">

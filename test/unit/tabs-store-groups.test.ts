@@ -6,9 +6,13 @@ import {
   ignoresMainSelect,
   keepContiguous,
   paneView,
+  inStack,
+  paneDropAllowed,
   selectionAfterSnapshot,
-  stackNext
+  stackNext,
+  stripTargets
 } from '../../src/renderer/state/groups-state'
+import { stripRuns } from '../../src/renderer/tabs/strip-groups'
 import { initialTabsState, tabsReducer, type TabsAction, type TabsState } from '../../src/renderer/state/tabs-store'
 import type { GroupsSnapshot, PaneNode, PaneSplit, TabGroup } from '../../src/shared/tab-groups'
 
@@ -498,5 +502,37 @@ describe('tabs store: tab groups (stacks)', () => {
     expect(stackNext(groups, 'c', (id) => id === 'b')).toBe('b')
     expect(stackNext(groups, 'c', () => false)).toBeUndefined()
     expect(stackNext(groups, 'a', () => true)).toBeUndefined()
+  })
+})
+
+describe('Cmd/Ctrl+1…9 over strip tabs', () => {
+  it('counts a group or split as one strip tab, selecting the member it stands for', () => {
+    // a, stack k = [b, c, d], e, and a split g2 = [f | h].
+    const groups: TabGroup[] = [stackOf('b', 'c', 'd'), { id: 'g2', root: row('s9', leaf('f'), leaf('h')) }]
+    const tabs = ['a', 'b', 'c', 'd', 'e', 'f', 'h'].map(tab)
+    const runs = stripRuns(tabs, groups)
+    expect(stripTargets(runs, new Map())).toEqual(['a', 'b', 'e', 'f'])
+    expect(stripTargets(runs, new Map([['k', 'd'], ['g2', 'h']]))).toEqual(['a', 'd', 'e', 'h'])
+    // From the page's state: the stack stands for the member last shown here.
+    const s = run([{ type: 'selected', tabId: 'c' }, { type: 'selected', tabId: 'e' }], stackBase())
+    const cur = currentMembers(s.groups, s.activeId, s.lastFocus, () => true)
+    expect(stripTargets(stripRuns(s.tabs, s.groups), cur)).toEqual(['a', 'c', 'e'])
+  })
+
+  it('inStack tells a tab group member from a split pane and a plain tab', () => {
+    const groups: TabGroup[] = [stackOf('b', 'c'), { id: 'g2', root: row('s9', leaf('f'), leaf('h')) }]
+    expect(['b', 'f', 'a'].map((id) => inStack(groups, id))).toEqual([true, false, false])
+  })
+})
+
+describe('pane-mode drops', () => {
+  it('offers no drop zone over a tab group’s body, nor for a dragged group tab', () => {
+    const groups: TabGroup[] = [stackOf('b', 'c'), { id: 'g2', root: row('s9', leaf('f'), leaf('h')) }]
+    expect(paneDropAllowed(groups, 'a', 'f')).toBe(true)
+    expect(paneDropAllowed(groups, 'a', 'b')).toBe(false)
+    expect(paneDropAllowed(groups, 'b', 'f')).toBe(false)
+    expect(paneDropAllowed(groups, 'f', 'a')).toBe(false)
+    expect(paneDropAllowed(groups, 'a', 'a')).toBe(false)
+    expect(paneDropAllowed([], 'a', 'e')).toBe(true)
   })
 })
