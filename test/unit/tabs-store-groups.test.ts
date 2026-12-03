@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { projectGroups } from '../../src/shared/tab-groups'
 import { successorInGroup } from '../../src/renderer/tabs/pane-layout'
 import type { TabInfo } from '../../src/shared/ipc'
 import {
@@ -624,6 +625,33 @@ describe('tab groups with a split member', () => {
     const snapFirst = run([{ type: 'groups', snapshot: alone }, { type: 'closed', tabId: 'z' }], lastOther())
     expect(snapFirst).toMatchObject({ activeId: 'x', keysOff: true })
     expect(run([{ type: 'exitFocus', tabId: 'x', closed: 'z' }], snapFirst)).toMatchObject({ activeId: 'y', keysOff: false })
+  })
+
+  // A guest's view: main sends each guest its own projection of the snapshot, where a lone split's id is minted anew.
+  const asGuest = (hidden: string[], before: GroupsSnapshot, after: GroupsSnapshot): [GroupsSnapshot, GroupsSnapshot] => [
+    projectGroups(before, (t) => !hidden.includes(t)),
+    projectGroups(after, (t) => !hidden.includes(t))
+  ]
+
+  it('a guest’s split under a new id (Ungroup split of the hidden other member): the guest keeps its pane and keys', () => {
+    const before = snap(1, ['a', 'b', 'c', 'd'], [{ id: 'k', kind: 'stack', root: row('r', row('m1', leaf('a'), leaf('b')), row('m2', leaf('c'), leaf('d'))) }])
+    const after = snap(2, ['a', 'b', 'c', 'd'], [
+      { id: 'x', root: row('m1', leaf('a'), leaf('b')) },
+      { id: 'y', root: row('m2', leaf('c'), leaf('d')) }
+    ])
+    const [seen, now] = asGuest(['c', 'd'], before, after)
+    expect(seen.groups.map((g) => g.id)).not.toEqual(now.groups.map((g) => g.id))
+    const s = run([{ type: 'loaded', tabs: ['a', 'b'].map(tab) }, { type: 'groups', snapshot: seen }, { type: 'selected', tabId: 'b' }])
+    expect(run([{ type: 'groups', snapshot: now }], s)).toMatchObject({ activeId: 'b', keysOff: false })
+  })
+
+  it('a guest’s split under a new id (Group ▸ with a hidden tab): the guest keeps its pane and keys', () => {
+    const before = snap(1, ['a', 'b', 'h'], [{ id: 's', root: row('m', leaf('a'), leaf('b')) }])
+    const after = snap(2, ['a', 'b', 'h'], [{ id: 'k', kind: 'stack', root: row('r', row('m', leaf('a'), leaf('b')), leaf('h')) }])
+    const [seen, now] = asGuest(['h'], before, after)
+    expect(seen.groups.map((g) => g.id)).not.toEqual(now.groups.map((g) => g.id))
+    const s = run([{ type: 'loaded', tabs: ['a', 'b'].map(tab) }, { type: 'groups', snapshot: seen }, { type: 'selected', tabId: 'a' }])
+    expect(run([{ type: 'groups', snapshot: now }], s)).toMatchObject({ activeId: 'a', keysOff: false })
   })
 
   it('an own close inside a member that survives: the pane that took its space, never the memory', () => {

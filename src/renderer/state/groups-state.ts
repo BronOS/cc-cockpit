@@ -255,13 +255,15 @@ export function selectionAfterSnapshot(
   if (intent !== 'leave' && order.includes(activeId) && !groupOf(after, activeId)) {
     return ownEdit ? undefined : { activeId, keysOff: true }
   }
-  // The split joined a tab group elsewhere, whole or around this tab (Group split ▸): it is a split
-  // member now that still holds its old mates, the same split to this view, so it stays as it is
-  // (main keeps it too). The successor below is for a tab whose split is gone from around it.
+  // Decided by shape alone: the tab's new split, or its new tab group's member, still holds one of its
+  // old mates, so it is the same split to this view under a new id, and it stays as it is (main keeps
+  // it too). Group split ▸ made it a member, or a guest's projection minted a lone split's id anew
+  // (Ungroup split of the group's other, hidden, member; Group ▸ with a hidden tab). The successor
+  // below is for a tab whose split is gone from around it.
   const ref = memberOf(after, activeId)
-  if (ref && isStack(ref.group) && isSplitMember(ref.member)) {
-    const mates = new Set(leavesOf(ref.member))
-    if (leavesOf(was.root).some((t) => t !== activeId && mates.has(t))) return undefined
+  if (ref) {
+    const holder = new Set(leavesOf(isStack(ref.group) ? ref.member : ref.group.root))
+    if (leavesOf(was.root).some((t) => t !== activeId && holder.has(t))) return undefined
   }
   const leftover = leavesOf(was.root).filter((t) => t !== activeId && order.includes(t))
   if (!now && leftover.length !== 1) return undefined
