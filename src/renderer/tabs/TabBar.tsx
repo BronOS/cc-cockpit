@@ -396,7 +396,10 @@ export function TabBar(props: {
     }
   }, [anyOpen])
 
-  const menuTab = menu ? tabs.find((t) => t.id === menu.tabId) : undefined
+  // A split member's row menu stands on the member's first pane now (its first one may have closed while the member
+  // lives on); any other menu, on its tab.
+  const menuSplitNode = menu?.member !== undefined ? splitMemberById(groups, menu.member)?.member : undefined
+  const menuTab = menu ? tabs.find((t) => t.id === (menuSplitNode ? leavesOf(menuSplitNode)[0] : menu.tabId)) : undefined
 
   // The tab menu takes the keyboard when it opens (its first entry), so it works from Shift+F10 or
   // the context-menu key as well as from a right click; the editors take it with autoFocus. Once
@@ -1807,7 +1810,11 @@ export function TabBar(props: {
                     </span>
                   )}
                   {row.held && (
-                    <span className="member-held" title={row.held.words} aria-hidden="true">
+                    <span
+                      className="member-held"
+                      title={row.split && row.markPanes?.held !== undefined ? `${row.held.words} on ${row.markPanes.held}` : row.held.words}
+                      aria-hidden="true"
+                    >
                       {row.held.text}
                     </span>
                   )}
@@ -1820,6 +1827,12 @@ export function TabBar(props: {
                       onClick={(e) => {
                         // Its own click only: bubbling to the row would pick (show) the member it is closing.
                         e.stopPropagation()
+                        // With a row's menu open, a click here closes that menu only, as on the row itself.
+                        if (menu?.fromRow) {
+                          setMenu(null)
+                          setSub(null)
+                          return
+                        }
                         // The list stays open, but this row goes: the keys move to the next row (else the one before,
                         // else the group's ▾), not to <body> with the row.
                         const here = e.currentTarget.closest('[data-member-row]')
