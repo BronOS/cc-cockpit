@@ -667,13 +667,17 @@ export class TabGroups {
       const before = state.groups
       const pre = this.deps.order(projectId)
       return (visible) => {
-        const groups = visible === undefined ? before : projectedGroups(before, pre, visible)
-        const g = groupOf(groups, tabId)
+        const shown = visible === undefined ? before : projectedGroups(before, pre, visible)
+        const g = groupOf(shown, tabId)
         if (!g || isStack(g)) return { pane: false }
-        const order = pre.filter((t) => t !== tabId && (visible === undefined || visible(t)))
-        const result = removeLeaf(groups, order, tabId)
+        // As the page gets it: main drops the leaf from its own arrangement, and the view's page is then sent that,
+        // projected. Projecting first and dropping after can reflow the tree differently around a hidden pane.
+        const rest = pre.filter((t) => t !== tabId)
+        const result = removeLeaf(before, rest, tabId)
         if (!result.ok) return { pane: true }
-        const after = result.groups.find((x) => x.id === g.id)
+        const now = visible === undefined ? result.groups : projectedGroups(result.groups, rest, visible)
+        const after = now.find((x) => x.id === g.id)
+        const order = rest.filter((t) => visible === undefined || visible(t))
         const remaining = after ? undefined : leavesOf(g.root).find((t) => t !== tabId && order.includes(t))
         const next = tookItsSpace(g.root, after?.root, tabId, remaining)
         return next === undefined ? { pane: true } : { pane: true, next }
