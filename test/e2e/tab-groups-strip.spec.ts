@@ -49,9 +49,29 @@ test("a ▾ row's ✕ closes that member and leaves the shown one shown", async 
   await rows.locator(`[data-member-row="${a.id}"]`).hover()
   await rows.getByRole('button', { name: /^Close / }).first().click()
   await expect.poll(async () => (await tabsOf(page)).map((t) => t.id)).not.toContain(a.id)
+  // The list stays open and the keys go to the next row, not to <body> with the row that went.
+  await expect(rows.locator(`[data-member-row="${b.id}"]`)).toBeFocused()
   await expect(gtab).toHaveAttribute('data-tab-id', c.id)
   await expect(paneShowing(page, 'pc-2')).toBeVisible()
   await expect(gtab.getByRole('tab')).toHaveAttribute('aria-label', /^Group .+ · .+, 2 tabs$/)
+})
+
+test('a ▾ list whose group is dissolved elsewhere closes, and a new group\'s ▾ opens after it', async ({ cockpit }) => {
+  test.setTimeout(90_000)
+  const { page } = cockpit
+  const a = await newTaggedShell(cockpit, 'pa')
+  const b = await newTaggedShell(cockpit, 'pb')
+  const gid = await stackOf(page, [a.id, b.id])
+  const list = await openMembers(page, gid)
+  await expect(list.locator('[data-member-row]:focus')).toHaveCount(1)
+  // Ungroup all from somewhere else (the intent the group items send).
+  expect(await invoke<GroupsReply>(page, 'groups.dissolve', { groupId: gid })).toMatchObject({ ok: true })
+  await expect(list).toHaveCount(0)
+  // Where the keys go is the pane's give-back rule (a dissolve from elsewhere leaves this view's keys off, so nowhere);
+  // what matters here is that the gone list holds nothing open: a new group's ▾ opens and takes the keys.
+  const again = await stackOf(page, [a.id, b.id])
+  const next = await openMembers(page, again)
+  await expect(next.locator('[data-member-row]:focus')).toHaveCount(1)
 })
 
 test("a write guest's group and split tabs have no ✕; its plain tab has one", async () => {
