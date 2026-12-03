@@ -12,9 +12,10 @@ page: it has no privilege, and no check of the app rests on it. A page that does
 |---|---|
 | `dist/cc-kit.js` | the page side, a classic script (IIFE) defining the global `ccKit` |
 | `dist/cc-kit.css` | its styles, on the app theme's CSS variables |
+| `dist/cc-kit-frame.js` | the Original frame's measuring script, loaded by the frame from beside `cc-kit.js` (keep them together) |
 | `host/shared-page.js` | the host side, CommonJS: `require('./kit/host/shared-page.js')` |
 | `VERSION` | the kit's version |
-| `SHA256SUMS` | `sha256sum -c` format over the three files above and `VERSION` |
+| `SHA256SUMS` | `sha256sum -c` format over the four files above and `VERSION` |
 
 Keep the layout (`kit/dist/`, `kit/host/`, `kit/VERSION`, `kit/SHA256SUMS` in your plugin), so
 `cd kit && sha256sum -c SHA256SUMS` checks it. The demo, `test/fixtures/plugins/kit-demo`, uses every component.
@@ -248,16 +249,25 @@ ccKit.mountOriginal(container: HTMLElement, opts: {
   html: string                        // the document's own HTML and CSS (a designed mail)
   assets?: Record<string, string> | ((id: string) => string | null)
   title?: string                      // the frame's accessible title
+  frameScript?: string                // the measuring script's URL; default: cc-kit-frame.js beside cc-kit.js
   parse?(html: string): Node; doc?: Document
 }): Mounted & {
   ok: boolean                         // false: over a limit, nothing drawn (show the renderer instead)
-  frame: HTMLIFrameElement | null     // sandbox="allow-popups", srcdoc with ORIGINAL_CSP first
+  frame: HTMLIFrameElement | null     // srcdoc with the meta CSP first; measured (below) or sandbox="allow-popups"
+  // Measured: the frame takes its document's full height, so only the page scrolls (one scrollbar). The document
+  // ends with <script src="…/cc-kit-frame.js">, its meta CSP adds `script-src <that exact URL>` (nothing inline, no
+  // other file), the sandbox is "allow-scripts allow-popups" (never allow-same-origin: an opaque origin). The script
+  // posts { type: 'cc-kit.frame-height', height }; the page takes it only from this frame's window, of that type, a
+  // finite number clamped to 24..20,000 px (a taller mail scrolls inside), one per animation frame. Until the first
+  // height, and when the URL is unknown or not one exact file, the old frame: no script, 70vh. The paper has no border
+  // and no padding of its own: the sender's design fills the column.
   links: Array<{ href: string; text: string }>
   setAsset(id: string, dataUrl: string): void   // rebuilds the frame when one of its pictures arrives
 }
-ccKit.originalDocument(root: Node, opts?: { asset?(id: string): string | null }):
-  { html: string; links: Array<{ href: string; text: string }>; assets: Set<string> } | null
-ccKit.FRAME_SANDBOX: string; ccKit.ORIGINAL_CSP: string; ccKit.MAX_FRAME_DOC: number
+ccKit.originalDocument(root: Node, opts?: { asset?(id: string): string | null; script?: string }):
+  { html: string; links: Array<{ href: string; text: string }>; assets: Set<string>; measured: boolean } | null
+ccKit.FRAME_SANDBOX: string; ccKit.FRAME_SANDBOX_MEASURED: string; ccKit.ORIGINAL_CSP: string; ccKit.MAX_FRAME_DOC: number
+ccKit.MAX_FRAME_HEIGHT: number; ccKit.frameScriptUrl(url: string): string   // the URL as used, or '' (no script)
 
 ccKit.mountDiscussButton(container: HTMLElement, opts?: { label?: string; doc?: Document; panel?: CcPanel }): Mounted
   // Calls panel.overlay.discuss() on its click (core's popover sends; the button sends nothing). el null when the

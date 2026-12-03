@@ -9,10 +9,22 @@ const DOC_HTML =
   '<dl class="facts"><dt>Status</dt><dd>Done</dd><dt>Link</dt><dd><a href="https://example.com/demo-1">example.com/demo-1</a></dd></dl>' +
   '<p>The quick brown fox jumps over the lazy dog. Select a phrase to note it or ask about it.</p>'
 const ORIGINAL_HTML = '<style>.card{border:1px solid #ccc;padding:8px}</style><div class="card"><b>DEMO-1</b> moved to <s>To Do</s> Done</div>'
+// A tall designed mail for the measured Original frame: far taller than the window, a folded part that grows it, and
+// what a mail must never run (an inline script, an onerror handler, a javascript: link), which the walk drops and both
+// policies block.
+const TALL_HTML =
+  '<style>body{background:#f4f1ea}.sec{padding:18px 30px;border-bottom:1px solid #e0d9ca;font:15px/1.6 Georgia,serif}</style>' +
+  '<div class="sec"><h2>The long tail of small databases</h2></div>' +
+  Array.from({ length: 40 }, (_, i) => `<div class="sec"><p>Section ${i + 1}. Most services we looked at keep under 2 GB of data for their whole life.</p></div>`).join('') +
+  '<details><summary>More</summary>' + '<p>Folded text.</p>'.repeat(30) + '</details>' +
+  '<script>parent.postMessage({ type: "evil", via: "mail-inline" }, "*")</script>' +
+  '<img src="data:image/gif;base64,AAAA" onerror="parent.postMessage({ type: \'evil\', via: \'mail-onerror\' }, \'*\')">' +
+  '<a href="javascript:parent.postMessage({ type: \'evil\', via: \'mail-href\' }, \'*\')">a link</a>' +
+  '<p class="end">The end of the mail.</p>'
 const TEXT = 'DEMO-1: The quick brown fox. Done. The quick brown fox jumps over the lazy dog.'
 
 exports.activate = (ctx) => {
-  const open = (failing) => {
+  const open = (failing, original = ORIGINAL_HTML) => {
     // The Ask button opens the clicking view's drawer (a read view gets no header buttons: its page has a Notes toggle).
     const handle = ctx.overlay.start({ kind: 'html', file: 'demo.html', title: 'Kit demo', notes: { key: 'demo:DEMO-1' }, buttons: [{ id: 'ask', label: 'Ask' }] })
     const page = makePage(handle, {
@@ -24,7 +36,7 @@ exports.activate = (ctx) => {
     handle.onButton('ask', (from) => page.drawer(from, { toggle: true }))
     handle.onDiscuss(() => ({ text: TEXT }))
     if (typeof handle.onAsk === 'function') handle.onAsk(() => ({ text: TEXT }))
-    const fill = () => page.set({ html: DOC_HTML, original: ORIGINAL_HTML, about: 'About: DEMO-1' }, { document: DOC_HTML })
+    const fill = () => page.set({ html: DOC_HTML, original, about: 'About: DEMO-1' }, { document: DOC_HTML })
     if (failing) page.fail('The demo failed on purpose.', { retry: fill })
     else fill()
     page.onMessage((m, from) => ctx.notify(`heard ${JSON.stringify(m)} from ${from.access}`))
@@ -32,4 +44,5 @@ exports.activate = (ctx) => {
   }
   ctx.commands.register('open', () => open(false))
   ctx.commands.register('fail', () => open(true))
+  ctx.commands.register('tall', () => open(false, TALL_HTML))
 }
