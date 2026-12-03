@@ -15,7 +15,7 @@ const split = (id: string, members: string[]): TabGroup => ({ id, root: row(id, 
 const tab = (id: string, kind: TabInfo['kind'] = 'claude'): TabInfo => ({ id, kind, cwd: '/', gen: 1 })
 
 const owner = tabControls('owner')
-const opts = { canStack: true, canDock: true, step: { left: true, right: false } }
+const opts = { canDock: true, step: { left: true, right: false } }
 const ids = (items: ReturnType<typeof tabMenuItems>) => items.map((i) => i.id)
 
 describe('tabMenuItems', () => {
@@ -53,10 +53,6 @@ describe('tabMenuItems', () => {
     expect(got).toContain('dock')
     expect(got).not.toContain('rename')
     expect(ids(tabMenuItems(tab('sh', 'shell'), [], owner, { ...opts, canDock: false }))).not.toContain('dock')
-  })
-
-  it('no Group ▸ without a way to make groups', () => {
-    expect(ids(tabMenuItems(tab('p'), [], owner, { ...opts, canStack: false }))).not.toContain('group')
   })
 
   it("a write guest gets Close alone, a member's menu included", () => {

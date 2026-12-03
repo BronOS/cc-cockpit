@@ -783,6 +783,23 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
     }
   }, [])
   /**
+   * This view's own edit that keeps showing a tab group's member (its Ungroup, a split beside it or
+   * of it): main saw the member leave its group as it sees a leave made elsewhere and moved its
+   * record of this view to the group's next member (a browser view's presence and size read it).
+   * The page's selection did not change, so the selection effect sends nothing: tell main again.
+   * `unchanged` is read before the edit's own selection: a changed one is reported by the effect.
+   */
+  const keptShown = useCallback((tabId: string): (() => void) => {
+    const s = stateRef.current
+    const unchanged = s.activeId === tabId && !s.keysOff && inStack(s.groups, tabId)
+    return () => {
+      if (!unchanged || stateRef.current.activeId !== tabId || stateRef.current.keysOff) return
+      window.cockpit.invoke('tabs.selected', { tabId }).catch((err: unknown) => {
+        console.warn('reporting the selected tab failed', err)
+      })
+    }
+  }, [])
+  /**
    * Put `tabId` at `edge` of `at`'s pane. `select`: then show it there, focused (a drag, the tab
    * menu's Show beside: the person moved that tab to look at it); else the focus stays on the anchor
    * (the palette's Show Tab Beside…, run from the pane the person works in).
@@ -793,13 +810,16 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
       if (access !== 'owner') return
       intents.current.set(tabId, 'stay')
       const release = keepAnchor(at)
+      const resend = keptShown(select ? tabId : at)
       void groupEdit(window.cockpit.invoke('groups.place', { tabId, at, edge }), tabId)
         .then((r) => {
-          if (r.ok && select) pickTab(tabId)
+          if (!r.ok) return
+          if (select) pickTab(tabId)
+          resend()
         })
         .finally(release)
     },
-    [groupEdit, pickTab, access, keepAnchor]
+    [groupEdit, pickTab, access, keepAnchor, keptShown]
   )
   /** A member's label as the strip and the ▾ list show it (a Claude session's own title or name). */
   const memberTitle = (tabId: string): string => {
@@ -833,7 +853,7 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
     setPaneDrop(null)
     if (d) placeTab(tabId, d.at, d.edge, true)
   }
-  /** The handle's click: the group, at this view's last focused pane there (else its first). */
+  /** A group's strip tab clicked with no current member here: its last focused member in this view, else its first. */
   const selectGroup = (groupId: string): void => {
     const g = state.groups.find((x) => x.id === groupId)
     if (!g) return
@@ -856,8 +876,8 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
     for (const { splitId, sizes } of equalizeSplits(g.root)) void groupEdit(window.cockpit.invoke('groups.resize', { groupId, splitId, sizes }))
   }
   /**
-   * The handle was dragged along the strip (D9, D17): `block` moves the whole group; `toIndex` counts
-   * the other tabs only. The strip changes when main's snapshot comes (its order is the one order).
+   * A group's strip tab was dragged along the strip or moved by its menu: `block` moves the whole
+   * group; `toIndex` counts the other tabs only. The strip changes when main's snapshot comes (its order is the one order).
    */
   const moveGroup = (groupId: string, toIndex: number): void => {
     if (!allows.arrange) return
@@ -2142,8 +2162,11 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
           onMoveOut={(tabId) => {
             if (!allows.arrange) return
             intents.current.set(tabId, 'stay')
+            const resend = keptShown(tabId)
             void groupEdit(window.cockpit.invoke('groups.remove', { tabId }), tabId).then((r) => {
-              if (r.ok) pickTab(tabId)
+              if (!r.ok) return
+              pickTab(tabId)
+              resend()
             })
           }}
           {...(access === 'owner' ? { onDock: (tabId: string) => dockTab(tabId, 'panel') } : {})}
