@@ -82,9 +82,12 @@ test('the ▾ list: a ◫ Split heading and indented pane rows; clicks, focus ma
   await expectShown(page, [a, b])
   await expectKeysIn(page, b, 'rowb')
   list = await openMembers(page, gid)
-  await expect(row(list, b)).toContainText(/focused|shown/)
-  await expect(row(list, a)).not.toContainText('focused')
+  // The focused pane's row is marked (aria-current) and says "focused" in its name only; no row shows the word.
+  await expect(row(list, b)).toHaveAttribute('aria-current', 'true')
+  await expect(row(list, b)).toHaveAttribute('aria-label', /focused/)
+  await expect(row(list, a)).not.toHaveAttribute('aria-current', 'true')
   await expect(row(list, c)).not.toContainText(/focused|shown/)
+  await expect(list.locator('[data-member-row]').filter({ hasText: 'focused' })).toHaveCount(0)
   await row(list, a).click()
   await expectKeysIn(page, a, 'rowa')
   // The heading: the split with its last focused pane.

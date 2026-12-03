@@ -2346,9 +2346,6 @@ body.shell-dragging .page-tab-frame {
   color: var(--cc-fg-subtle);
   white-space: nowrap;
 }
-.member-current {
-  color: var(--cc-accent);
-}
 .member-held {
   flex: none;
   padding: 0 5px;

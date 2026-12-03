@@ -26,7 +26,9 @@ test('a tab group shows one member at full area, no pane chrome; ▾ switches an
   await expect(visiblePanes(page)).toHaveCount(1)
   await expectKeysIn(page, b!, 'inb')
   const list = await openMembers(page, gid)
-  await expect(list.locator(`[data-member-row="${b}"]`)).toContainText('· shown')
+  // Marked by its highlight and aria-current; "shown" is in its accessible name, not drawn.
+  await expect(list.locator(`[data-member-row="${b}"]`)).toHaveAttribute('aria-label', /, shown/)
+  await expect(list.locator(`[data-member-row="${b}"]`)).not.toContainText('shown')
   await expect(list.locator(`[data-member-row="${b}"]`)).toHaveAttribute('aria-current', 'true')
   await page.keyboard.press('Escape')
   await expect(groupTab(page, gid)).toContainText('·')

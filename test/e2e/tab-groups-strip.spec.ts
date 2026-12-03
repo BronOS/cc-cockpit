@@ -490,7 +490,7 @@ test("a split member's row menu: Split ▸ beside its remembered pane, kept by n
   await expect(menu).toHaveCount(0)
 })
 
-test("a split member's pane rows: · focused, Enter, Shift+F10 and Delete, ✕ closes that tab alone, a ▾ click with a row menu open, the heading's keys and ✕", async ({ cockpit }) => {
+test("a split member's pane rows: focused in the name only, Enter, Shift+F10 and Delete, ✕ closes that tab alone, a ▾ click with a row menu open, the heading's keys and ✕", async ({ cockpit }) => {
   test.setTimeout(150_000)
   const { page } = cockpit
   await roomyDesktop(cockpit)
@@ -510,18 +510,22 @@ test("a split member's pane rows: · focused, Enter, Shift+F10 and Delete, ✕ c
   const rowOf = (list: Awaited<ReturnType<typeof openMembers>>, id: string) => list.locator(`[data-member-row="${id}"]`)
   const menu = page.getByRole('menu', { name: 'Tab' })
 
-  // Enter on a pane row shows the split focused on it and closes the list; the row then says "· focused", the
-  // heading "shown" and in bold, its other panes neither.
+  // Enter on a pane row shows the split focused on it and closes the list; the row is then marked, the heading bold
+  // and "shown" in its name (no visible word on either), its other panes neither.
   let list = await openMembers(page, gid)
   await rowOf(list, c).focus()
   await page.keyboard.press('Enter')
   await expect(list).toHaveCount(0)
   await expect(gtab).toHaveAttribute('data-tab-id', c)
   list = await openMembers(page, gid)
-  await expect(rowOf(list, c).locator('.member-current')).toHaveText(' · focused')
+  // The focused pane's row is marked and says "focused" in its name; it shows no word (the mark says it).
+  await expect(rowOf(list, c)).toHaveAttribute('aria-current', 'true')
+  await expect(rowOf(list, c)).toHaveAttribute('aria-label', /, focused/)
+  await expect(rowOf(list, c).locator('.member-current')).toHaveCount(0)
   await expect(rowOf(list, b).locator('.member-current')).toHaveCount(0)
   const heading = list.locator(`[data-member-split="${node}"]`)
-  await expect(heading.locator('.member-current')).toHaveText('shown')
+  await expect(heading).toHaveAttribute('aria-label', /, shown$/)
+  await expect(heading).not.toContainText('shown')
   expect(await heading.locator('.member-name').evaluate((el) => getComputedStyle(el).fontWeight)).toBe('700')
   expect(await rowOf(list, a).locator('.member-name').evaluate((el) => getComputedStyle(el).fontWeight)).not.toBe('700')
 
@@ -594,7 +598,8 @@ test("keys off on a shown split member: its pane row says shown, not focused", a
   await list.locator(`[data-member-row="${x}"]`).click()
   await expect(groupTab(page, gid)).toHaveAttribute('data-tab-id', x)
   list = await openMembers(page, gid)
-  await expect(list.locator(`[data-member-row="${x}"] .member-current`)).toHaveText(' · focused')
+  await expect(list.locator(`[data-member-row="${x}"]`)).toHaveAttribute('aria-label', /, focused/)
+  await expect(list.locator(`[data-member-row="${x}"] .member-current`)).toHaveCount(0)
   await page.keyboard.press('Escape')
   await invoke(page, 'tabs.input', { tabId: x, data: 'sleep 3; exit\r' })
   await expect.poll(async () => (await tabsOf(page)).some((t) => t.id === x), { timeout: 15_000 }).toBe(false)
@@ -602,7 +607,9 @@ test("keys off on a shown split member: its pane row says shown, not focused", a
   const shown = list.locator('[data-member-row][aria-current="true"]')
   await expect(shown).toHaveCount(1)
   await expect(shown).toHaveAttribute('data-in-split', /.+/)
-  await expect(shown.locator('.member-current')).toHaveText(' · shown')
+  await expect(shown).toHaveAttribute('aria-label', /, shown/)
+  await expect(shown).not.toHaveAttribute('aria-label', /focused/)
+  await expect(shown).not.toContainText('shown')
 })
 
 test("a write guest's group and split tabs have no ✕; its plain tab has one", async () => {
