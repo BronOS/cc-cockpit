@@ -245,6 +245,16 @@ test('toggles and the switch: pressed state, one segmented control, Discuss the 
   await expect(toast).toHaveText('Marked unread')
   await expect(toast).toHaveAttribute('role', 'status')
   await expect(toast).not.toHaveAttribute('data-error')
+  // QA: the toast is on top of the open overlay, so it can be read. pointer-events is switched on only to ask.
+  expect(
+    await toast.evaluate((el: HTMLElement) => {
+      el.style.pointerEvents = 'auto'
+      const r = el.getBoundingClientRect()
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + 4)
+      el.style.pointerEvents = ''
+      return hit === el ? 'the toast' : `covered by .${hit?.className}`
+    }),
+  ).toBe('the toast')
   // A thrown refusal shows the same way, as an error the person can read; the overlay stays.
   await expect(header.locator('[data-button-id="mail"]')).not.toHaveAttribute('aria-busy', 'true')
   await header.getByRole('button', { name: 'The mail' }).click()
