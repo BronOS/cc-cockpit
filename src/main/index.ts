@@ -1473,8 +1473,15 @@ function start(server: boolean): void {
     create: () => TabInfo,
     view?: ViewId
   ): TabInfo & { placed?: boolean } => {
-    const beside = place === undefined ? undefined : { tabId: place.beside, edge: place.side }
-    const { tab, placed } = tabGroups.createBeside(projectId, beside, create, { plugin: true, pluginId: place?.pluginId })
+    // `into`: the new tab joins a tab group, hidden; pluginFocus selects it nowhere (every view keeps showing what it
+    // showed, `focus: true` included), unless it stayed plain.
+    const into = place !== undefined && 'into' in place ? place.into : undefined
+    const besidePlace = place !== undefined && 'beside' in place ? place : undefined
+    const beside = besidePlace === undefined ? undefined : { tabId: besidePlace.beside, edge: besidePlace.side }
+    const { tab, placed } =
+      into !== undefined
+        ? tabGroups.createInto(projectId, into, create, { plugin: true, pluginId: place?.pluginId })
+        : tabGroups.createBeside(projectId, beside, create, { plugin: true, pluginId: place?.pluginId })
     // The window did not ask for it: tell it, or the tab gets no view and no output acks.
     sendToProject(projectId, 'tabs.added', tab)
     // Sent after `tabs.added` on the same webContents, so the page already has the tab when it
@@ -1483,7 +1490,7 @@ function start(server: boolean): void {
       // Where the plugin acted (03f, design-guests §7): a guest's click selects in that guest's view only, a plain
       // tab included; a remote view main no longer has selects nowhere. The owner's path: the origin view only if it
       // is one of this window's (HostApi checked; checked again), else the desktop page, and a plain tab in every view.
-      const origin = place?.view ?? view
+      const origin = besidePlace?.view ?? view
       const target = pageSelectTarget(origin)
       const selectIn = pluginFocusViewOf(target, origin, windowId, (v) => views.windowOf(v))
       const to =
@@ -1491,7 +1498,7 @@ function start(server: boolean): void {
           ? undefined
           : pluginFocusSelectOf(
               target,
-              tabGroups.pluginFocus(projectId, { tabId: tab.id, placed, ...(place ? { anchor: place.beside } : {}) }, selectIn, (v) =>
+              tabGroups.pluginFocus(projectId, { tabId: tab.id, placed, ...(besidePlace ? { anchor: besidePlace.beside } : {}), ...(into !== undefined ? { into: true } : {}) }, selectIn, (v) =>
                 selections.selectionOf(v as ViewId)
               )
             )
@@ -2548,7 +2555,7 @@ function start(server: boolean): void {
     publish: (projectId, snapshot) => sendToProject(projectId, 'groups.changed', snapshot),
     changed: (projectId) => restorer.tabsChanged(projectId),
     // `webConnections` is defined below; a group can change only once a window has attached.
-    groupsChanged: (projectId) => webConnections.groupsChanged(projectId),
+    groupsChanged: (projectId, successors) => webConnections.groupsChanged(projectId, successors),
     // A plugin's `beside` never makes a pane smaller than the minimum (D5).
     sizeOf: (projectId, tabId) => tabs.sizeOf(projectId, tabId),
     // The person's `panesPerGroup` limit, read at each placement (`pluginLimits` is defined above; only a plugin open
@@ -4079,6 +4086,7 @@ function start(server: boolean): void {
   registerGroupHandlers(router, {
     get: (projectId) => tabGroups.get(projectId),
     place: (projectId, intent) => tabGroups.place(projectId, intent),
+    stack: (projectId, intent) => tabGroups.stack(projectId, intent),
     remove: (projectId, tabId) => tabGroups.remove(projectId, tabId),
     dissolve: (projectId, groupId) => tabGroups.dissolve(projectId, groupId),
     resize: (projectId, groupId, splitId, sizes) => tabGroups.resize(projectId, groupId, splitId, sizes),
@@ -4585,6 +4593,13 @@ function start(server: boolean): void {
           splitGeometries: (path: string) => {
             const project = projectAt(path)
             return project ? tabGroups.viewAreas(project.id) : []
+          },
+          // What each browser view of the project selected and which terminals it streams: a tab group streams only
+          // the member a view shows, a split every pane (web/view-terminals.ts). The desktop page is not listed: it
+          // gets every tab's output.
+          viewFollows: (path: string) => {
+            const project = projectAt(path)
+            return project ? webConnections.follows(project.id) : {}
           },
           // The plugin commands registered in a project's command table, and running one.
           pluginCommands: (path: string) => {

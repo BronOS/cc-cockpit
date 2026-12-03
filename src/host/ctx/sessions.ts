@@ -427,17 +427,26 @@ export function createSessionsApi(deps: SessionsApiDeps): PluginContext['session
   return Object.freeze(api) as PluginContext['sessions']
 }
 
-/** `beside` / `side` of the three opens (split groups): the new tab beside a tab of this window. */
-type BesideOptions = { beside?: string; side?: 'right' | 'down' }
+/**
+ * `beside` / `side` of the three opens (split groups): the new tab beside a tab of this window; or `into`: the new
+ * tab in the tab group of a tab of this window.
+ */
+type BesideOptions = { beside?: string; side?: 'right' | 'down'; into?: string }
 type OpenResult = { tabId: string; placed?: boolean; env?: string[] }
 
 /**
- * The fast error for a bad `beside` / `side`; main checks again, and looks the tab up in this window
+ * The fast error for a bad `beside` / `side` / `into`; main checks again, and looks the tab up in this window
  * (an unknown and another window's tab are the same error). Sent only when asked for: a request
- * without them is the same as before groups existed.
+ * without them is the same as before groups existed. `into` goes alone: a tab is in a tab group or in a
+ * split, never both, so it never comes with `beside` or `side`.
  */
-export function besideOf(method: string, options: unknown): { beside?: string; side?: 'right' | 'down' } {
-  const { beside, side } = (options ?? {}) as { beside?: unknown; side?: unknown }
+export function besideOf(method: string, options: unknown): { beside?: string; side?: 'right' | 'down'; into?: string } {
+  const { beside, side, into } = (options ?? {}) as { beside?: unknown; side?: unknown; into?: unknown }
+  if (into !== undefined) {
+    if (beside !== undefined || side !== undefined) throw new TypeError(`${method}: into cannot go with beside or side`)
+    if (typeof into !== 'string' || into.length === 0) throw new TypeError(`${method}: into must be a tab id`)
+    return { into }
+  }
   if (beside === undefined) {
     if (side !== undefined) throw new TypeError(`${method}: side needs beside`)
     return {}

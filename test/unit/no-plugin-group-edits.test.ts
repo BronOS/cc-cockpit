@@ -3,11 +3,13 @@ import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 // Split groups and plugins (team run 001 design §1 "Plugin API", decisions D4, D7; security review
-// of task 02): a plugin reaches the person's arrangement in exactly one way, the `beside` of its own
-// open, which main applies through TabGroups.createBeside with `{ plugin: true }` (only the new tab,
-// fewer panes than the person's `panesPerGroup` limit, never focused; its siblings in a split running
-// the side's way share it evenly, the one resize `beside` makes). No other plugin path may move,
-// remove, resize, reorder, dissolve or rename a group. Checked on the code of the plugin side of main (src/main/plugins) and of the plugin
+// of task 02): a plugin reaches the person's arrangement in exactly two ways, both on its own open and
+// both for the new tab only. `beside` goes through TabGroups.createBeside with `{ plugin: true }` (a
+// split pane, fewer panes than the person's `panesPerGroup` limit, never focused; its siblings in a split
+// running the side's way share it evenly, the one resize `beside` makes). `into` goes through
+// TabGroups.createInto with `{ plugin: true }` (a tab group's new member, appended, never shown or
+// selected). No other plugin path may move, remove, resize, reorder, stack, dissolve or rename a group,
+// nor take a tab out of a tab group. Checked on the code of the plugin side of main (src/main/plugins) and of the plugin
 // host (src/host): neither imports the groups model or service, nor names a groups channel; and the
 // one plugin open path in index.ts passes `{ plugin: true }`.
 
@@ -22,7 +24,7 @@ function sources(dir: string): string[] {
 }
 
 // The module (either the pure model or main's service) as an import specifier, and the channel names.
-const FORBIDDEN = [/(['"`])[^'"`]*tab-groups\1/, /(['"`])groups\.(get|place|remove|dissolve|resize|rename|changed)\1/, /\bTabGroups\b/]
+const FORBIDDEN = [/(['"`])[^'"`]*tab-groups\1/, /(['"`])groups\.(get|place|stack|remove|dissolve|resize|rename|changed)\1/, /\bTabGroups\b/]
 
 /** Code lines only: a comment may name them. */
 function offences(file: string, text: string): string[] {
@@ -51,5 +53,8 @@ describe('plugins reach split groups only through beside', () => {
     expect(body).toContain('tabGroups.createBeside(projectId, beside, create, { plugin: true, pluginId: place?.pluginId })')
     // Two calls in all: this one and the person's `tabs.create` (no plugin flag, the page's own split).
     expect(index.match(/tabGroups\.createBeside\(/g)).toHaveLength(2)
+    // `into`: the same open, the same plugin flag and id; and no other createInto anywhere in main.
+    expect(body).toContain('tabGroups.createInto(projectId, into, create, { plugin: true, pluginId: place?.pluginId })')
+    expect(index.match(/tabGroups\.createInto\(/g)).toHaveLength(1)
   })
 })
