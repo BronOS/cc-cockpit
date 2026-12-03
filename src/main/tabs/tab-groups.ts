@@ -50,6 +50,7 @@ import {
   type GroupRefusalReason,
   type GroupsSnapshot,
   type PaneEdge,
+  type PaneSplit,
   type PaneStep,
   type PlaceIntent,
   type StackIntent,
@@ -189,7 +190,7 @@ export class TabGroups {
   private readonly saveOwed = new Set<string>()
   private readonly log: (message: string) => void
   /** The last pane `tabClosed` removed and what was left of its group (`departedPanes`). */
-  private departed: { tabId: string; panes: string[]; ordered: boolean } | undefined
+  private departed: { tabId: string; panes: string[]; ordered: boolean; fallback?: string[] } | undefined
   /**
    * Each view's split geometry by project (`groups.area`): the area and cell its autoZoomed runs with, so a plugin's
    * placement is judged by the view's own rule (`panesFit`). A view's entry goes with the view (`viewGone`).
@@ -267,7 +268,7 @@ export class TabGroups {
   remove(projectId: string, tabId: string, opts: { docking?: boolean } = {}): GroupsReply {
     const order = this.deps.order(projectId)
     // A tab of another project is not in this project's groups: `not-grouped`, like a plain tab.
-    const result = removeLeaf(this.groupsOf(projectId), order, tabId)
+    const result = removeLeaf(this.groupsOf(projectId), order, tabId, GROUP_CAPS, this.mint)
     if (!result.ok) return result
     // `docking`: the Terminal panel's move takes the tab out first and docks it right after (dock.ts), so it is not
     // docked yet here; it leaves the main area all the same, so the successors count it as gone (as the page does).
@@ -379,7 +380,7 @@ export class TabGroups {
         const last = without.length - 1 - [...without].reverse().findIndex((t) => mates.has(t))
         // Inserting at `at` puts the tab before without[at]: between two mates when first < at <= last.
         if (first >= 0 && at > first && at <= last) return
-        const removed = removeLeaf(groups, order, tabId)
+        const removed = removeLeaf(groups, order, tabId, GROUP_CAPS, this.mint)
         if (removed.ok) groups = removed.groups
       }
       without.splice(at, 0, tabId)
@@ -655,7 +656,7 @@ export class TabGroups {
       const group = groupOf(state.groups, tabId)
       if (!group) continue
       const order = this.deps.order(projectId).filter((t) => t !== tabId)
-      const result = removeLeaf(state.groups, order, tabId)
+      const result = removeLeaf(state.groups, order, tabId, GROUP_CAPS, this.mint)
       if (!result.ok) return
       // What took the closed pane's place, for an exit's focus (`departure`): what is left of the group in reading
       // order, or the one tab a dissolve left plain. A stack's is its candidates in the page's walk, `ordered`: the
@@ -673,7 +674,16 @@ export class TabGroups {
         const now = other === undefined ? undefined : memberOf(result.groups, other)?.member
         panes = now ? leavesOf(now) : other === undefined ? [] : [other]
       }
-      this.departed = { tabId, panes, ordered: !inSplit }
+      // A pane of a split member: for a view that sees none of the member's other panes (a guest's, the member a tab
+      // there) the page applies the tab group's rule, so the other members' panes in its walk are the fallback.
+      let fallback: string[] | undefined
+      if (isStack(group) && !isLeaf(member)) {
+        const members = membersOf(group)
+        const i = members.indexOf(member)
+        const docked = (t: string): boolean => this.deps.dockedOf?.(projectId, t) === true
+        fallback = [...members.slice(i + 1), ...members.slice(0, i).reverse()].flatMap(leavesOf).filter((t) => order.includes(t) && !docked(t))
+      }
+      this.departed = fallback === undefined ? { tabId, panes, ordered: !inSplit } : { tabId, panes, ordered: !inSplit, fallback }
       this.moved(projectId, state.groups, result.groups)
       state.seen.delete(tabId)
       state.groups = result.groups
@@ -707,7 +717,7 @@ export class TabGroups {
         // As the page gets it: main drops the leaf from its own arrangement, and the view's page is then sent that,
         // projected. Projecting first and dropping after can reflow the tree differently around a hidden pane.
         const rest = pre.filter((t) => t !== tabId)
-        const result = removeLeaf(before, rest, tabId)
+        const result = removeLeaf(before, rest, tabId, GROUP_CAPS, this.mint)
         if (!result.ok) return { pane: true }
         const now = visible === undefined ? result.groups : projectedGroups(result.groups, rest, visible)
         const order = rest.filter((t) => visible === undefined || visible(t))
@@ -733,13 +743,15 @@ export class TabGroups {
 
   /**
    * departedPanes with how to pick among them: `ordered` for a tab group's member (the first the view may see, the
-   * page's walk), else a split's (the view's most recently used). Cleared on read, as departedPanes.
+   * page's walk), else a split's (the view's most recently used). `fallback`, for a pane of a tab group's split member:
+   * the other members' panes in the page's walk, for a view that sees none of `panes` (ViewSelections.exitFocus).
+   * Cleared on read, as departedPanes.
    */
-  departure(tabId: string): { panes: string[]; ordered: boolean } | undefined {
+  departure(tabId: string): { panes: string[]; ordered: boolean; fallback?: string[] } | undefined {
     const d = this.departed
     if (d?.tabId !== tabId) return undefined
     this.departed = undefined
-    return { panes: d.panes, ordered: d.ordered }
+    return d.fallback === undefined ? { panes: d.panes, ordered: d.ordered } : { panes: d.panes, ordered: d.ordered, fallback: d.fallback }
   }
 
   /**
@@ -970,8 +982,10 @@ function smallestOf(extents: readonly CellSize[]): CellSize {
 }
 
 /**
- * The tab's place in `groups`: its path in its group, `[]` for a plain tab (its pane is the whole area) and for a stack
- * member, whose pane is the whole area too: moving in, out of or within a stack changes no size, so nothing is noted.
+ * The tab's place in `groups`: its path in its split, `[]` for a plain tab (its pane is the whole area) and for every
+ * member of a tab group. A tab member's pane is the whole area; a split member's pane is not, but its size is noted as
+ * if it were (`[]`): the places only serve a plugin's `beside` size check, and a plugin never places beside a tab
+ * group's member (`in-stack`), so no check reads them.
  */
 function placeIn(groups: readonly TabGroup[], tabId: string): PaneStep[] {
   const g = groupOf(groups, tabId)
@@ -997,6 +1011,16 @@ export type GroupsChange = (visible?: (tabId: string) => boolean) => ReadonlyMap
 
 /** What a view showing a closing split pane shows next (TabGroups.paneCloseOf). */
 export type PaneClose = (visible?: (tabId: string) => boolean) => { pane: boolean; next?: string }
+
+/** The split member with node id `id` in any tab group of `groups`, if it is still a split. */
+function splitMemberIn(groups: readonly TabGroup[], id: string): PaneSplit | undefined {
+  for (const g of groups) {
+    if (!isStack(g)) continue
+    const m = membersOf(g).find((n) => !isLeaf(n) && n.id === id)
+    if (m) return m as PaneSplit
+  }
+  return undefined
+}
 
 /** `projectGroups` of a bare arrangement: `order` names every tab that counts as there. */
 function projectedGroups(groups: readonly TabGroup[], order: readonly string[], visible: (tabId: string) => boolean): TabGroup[] {
@@ -1032,13 +1056,22 @@ function successorsOf(
     const reps = members.map((m) => leavesOf(m).find(open))
     members.forEach((m, i) => {
       const tabs = leavesOf(m)
-      // Panes of a split member some of which stay in the group: the split rule inside it (a close goes to the pane
-      // that took its space, paneCloseOf; an Ungroup keeps the tab shown), never another member.
-      const stays = tabs.some((t) => groupOf(after, t)?.id === was.id)
       for (const t of tabs) {
         if (groupOf(after, t)?.id === was.id) continue
         if (!kept.has(was.id) && open(t)) continue
-        if (stays) continue
+        // A pane of a split member whose other panes stay in the group: the split rule inside that member, as the
+        // page's selectionAfterSnapshot. Still open and plain (Ungrouped elsewhere): it stays shown, no entry. Closed,
+        // docked or moved into another group: the pane that took its space in that member, when it is open.
+        if (!isLeaf(m) && tabs.some((o) => o !== t && groupOf(after, o)?.id === was.id)) {
+          if (open(t) && !groupOf(after, t)) continue
+          const inner = splitMemberIn(after, m.id)
+          const rest = tabs.filter((o) => o !== t && open(o))
+          const took = tookItsSpace(m, inner, t, inner === undefined && rest.length === 1 ? rest[0] : undefined)
+          if (took !== undefined && open(took)) {
+            out.set(t, [took])
+            continue
+          }
+        }
         const walk = [...reps.slice(i + 1), ...reps.slice(0, i).reverse()].filter((r): r is string => r !== undefined)
         if (walk.length > 0) out.set(t, walk)
       }
