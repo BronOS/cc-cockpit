@@ -358,7 +358,7 @@ export class WebConnections {
    * selected tab left a tab group (`successors`: closed, ungrouped, moved out, from wherever) joins the member
    * the group shows instead, as its page does.
    */
-  groupsChanged(projectId: string, successors: ReadonlyMap<string, string> = new Map()): void {
+  groupsChanged(projectId: string, successors: ReadonlyMap<string, readonly string[]> = new Map()): void {
     for (const conn of this.open.values()) conn.groupsChanged(projectId, successors)
   }
 
@@ -746,16 +746,16 @@ export class WebConnection {
 
   /**
    * The project's groups changed: join what the selected tab's group gained (WebConnections.groupsChanged). When the
-   * selected tab left a tab group, the view's page now shows the group's next member (shared/tab-groups.ts
-   * stackSuccessor), so that one is joined and becomes the selection, from main's own record of what this view
-   * selected: no `tabs.selected` from the page is needed. A successor this view may not see, or one gone meanwhile,
-   * changes nothing.
+   * selected tab left a tab group, the view's page now shows another member: the first of the group's candidates
+   * (TabGroups' successorsOf, in the page's next-then-previous walk) that THIS view may see and that is still a tab,
+   * as the page walks only the members it is shown (a guest skips the hidden ones). That one is joined and becomes the
+   * selection, from main's own record of what this view selected: no `tabs.selected` from the page is needed. No such
+   * member changes nothing.
    */
-  groupsChanged(projectId: string, successors: ReadonlyMap<string, string> = new Map()): void {
+  groupsChanged(projectId: string, successors: ReadonlyMap<string, readonly string[]> = new Map()): void {
     if (this.closed || this.caller?.context.projectId !== projectId || this.selected === undefined) return
-    const next = successors.get(this.selected)
-    const follow = next !== undefined && this.deps.hasTab(projectId, next) && this.canSee(next)
-    this.terminalSelect(follow ? next : this.selected)
+    const next = successors.get(this.selected)?.find((t) => this.deps.hasTab(projectId, t) && this.canSee(t))
+    this.terminalSelect(next ?? this.selected)
   }
 
   /** What this view selected and streams, when it is a bound view of `projectId` (WebConnections.follows). */
