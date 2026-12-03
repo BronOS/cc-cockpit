@@ -33,7 +33,7 @@ import { currentMembers, ignoresMainSelect, inStack, paneDropAllowed, paneView, 
 import { usePrefs } from '../prefs/prefs-store'
 import type { GroupsReply } from '../../shared/ipc'
 import type { TabToggleCatalog } from '../../shared/tab-toggles'
-import { groupOf, isPaneKind, isSplitMember, isStack, leavesOf, memberOf, rectsOf, type GroupsSnapshot, type PaneEdge, type TabGroup } from '../../shared/tab-groups'
+import { groupOf, isPaneKind, isSplitMember, isStack, leavesOf, memberOf, rectsOf, type GroupsSnapshot, type PaneEdge, type StackIntent, type TabGroup } from '../../shared/tab-groups'
 import { autoZoomed, cellEstimate, dragMinShare, edgePreview, edgeZone, equalizeSplits, paneSizeIn, splitFits, splitMemberById, tilingOf, type Size } from './pane-layout'
 import { paneAtPoint } from './SplitArea'
 import { activeTabHandlers, HeldChordKeys, inGroupHandlers, paneCommandHandlers, refusalText, TOO_SMALL_TO_SPLIT, type NewTabKind } from './pane-commands'
@@ -872,15 +872,14 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
     run(window.cockpit.invoke('tabs.reorder', { tabId: first.id, toIndex: full, block: true }))
   }
   /**
-   * Group ▸ (the owner's): a new tab group of `tabId` and `with` where `tabId` stood, or `tabId` added
-   * to the group `into`. The acting view then shows the right-clicked tab, in its group, as the
+   * Group ▸ and Group split ▸ (the owner's): a tab or a whole split makes a new tab group with `with`, or joins the
+   * group `into`. The acting view then shows `show`, the right-clicked tab, in its group, as the
    * person's own pick; other views keep what they showed (main moves nothing of theirs).
    */
-  const stack = (tabId: string, target: { with: string } | { into: string }): void => {
+  const stack = (intent: StackIntent, show: string): void => {
     if (!allows.arrange) return
-    const intent = 'with' in target ? { tabId, with: target.with } : { tabId, into: target.into }
     void groupEdit(window.cockpit.invoke('groups.stack', intent)).then((r) => {
-      if (r.ok) pickTab(tabId)
+      if (r.ok) pickTab(show)
     })
   }
   /** A tab group's split member as its ▾ row and the close dialog name it: its panes' titles. */

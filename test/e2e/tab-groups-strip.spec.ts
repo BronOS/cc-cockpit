@@ -152,13 +152,97 @@ test("a ▾ row's right-click and Shift+F10 open that member's own menu beside t
   await expect(plainTab(page, b.id)).toHaveCount(1)
 })
 
+/** A tab group [a, (b | c), d]: c placed to the right of member b makes a split member in place. Ids and group id. */
+async function stackWithSplit(page: Page, ids: { a: string; b: string; c: string; d: string }): Promise<string> {
+  const gid = await stackOf(page, [ids.a, ids.b, ids.d])
+  expect(await invoke<GroupsReply>(page, 'groups.place', { tabId: ids.c, at: ids.b, edge: 'right' })).toMatchObject({ ok: true })
+  const g = groupOfTab(await groupsOf(page), ids.c)
+  expect(g?.id).toBe(gid)
+  return gid
+}
+
+test("a split member is one ▾ row (◫, its panes' names) with its own menu, whose Split ▸ leaves out its own panes", async ({ cockpit }) => {
+  test.setTimeout(120_000)
+  const { page } = cockpit
+  const [a, b, c, d] = [await newShell(cockpit), await newShell(cockpit), await newShell(cockpit), await newShell(cockpit)]
+  await newShell(cockpit) // e, a plain tab
+  const gid = await stackWithSplit(page, { a, b, c, d })
+
+  // ▾ n counts members: a, the split, d.
+  await expect(page.locator(`[data-group-caret="${gid}"]`)).toContainText('▾ 3')
+  const list = await openMembers(page, gid)
+  await expect(list.locator('[data-member-row]')).toHaveCount(3)
+  // Close all counts tabs, each pane one.
+  await expect(list.getByRole('menuitem', { name: 'Close all (4 tabs)…' })).toBeVisible()
+  const splitRow = list.locator('[data-member-split]')
+  await expect(splitRow).toHaveCount(1)
+  // The row stands for the split's first pane, says ◫ and both panes' names.
+  await expect(splitRow).toHaveAttribute('data-member-row', b)
+  await expect(splitRow).toContainText('◫')
+  await expect(splitRow).toHaveAttribute('aria-label', / \+ /)
+
+  // Its menu is the member's: Split ▸ (and, once wired, the split's items), never a tab's rename, group or close.
+  await splitRow.click({ button: 'right' })
+  const menu = page.getByRole('menu', { name: 'Tab' })
+  await expect(menu).toBeVisible()
+  await expect(splitRow).toHaveClass(/menu-open/)
+  await expect(list).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: 'Split ▸' })).toBeVisible()
+  for (const name of ['Ungroup', 'Group ▸', 'Close', 'Rename', 'Edit note…']) {
+    await expect(menu.getByRole('menuitem', { name, exact: true })).toHaveCount(0)
+  }
+  // Split ▸ beside b: the new tab pair, then a and d (sibling tab members) and e (plain), never c (b's own split).
+  await menu.getByRole('menuitem', { name: 'Split ▸' }).click()
+  const sub = page.getByRole('menu', { name: 'Split' })
+  await expect(sub).toBeVisible()
+  await expect(sub.getByRole('menuitem')).toHaveCount(2 + 3 * 2)
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+})
+
+test('Group ▸ on a plain tab lists a whole split, and a plain split\'s pane menu has Group split ▸', async ({ cockpit }) => {
+  test.setTimeout(120_000)
+  const { page } = cockpit
+  const [p, q, r, a, b] = [await newShell(cockpit), await newShell(cockpit), await newShell(cockpit), await newShell(cockpit), await newShell(cockpit)]
+  const gid = await stackOf(page, [a, b])
+  expect(await invoke<GroupsReply>(page, 'groups.place', { tabId: r, at: q, edge: 'right' })).toMatchObject({ ok: true })
+  const sid = groupOfTab(await groupsOf(page), q)!.id
+
+  // A plain tab's Group ▸: the tab group to join, and under "New group with" the split, whole (◫, its tab count).
+  await plainTab(page, p).click({ button: 'right' })
+  const menu = page.getByRole('menu', { name: 'Tab' })
+  await menu.getByRole('menuitem', { name: 'Group ▸' }).click()
+  const group = page.getByRole('menu', { name: 'Group' })
+  await expect(group.locator(`[data-group-split="${sid}"]`)).toBeVisible()
+  await expect(group.locator(`[data-group-split="${sid}"]`)).toContainText('◫')
+  await expect(group.locator(`[data-group-split="${sid}"]`)).toContainText('2 tabs')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+
+  // The split's strip tab menu (its pane's own): Ungroup and Group split ▸, which lists the tab group and plain p.
+  const tabMenu = await groupTabMenu(page, sid)
+  await expect(tabMenu.getByRole('menuitem', { name: 'Ungroup', exact: true })).toBeVisible()
+  await expect(tabMenu.getByRole('menuitem', { name: 'Group ▸', exact: true })).toHaveCount(0)
+  await tabMenu.getByRole('menuitem', { name: 'Group split ▸' }).click()
+  const gsub = page.getByRole('menu', { name: 'Group split' })
+  await expect(gsub).toBeVisible()
+  await expect(gsub.getByRole('menuitem')).toHaveCount(2)
+  await expect(gsub.getByRole('menuitem').first()).toContainText('❐')
+  await expect(gsub.getByRole('menuitem').first()).toContainText('2 tabs')
+  void gid
+})
+
 test("a write guest's group and split tabs have no ✕; its plain tab has one", async () => {
   test.setTimeout(120_000)
   const { cockpit: c, close } = await launchCockpit()
   let guest: WebBrowser | undefined
   try {
-    const [s1, s2, p1, p2, plain] = [await newShell(c), await newShell(c), await newShell(c), await newShell(c), await newShell(c)]
+    const [s1, s2, p1, p2, plain, s3] = [await newShell(c), await newShell(c), await newShell(c), await newShell(c), await newShell(c), await newShell(c)]
     const stackId = await stackOf(c.page, [s1, s2])
+    // s3 beside s2: the tab group's second member is a split.
+    expect(await invoke<GroupsReply>(c.page, 'groups.place', { tabId: s3, at: s2, edge: 'right' })).toMatchObject({ ok: true })
     expect(await invoke<GroupsReply>(c.page, 'groups.place', { tabId: p2, at: p1, edge: 'right' })).toMatchObject({ ok: true })
     const splitId = groupOfTab(await groupsOf(c.page), p1)!.id
     await enableWebAccess(c)
@@ -173,6 +257,14 @@ test("a write guest's group and split tabs have no ✕; its plain tab has one", 
     // The same page draws a plain tab's ✕, so the two counts above are not a selector that matches nothing.
     await expect(plainTab(page, plain)).toHaveCount(1)
     await expect(page.locator(`.tab[data-tab-id="${plain}"]:not([data-group-id]) .tab-close`)).toHaveCount(1)
+    // The split member's ▾ row: no ✕ and no menu (its items are the owner's arrangement); a tab member's row keeps its ✕.
+    const list = await openMembers(page, stackId)
+    const splitRow = list.locator('[data-member-split]')
+    await expect(splitRow).toHaveCount(1)
+    await expect(splitRow.locator('.member-close')).toHaveCount(0)
+    await expect(list.locator(`[data-member-row="${s1}"] .member-close`)).toHaveCount(1)
+    await splitRow.click({ button: 'right' })
+    await expect(page.getByRole('menu', { name: 'Tab' })).toHaveCount(0)
   } finally {
     await guest?.close()
     await close()

@@ -3,7 +3,7 @@
 // with a ▾ list of every member. Pure, so the entries, the words and the drag arithmetic are
 // unit-tested without a DOM.
 import type { TabInfo, TabStatus } from '../../shared/ipc'
-import { groupOf, isStack, leavesOf, type TabGroup } from '../../shared/tab-groups'
+import { groupOf, isSplitMember, isStack, leavesOf, membersOf, type PaneNode, type TabGroup } from '../../shared/tab-groups'
 import { statusLabel } from '../status/strip-order'
 
 /**
@@ -51,16 +51,23 @@ export function stripKeyOf(groups: readonly TabGroup[], tabId: string): string {
   return g ? `group:${g.id}` : tabId
 }
 
+/** A member's label: a tab's title, or a split member's panes' titles joined with " + " (as a split's label). */
+export function memberLabel(member: PaneNode, titleOf: (tabId: string) => string): string {
+  return leavesOf(member).map(titleOf).join(' + ')
+}
+
 /**
- * A group's label: the person's name; else, for a tab group, its first member's title (a new group
- * is unnamed and reads as the tab it was made from until the person renames it), and for a split
- * its members' titles joined with " + " (the strip cuts it with an ellipsis).
+ * A group's label: the person's name; else, for a tab group, its first member's label (a new group
+ * is unnamed and reads as the tab it was made from until the person renames it; a split member reads
+ * "A + B"), and for a split its panes' titles joined with " + " (the strip cuts it with an ellipsis).
  */
 export function groupLabel(group: TabGroup, titleOf: (tabId: string) => string): string {
   if (group.name !== undefined) return group.name
-  const members = leavesOf(group.root)
-  if (isStack(group)) return members.length > 0 ? titleOf(members[0]!) : 'Group'
-  return members.map(titleOf).join(' + ')
+  if (isStack(group)) {
+    const first = membersOf(group)[0]
+    return first ? memberLabel(first, titleOf) : 'Group'
+  }
+  return leavesOf(group.root).map(titleOf).join(' + ')
 }
 
 /** What a group's strip tab says, visibly and to assistive tech. */
@@ -72,29 +79,30 @@ export interface StripTabWords {
   label: string
   /** The tab's text: a tab group adds " · <shown member>" when that is not its first member. */
   text: string
-  /** Members, for "▾ n". */
+  /** "▾ n": a tab group's members (a split member counts one), a split's panes. */
   count: number
-  /** The `!` on "▾ n": a member this view does not show needs permission. */
+  /** Its tabs, every pane counted (Close all's "n tabs"). */
+  tabs: number
+  /** The `!` on "▾ n": a tab this view does not show needs permission. */
   alert: boolean
-  /** Those members in words (the accessible description), so a screen reader hears what the `!` shows. */
+  /** Those tabs in words (the accessible description), so a screen reader hears what the `!` shows. */
   asks?: string
-  /** A zoomed split: "zoomed, n hidden" (drawn as ⤢ before the caret). */
+  /** A zoomed split, or a tab group's zoomed shown split member: "zoomed, n hidden" (drawn as ⤢ before the caret). */
   zoomText?: string
-  /** The tab's accessible name: kind, text, count, and zoomed. */
+  /** The tab's accessible name: kind, text, its tabs, and zoomed. */
   name: string
   /** The caret's accessible name. */
   caretLabel: string
 }
 
 /**
- * The words of a group's strip tab. `current` is the member the tab stands for (a tab group's
- * shown member; a split's focused or last focused pane). `active`: the group is the view's active
- * strip tab. `zoomTab`: this view zooms the split on that pane.
+ * The words of a group's strip tab. `current` is the tab the strip tab stands for (in a tab group, a pane of the
+ * shown member; in a split, its focused or last focused pane). `view`: what this view draws (see below).
  *
- * The alert is raised only by a member the view does NOT show that needs permission: a tab group's
- * other members; a split's every member while the split is not the active strip tab, and a zoomed
- * split's hidden panes even while it is. Waiting for input does not count: it is a Claude tab's
- * resting state, and an alert lit by it would be lit nearly always (a team run's every member).
+ * The alert is raised only by a tab the view does NOT show that needs permission: a tab group's other members' tabs,
+ * and the hidden panes of its shown split member while this view zooms it; a split's every pane while the view draws
+ * something else, and a zoomed split's hidden panes while it draws it. Waiting for input does not count: it is a
+ * Claude tab's resting state, and an alert lit by it would be lit nearly always (a team run's every member).
  */
 export function stripTabWords(
   group: TabGroup,
@@ -110,32 +118,46 @@ export function stripTabWords(
   }
 ): StripTabWords {
   const stack = isStack(group)
-  const members = leavesOf(group.root)
+  const tabs = leavesOf(group.root)
   const label = groupLabel(group, opts.titleOf)
   const onScreen = opts.view?.groupId === group.id
   const zoomTab = onScreen ? opts.view?.zoomTab : undefined
-  const zoomed = !stack && zoomTab !== undefined && members.includes(zoomTab)
-  const hidden = stack
-    ? members.filter((t) => t !== opts.current)
-    : !onScreen
-      ? members
-      : zoomed
-        ? members.filter((t) => t !== zoomTab)
-        : []
+  let hidden: string[]
+  let count: number
+  let text = label
+  let zoomed: boolean
+  let zoomHidden: number
+  if (stack) {
+    const members = membersOf(group)
+    const at = Math.max(0, members.findIndex((m) => leavesOf(m).includes(opts.current)))
+    const shown = members[at]
+    const shownTabs = shown ? leavesOf(shown) : []
+    // A zoom names a pane of the shown member only when that member is a split.
+    zoomed = shown !== undefined && isSplitMember(shown) && zoomTab !== undefined && shownTabs.includes(zoomTab)
+    zoomHidden = zoomed ? shownTabs.length - 1 : 0
+    hidden = tabs.filter((t) => !shownTabs.includes(t) || (zoomed && t !== zoomTab))
+    count = members.length
+    if (at > 0 && shown) text = `${label} · ${memberLabel(shown, opts.titleOf)}`
+  } else {
+    zoomed = zoomTab !== undefined && tabs.includes(zoomTab)
+    zoomHidden = zoomed ? tabs.length - 1 : 0
+    hidden = !onScreen ? tabs : zoomed ? tabs.filter((t) => t !== zoomTab) : []
+    count = tabs.length
+  }
   const asking = hidden.filter((t) => opts.statusOf(t) === 'needs-permission')
-  const text = stack && members[0] !== undefined && opts.current !== members[0] ? `${label} · ${opts.titleOf(opts.current)}` : label
-  const zoomText = zoomed ? `zoomed, ${members.length - 1} hidden` : undefined
+  const zoomText = zoomed ? `zoomed, ${zoomHidden} hidden` : undefined
   const kindWord = stack ? 'Group' : 'Split'
   return {
     kind: stack ? 'stack' : 'split',
     glyph: stack ? '❐' : '◫',
     label,
     text,
-    count: members.length,
+    count,
+    tabs: tabs.length,
     alert: asking.length > 0,
     ...(asking.length > 0 ? { asks: asking.map((t) => `${opts.titleOf(t)} ${statusLabel('needs-permission')}`).join(', ') } : {}),
     ...(zoomText !== undefined ? { zoomText } : {}),
-    name: `${kindWord} ${text}, ${members.length} tabs${zoomed ? ', zoomed' : ''}`,
+    name: `${kindWord} ${text}, ${tabs.length} tabs${zoomed ? ', zoomed' : ''}`,
     caretLabel: `Members of ${label}`
   }
 }
