@@ -188,9 +188,9 @@ test('notes are marked where their quote is, and a selection gives a note anchor
 test('connect joins a chunked state and passes other messages on', () => {
   const panel = fakePanel()
   const got = []
-  kit.connect({ init: (i) => got.push(['init', i.access, i.tab, i.features]), state: (s) => got.push(['state', s]), message: (m) => got.push(['message', m]), failed: (f) => got.push(['failed', f]) }, { panel })
+  kit.connect({ init: (i) => got.push(['init', i.access, i.tab, i.features, i.person]), state: (s) => got.push(['state', s]), message: (m) => got.push(['message', m]), failed: (f) => got.push(['failed', f]) }, { panel })
   const text = JSON.stringify({ big: 'x'.repeat(50) })
-  panel.pushMessage({ type: 'cc-kit.init', access: 'write', tab: 'ask' })
+  panel.pushMessage({ type: 'cc-kit.init', access: 'write', tab: 'ask', person: 'Ann' })
   panel.pushMessage({ type: 'cc-kit.chunk', id: 1, i: 0, n: 2, text: text.slice(0, 20) })
   panel.pushMessage({ type: 'cc-kit.chunk', id: 1, i: 1, n: 2, text: text.slice(20) })
   // A broken stream is dropped whole.
@@ -199,7 +199,7 @@ test('connect joins a chunked state and passes other messages on', () => {
   panel.pushMessage({ hello: 1 })
   panel.pushMessage({ type: 'cc-kit.failed', message: 'no', retry: true })
   assert.deepEqual(got, [
-    ['init', 'write', 'ask', { notes: true, ask: true, discuss: true }],
+    ['init', 'write', 'ask', { notes: true, ask: true, discuss: true }, 'Ann'],
     ['state', { big: 'x'.repeat(50) }],
     ['message', { hello: 1 }],
     ['failed', { message: 'no', retry: true }],
@@ -860,6 +860,32 @@ test('Notes as the mock-up: cards (quote, text, who), the empty state, a ⋯ men
   const card = [...all(m.notes.el)].find((e) => e.getAttribute && e.getAttribute('data-note') === 'n1')
   byTag(card, 'div').find((d) => d.getAttribute('class') === 'cc-kit-note-text').dispatch('click')
   assert.deepEqual(m.doc.highlighted('cc-kit-note-flash'), ['Thanks'])
+})
+
+test('connect passes a person only with write access and a name of guest length', () => {
+  const panel = fakePanel()
+  const got = []
+  kit.connect({ init: (i) => got.push(i.person) }, { panel })
+  panel.pushMessage({ type: 'cc-kit.init', access: 'read', tab: '', person: 'Ann' })
+  panel.pushMessage({ type: 'cc-kit.init', access: 'owner', tab: '', person: 'Ann' })
+  panel.pushMessage({ type: 'cc-kit.init', access: 'write', tab: '', person: 'x'.repeat(61) })
+  panel.pushMessage({ type: 'cc-kit.init', access: 'write', tab: '', person: 7 })
+  panel.pushMessage({ type: 'cc-kit.init', access: 'write', tab: '' })
+  assert.deepEqual(got, ['', '', '', '', ''])
+})
+
+test('a write guest sees "You" on its own notes when the page passes init.person to mountNotes', async () => {
+  const doc = new FakeDocument()
+  const panel = fakePanel({ state: { global: '', notes: [
+    { id: 'n1', quote: '', anchor: null, text: 'mine', rev: 1, author: { access: 'write', person: 'Ann' } },
+    { id: 'n2', quote: '', anchor: null, text: 'theirs', rev: 1, author: { access: 'owner' } },
+  ], rev: 1 } })
+  const root = doc.createElement('div')
+  const notes = kit.mountNotes(root, { doc, panel, canWrite: true, access: 'write', person: 'Ann' })
+  await flush()
+  assert.match(notes.el.textContent, /mineYou/)
+  assert.match(notes.el.textContent, /theirsThe owner/)
+  notes.destroy()
 })
 
 test('the byline: You for your own notes, else the owner, the guest by name, the plugin', () => {
