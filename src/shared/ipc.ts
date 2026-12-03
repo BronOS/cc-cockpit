@@ -1100,6 +1100,8 @@ export interface OverlayButtonInfo {
   primary?: true
   disabled?: true
   busy?: true
+  /** A toggle (shared/overlay-buttons.ts): drawn pressed when true, `aria-pressed` either way; absent, a plain button. */
+  pressed?: boolean
 }
 
 /** A button another plugin registered for the overlay's type (`ctx.overlay.buttons`). */
