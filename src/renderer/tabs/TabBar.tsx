@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { SessionDetail, TabCommandMenu, TabInfo, TabStatus } from '../../shared/ipc'
 import type { TabCommandLevel } from '../../shared/types'
 import { splitChord } from '../../shared/keys'
@@ -299,7 +299,9 @@ export function TabBar(props: {
   // "Edit note…" swaps it for a one-line note editor the same way.
   const [noting, setNoting] = useState<{ tabId: string; x: number; y: number; value: string } | null>(null)
   // Split ▸ or Group ▸: a submenu beside the tab menu, which stays open.
-  const [sub, setSub] = useState<{ kind: 'split' | 'group'; x: number; y: number } | null>(null)
+  // `flipAt`: no room on the right, so the submenu goes left of the menu, whose left edge this is; its own
+  // width is known only once drawn (a layout effect places it then, before paint).
+  const [sub, setSub] = useState<{ kind: 'split' | 'group'; x: number; y: number; flipAt?: number } | null>(null)
   // A group's ▾ list (its members, then the group's items), anchored under its strip tab.
   const [memberList, setMemberList] = useState<{ groupId: string; x: number; y: number; byKey: boolean } | null>(null)
   // Rename group… / Rename split…: a one-line editor.
@@ -601,10 +603,16 @@ export function TabBar(props: {
   const openSub = (kind: 'split' | 'group', opener: HTMLElement): void => {
     const item = opener.getBoundingClientRect()
     const box = ctxRef.current?.getBoundingClientRect() ?? item
+    // A guess for the right-hand check only; a flipped submenu is placed by its drawn width below.
     const width = 280
-    const x = box.right + width > window.innerWidth ? Math.max(0, box.left - width) : box.right - 2
-    setSub({ kind, x, y: item.top - 5 })
+    if (box.right + width > window.innerWidth) setSub({ kind, x: Math.max(0, box.left - width), y: item.top - 5, flipAt: box.left })
+    else setSub({ kind, x: box.right - 2, y: item.top - 5 })
   }
+  useLayoutEffect(() => {
+    const el = subRef.current
+    if (!sub || sub.flipAt === undefined || !el) return
+    setSub({ kind: sub.kind, y: sub.y, x: Math.max(0, sub.flipAt - el.offsetWidth + 2) })
+  }, [sub])
   /** The submenu opener's keys: Enter, Space or → open it (the menu walks the rest). */
   const subOpenerKeys = (e: React.KeyboardEvent<HTMLButtonElement>, kind: 'split' | 'group'): void => {
     if (e.key !== 'ArrowRight' && e.key !== 'Enter' && e.key !== ' ') return
