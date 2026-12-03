@@ -106,7 +106,7 @@ test('qa hand overlay', async () => {
     await step('desk opens the drawer', () => c.page.getByRole('button', { name: 'Ask', exact: true }).click({ timeout: 5_000 }))
     await step('desk Ask tab', () => frame(c.page).getByRole('tab', { name: 'Ask' }).click({ timeout: 5_000 }))
     await step('desk asks', async () => {
-      const box = frame(c.page).getByPlaceholder('Ask about this…')
+      const box = frame(c.page).getByRole('textbox', { name: 'Ask' })
       await box.fill('What is this about?')
       await box.press('Enter')
     })
@@ -116,7 +116,7 @@ test('qa hand overlay', async () => {
     await step('wes Ask tab + ask', async () => {
       await wes.page.getByRole('button', { name: 'Ask', exact: true }).click({ timeout: 5_000 })
       await frame(wes.page).getByRole('tab', { name: 'Ask' }).click({ timeout: 5_000 })
-      const box = frame(wes.page).getByPlaceholder('Ask about this…')
+      const box = frame(wes.page).getByRole('textbox', { name: 'Ask' })
       await box.fill('Guest question')
       await box.press('Enter')
     })
