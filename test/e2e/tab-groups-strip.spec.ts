@@ -490,6 +490,121 @@ test("a split member's row menu: Split ▸ beside its remembered pane, kept by n
   await expect(menu).toHaveCount(0)
 })
 
+test("a split member's pane rows: · focused, Enter, Shift+F10 and Delete, ✕ closes that tab alone, a ▾ click with a row menu open, the heading's keys and ✕", async ({ cockpit }) => {
+  test.setTimeout(150_000)
+  const { page } = cockpit
+  await roomyDesktop(cockpit)
+  const [a, b, c, d, x, y] = [
+    (await newTaggedShell(cockpit, 'pa')).id,
+    (await newTaggedShell(cockpit, 'pb')).id,
+    (await newTaggedShell(cockpit, 'pc')).id,
+    (await newTaggedShell(cockpit, 'pd')).id,
+    (await newTaggedShell(cockpit, 'px')).id,
+    (await newTaggedShell(cockpit, 'py')).id
+  ]
+  const gid = await stackWithSplit(page, { a, b, c, d })
+  expect(await invoke<GroupsReply>(page, 'groups.place', { tabId: x, at: c, edge: 'right' })).toMatchObject({ ok: true })
+  expect(await invoke<GroupsReply>(page, 'groups.place', { tabId: y, at: x, edge: 'right' })).toMatchObject({ ok: true })
+  const node = (await memberNode(page, gid, c))!.id
+  const gtab = groupTab(page, gid)
+  const rowOf = (list: Awaited<ReturnType<typeof openMembers>>, id: string) => list.locator(`[data-member-row="${id}"]`)
+  const menu = page.getByRole('menu', { name: 'Tab' })
+
+  // Enter on a pane row shows the split focused on it and closes the list; the row then says "· focused", the
+  // heading "shown" and in bold, its other panes neither.
+  let list = await openMembers(page, gid)
+  await rowOf(list, c).focus()
+  await page.keyboard.press('Enter')
+  await expect(list).toHaveCount(0)
+  await expect(gtab).toHaveAttribute('data-tab-id', c)
+  list = await openMembers(page, gid)
+  await expect(rowOf(list, c).locator('.member-current')).toHaveText(' · focused')
+  await expect(rowOf(list, b).locator('.member-current')).toHaveCount(0)
+  const heading = list.locator(`[data-member-split="${node}"]`)
+  await expect(heading.locator('.member-current')).toHaveText('shown')
+  expect(await heading.locator('.member-name').evaluate((el) => getComputedStyle(el).fontWeight)).toBe('700')
+  expect(await rowOf(list, a).locator('.member-name').evaluate((el) => getComputedStyle(el).fontWeight)).not.toBe('700')
+
+  // Shift+F10 on a pane row: that tab's own menu; Esc gives the keys back to the row.
+  await rowOf(list, b).focus()
+  await page.keyboard.press('Shift+F10')
+  await expect(menu.getByRole('menuitem', { name: 'Close', exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+  await expect(rowOf(list, b)).toBeFocused()
+  // On the heading: the split's menu, and back to the heading.
+  await heading.focus()
+  await page.keyboard.press('Shift+F10')
+  await expect(menu.getByRole('menuitem', { name: 'Split ▸', exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(heading).toBeFocused()
+
+  // A pane row's menu open: a click on the group's ▾ closes the menu only.
+  await rowOf(list, b).click({ button: 'right' })
+  await expect(menu).toBeVisible()
+  await page.locator(`[data-group-caret="${gid}"]`).click()
+  await expect(menu).toHaveCount(0)
+  await expect(list).toBeVisible()
+
+  // A pane row's ✕ closes that tab alone: the split keeps its other panes.
+  await rowOf(list, y).hover()
+  await rowOf(list, y).locator('.member-close').click()
+  await expect.poll(async () => (await tabsOf(page)).map((t) => t.id).sort()).toEqual([a, b, c, d, x].sort())
+  await expect(anyDialog(page)).toHaveCount(0)
+  await expect.poll(async () => leaves((await groupsOf(page)).groups.find((g) => g.id === gid)!.root)).toEqual([a, b, c, x, d])
+  // Delete on a pane row: the same, for x.
+  list = await openMembers(page, gid)
+  await rowOf(list, x).focus()
+  await page.keyboard.press('Delete')
+  await expect.poll(async () => (await tabsOf(page)).map((t) => t.id).sort()).toEqual([a, b, c, d].sort())
+  await expect(anyDialog(page)).toHaveCount(0)
+
+  // Delete on the heading asks the split question; Esc keeps everything.
+  list = await openMembers(page, gid)
+  await list.locator(`[data-member-split="${node}"]`).focus()
+  await page.keyboard.press('Delete')
+  await expect(anyDialog(page).getByRole('button', { name: /^Close 2 tabs/ })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(anyDialog(page)).toHaveCount(0)
+  expect((await tabsOf(page)).map((t) => t.id).sort()).toEqual([a, b, c, d].sort())
+
+  // The heading's ✕ asks the split question too (the dialog closes the list on either answer); Close closes both panes.
+  list = await openMembers(page, gid)
+  await list.locator(`[data-member-split="${node}"]`).hover()
+  await list.locator(`[data-member-split="${node}"] .member-close`).click()
+  await anyDialog(page).getByRole('button', { name: /^Close 2 tabs/ }).click()
+  await expect.poll(async () => (await tabsOf(page)).map((t) => t.id).sort()).toEqual([a, d].sort())
+})
+
+test("keys off on a shown split member: its pane row says shown, not focused", async ({ cockpit }) => {
+  test.setTimeout(120_000)
+  const { page } = cockpit
+  await roomyDesktop(cockpit)
+  const [a, b, c, d, x] = [
+    (await newTaggedShell(cockpit, 'ka')).id,
+    (await newTaggedShell(cockpit, 'kb')).id,
+    (await newTaggedShell(cockpit, 'kc')).id,
+    (await newTaggedShell(cockpit, 'kd')).id,
+    (await newTaggedShell(cockpit, 'kx')).id
+  ]
+  const gid = await stackWithSplit(page, { a, b, c, d })
+  expect(await invoke<GroupsReply>(page, 'groups.place', { tabId: x, at: c, edge: 'right' })).toMatchObject({ ok: true })
+  // x has the keys, then exits on its own later than the person's own keys could hand them on: keys off.
+  let list = await openMembers(page, gid)
+  await list.locator(`[data-member-row="${x}"]`).click()
+  await expect(groupTab(page, gid)).toHaveAttribute('data-tab-id', x)
+  list = await openMembers(page, gid)
+  await expect(list.locator(`[data-member-row="${x}"] .member-current`)).toHaveText(' · focused')
+  await page.keyboard.press('Escape')
+  await invoke(page, 'tabs.input', { tabId: x, data: 'sleep 3; exit\r' })
+  await expect.poll(async () => (await tabsOf(page)).some((t) => t.id === x), { timeout: 15_000 }).toBe(false)
+  list = await openMembers(page, gid)
+  const shown = list.locator('[data-member-row][aria-current="true"]')
+  await expect(shown).toHaveCount(1)
+  await expect(shown).toHaveAttribute('data-in-split', /.+/)
+  await expect(shown.locator('.member-current')).toHaveText(' · shown')
+})
+
 test("a write guest's group and split tabs have no ✕; its plain tab has one", async () => {
   test.setTimeout(120_000)
   const { cockpit: c, close } = await launchCockpit()
@@ -513,7 +628,7 @@ test("a write guest's group and split tabs have no ✕; its plain tab has one", 
     // The same page draws a plain tab's ✕, so the two counts above are not a selector that matches nothing.
     await expect(plainTab(page, plain)).toHaveCount(1)
     await expect(page.locator(`.tab[data-tab-id="${plain}"]:not([data-group-id]) .tab-close`)).toHaveCount(1)
-    // The split member's ▾ row: no ✕ and no menu (its items are the owner's arrangement); a tab member's row keeps its ✕.
+    // The split member's ▾ heading: no ✕ and no menu (its items are the owner's arrangement); a tab member's row keeps its ✕.
     const list = await openMembers(page, stackId)
     const splitRow = list.locator('[data-member-split]')
     await expect(splitRow).toHaveCount(1)
@@ -521,6 +636,11 @@ test("a write guest's group and split tabs have no ✕; its plain tab has one", 
     await expect(list.locator(`[data-member-row="${s1}"] .member-close`)).toHaveCount(1)
     await splitRow.click({ button: 'right' })
     await expect(page.getByRole('menu', { name: 'Tab' })).toHaveCount(0)
+    // Its pane rows are member rows like any other: each its own ✕ and its own menu.
+    await expect(list.locator(`[data-member-row="${s2}"][data-in-split] .member-close`)).toHaveCount(1)
+    await expect(list.locator(`[data-member-row="${s3}"][data-in-split] .member-close`)).toHaveCount(1)
+    await list.locator(`[data-member-row="${s3}"]`).click({ button: 'right' })
+    await expect(page.getByRole('menu', { name: 'Tab' }).getByRole('menuitem', { name: 'Close', exact: true })).toBeVisible()
   } finally {
     await guest?.close()
     await close()
