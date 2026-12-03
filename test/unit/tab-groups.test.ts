@@ -1093,7 +1093,8 @@ describe('place with stacks', () => {
     // A pane placed inside, a divider moved, a pane leaving.
     const placed = ok(place([g], order, { tabId: 'z', at: 'b', edge: 'down' }, { mint: minter() }))
     expect(idOf(placed.groups)).toBe('m')
-    expect(idOf(ok(setSizes([g], 'g', 'm', [0.6, 0.4])).groups)).toBe('m')
+    const sized = setSizes([g], 'g', 'm', [0.6, 0.4])
+    expect(sized.ok && idOf(sized.groups)).toBe('m')
     // b leaving lifts the lone column under the member's own id.
     const left = ok(removeLeaf([g], order, 'b'))
     expect(membersOf(left.groups[0]!)[1]).toEqual(split('m', 'column', [leaf('x'), leaf('y')], [0.5, 0.5]))
