@@ -310,7 +310,7 @@ export function TabBar(props: {
   // Any click elsewhere or Escape closes whichever menu is open.
   const anyOpen =
     createOpen || allOpen || menu !== null || renaming !== null || noting !== null ||
-    // A list whose group went is not drawn (listGone below), so it holds nothing open.
+    // A list whose group went is not drawn, so it holds nothing open.
     (memberList !== null && groups.some((g) => g.id === memberList.groupId)) ||
     groupRenaming !== null
   // A webview panel's native view would paint over the menu (shell-layers.ts).
@@ -367,7 +367,9 @@ export function TabBar(props: {
     const el = listMenuRef.current
     ;(el?.querySelector<HTMLElement>('[aria-current="true"]') ?? el?.querySelector<HTMLElement>('[role^="menuitem"]'))?.focus()
   }, [listOpenId])
-  const tookFocus = menu !== null || renaming !== null || noting !== null || memberList !== null || groupRenaming !== null
+  // A ▾ list whose group went is closed for this (it is no longer drawn), so the pane's give-back runs as for any close.
+  const listShown = memberList !== null && groups.some((g) => g.id === memberList.groupId)
+  const tookFocus = menu !== null || renaming !== null || noting !== null || listShown || groupRenaming !== null
   const hadFocus = useRef(false)
   const onMenuClosed = props.onMenuClosed
   useEffect(() => {
@@ -602,15 +604,6 @@ export function TabBar(props: {
   const menuGroup = menu?.groupId !== undefined ? groups.find((g) => g.id === menu.groupId) : undefined
   const listGroup = memberList ? groups.find((g) => g.id === memberList.groupId) : undefined
   const listRun = listGroup ? runs.find((r) => r.group === listGroup) : undefined
-  // The list's group went while it was open (Ungroup all, or its last-but-one member closed, elsewhere): the list is no
-  // longer drawn and counts as closed (the stale state goes at the next open or dismiss), and the keys, which went with
-  // it, go back to the strip tab of the tab this view shows.
-  const listGone = memberList !== null && listGroup === undefined
-  useEffect(() => {
-    if (!listGone) return
-    const lost = document.activeElement === null || document.activeElement === document.body
-    if (lost && activeId !== null) document.querySelector<HTMLElement>(`.tab[data-tab-id="${CSS.escape(activeId)}"] [role=tab]`)?.focus()
-  }, [listGone, activeId])
 
   /** Opens Split ▸ or Group ▸ beside the tab menu, level with its opener (flipped left at the window's edge). */
   const openSub = (kind: 'split' | 'group', opener: HTMLElement): void => {
@@ -1541,6 +1534,14 @@ export function TabBar(props: {
                       onClick={(e) => {
                         // Its own click only: bubbling to the row would pick (show) the member it is closing.
                         e.stopPropagation()
+                        // The list stays open, but this row goes: the keys move to the next row (else the one before,
+                        // else the group's ▾), not to <body> with the row.
+                        const here = e.currentTarget.closest('[data-member-row]')
+                        const near = [here?.nextElementSibling, here?.previousElementSibling].find(
+                          (el): el is HTMLElement => el instanceof HTMLElement && el.hasAttribute('data-member-row')
+                        )
+                        const caret = e.currentTarget.ownerDocument.querySelector<HTMLElement>(`[data-group-caret="${CSS.escape(listGroup.id)}"]`)
+                        ;(near ?? caret)?.focus()
                         props.onClose(row.tabId)
                       }}
                     >
