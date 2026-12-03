@@ -176,3 +176,45 @@ export function stepTarget(runs: readonly StripRun[], key: string, delta: -1 | 1
 export function entryFlag<C extends string>(tabs: readonly { id: string; flag?: { color: C } }[], current: string): C | undefined {
   return tabs.find((t) => t.id === current)?.flag?.color ?? tabs.find((t) => t.flag !== undefined)?.flag?.color
 }
+
+// ── Kept until the pane's tests stop importing them; nothing in the app calls them any more. ──
+
+/** The statuses a person must not miss, in words (role 6: never colour alone). */
+const ASK: ReadonlySet<TabStatus> = new Set<TabStatus>(['waiting', 'needs-permission'])
+
+/**
+ * The handle's visible text, the segment's accessible label and its description. Shown: the name,
+ * and "⤢ zoomed (n hidden)" when this view zooms the group (own or automatic). Label (D19's exact
+ * form, the tests' hook): "Group <name or 'unnamed'>, <n> tabs[, zoomed]". Description: every member
+ * waiting or needing permission, in words, so a screen reader hears what the dots show.
+ */
+export function handleWords(
+  group: TabGroup,
+  zoom: { zoomTab?: string; auto: boolean } | undefined,
+  statusOf: (tabId: string) => TabStatus | undefined,
+  labelOf: (tabId: string) => string
+): { text: string; zoomText?: string; label: string; asks?: string } {
+  const members = leavesOf(group.root)
+  const hidden = zoom?.zoomTab !== undefined ? members.length - 1 : 0
+  const zoomText = zoom?.zoomTab !== undefined ? `zoomed (${hidden} hidden)` : undefined
+  const asks = members.flatMap((t) => {
+    const s = statusOf(t)
+    return s && ASK.has(s) ? [`${labelOf(t)} ${statusLabel(s)}`] : []
+  })
+  const label = `Group ${group.name ?? 'unnamed'}, ${members.length} tabs${zoomText ? ', zoomed' : ''}`
+  return {
+    text: groupTitle(group),
+    ...(zoomText ? { zoomText } : {}),
+    label,
+    ...(asks.length > 0 ? { asks: asks.join(', ') } : {})
+  }
+}
+
+/**
+ * Whether a member dropped at `pointerX` left its segment (D9: dragging a member out detaches it;
+ * inside the segment nothing reorders). `segment` is the segment's box on screen, the dragged
+ * member's own slot included.
+ */
+export function leftSegment(segment: { left: number; right: number }, pointerX: number): boolean {
+  return pointerX < segment.left || pointerX > segment.right
+}
