@@ -12,64 +12,118 @@ import type { TabInfo, TabStatus } from '../../shared/ipc'
 import { statusLabel } from '../status/strip-order'
 import { tabLabel } from './tab-label'
 
+/** One member of a group or split as the close question lists it. */
+export interface CloseMember {
+  tabId: string
+  title: string
+  /** Its state in words: a Claude tab's status, "running" / "exited", or a page's "unsaved changes" / "page". */
+  state: string
+  /** A Claude member's status, for its dot (the mock-up's list marks each member as the strip does). */
+  status?: TabStatus
+}
+
 /** What the dialog asks about one tab. */
 export interface CloseQuestion {
   tabId: string
-  /** The tab's label, as the tab bar shows it. */
+  /** The tab's label, as the tab bar shows it; for a group or split, its label (empty for an unnamed split). */
   title: string
   /** A Claude tab's status in words ("working", "waiting for input"); absent for other tabs. */
   status?: string
   /** A page tab with unsaved changes in some view: the ask is about those, not a process. */
   unsaved?: true
   /**
-   * A split group's Close all (design §1 "Strip"): one question for every member, listing those
-   * still running. `tabId` is then the group's first member, `title` the group's name.
+   * Closing a whole group or split (its strip tab's ✕, Close all): one question listing every member
+   * with its state. `tabId` is then the first member. Only the members listed here are closed, so a
+   * tab that joins while the dialog is up stays open.
    */
   group?: {
     groupId: string
+    kind: 'stack' | 'split'
     tabIds: string[]
-    running: Array<{ title: string; status?: string }>
+    members: CloseMember[]
+    /**
+     * Claude members that are working or asking for permission: closing stops what they are in the
+     * middle of, so the dialog warns by name. A shell's process may be busy too, but nothing tells a
+     * prompt from a running job; it is listed as "running".
+     */
+    busy: string[]
     /** Page members with unsaved changes (ids, and their labels in `unsavedTitles`): Close discards exactly these. */
     unsaved: string[]
     unsavedTitles: string[]
   }
 }
 
+/** The Claude statuses that mean Claude is in the middle of something a close would stop. */
+const BUSY: ReadonlySet<TabStatus> = new Set<TabStatus>(['working', 'needs-permission'])
+
+/** A member's state in words for the group close question. */
+function memberState(tab: TabInfo, status: TabStatus | undefined, dirty: boolean): string {
+  if (tab.kind === 'page') return dirty ? 'unsaved changes' : 'page'
+  if (tab.notStarted) return 'not started'
+  if (!tabIsRunning(tab)) return 'exited'
+  if (tab.kind === 'claude' && status) return statusLabel(status)
+  return 'running'
+}
+
 /**
- * What Close all of a split group must ask, or null to close every member at once. It asks when any
- * page member has unsaved changes (whatever the setting: what a close loses there is text, as for
- * one tab) and when the setting is on and any member runs. `members` in pane order; `statusOf` the
- * Claude tabs' statuses; `localDirty`: this view's own page of the tab says it is dirty
- * (PageFrames.isDirty), which `tab.dirty` (main's round trip) may not show yet. With the setting off
- * the running members are not listed: only the unsaved ones are why it asks.
+ * The question before a group or split closes with every member. Always asked, whatever the
+ * "ask before closing" setting says, and never with "Don't ask again": one click there ends up to
+ * sixteen sessions, which the person should see listed first. `label` is the group's label as the
+ * strip shows it (a split's own name, or empty for an unnamed split). `members` in member order;
+ * `statusOf` the Claude tabs' statuses; `localDirty`: this view's own page of the tab says it is
+ * dirty (PageFrames.isDirty), which `tab.dirty` (main's round trip) may not show yet; `labelOf` the
+ * member's label as the strip and the ▾ list show it (a Claude session's own title or name). Null only
+ * for a group with no member held here (nothing to close).
  */
 export function closeGroupQuestion(
-  groupId: string,
-  name: string,
+  group: { id: string; kind: 'stack' | 'split'; label: string },
   members: readonly TabInfo[],
   statusOf: (tabId: string) => TabStatus | undefined,
-  enabled: boolean,
-  localDirty: (tabId: string) => boolean = () => false
+  localDirty: (tabId: string) => boolean = () => false,
+  labelOf: (tab: TabInfo) => string = (tab) => tabLabel(tab)
 ): CloseQuestion | null {
   const first = members[0]
   if (!first) return null
-  const unsavedTabs = members.filter((t) => t.kind === 'page' && (t.dirty === true || localDirty(t.id)))
-  const running = (enabled ? members.filter(tabIsRunning) : []).map((t) => {
-    const status = statusOf(t.id)
-    return { title: tabLabel(t), ...(t.kind === 'claude' && status ? { status: statusLabel(status) } : {}) }
-  })
-  if (running.length === 0 && unsavedTabs.length === 0) return null
+  const dirty = (t: TabInfo): boolean => t.kind === 'page' && (t.dirty === true || localDirty(t.id))
+  const unsavedTabs = members.filter(dirty)
+  const busy = members.filter((t) => t.kind === 'claude' && tabIsRunning(t) && BUSY.has(statusOf(t.id) ?? 'idle'))
   return {
     tabId: first.id,
-    title: name,
+    title: group.label,
     group: {
-      groupId,
+      groupId: group.id,
+      kind: group.kind,
       tabIds: members.map((t) => t.id),
-      running,
+      members: members.map((t) => {
+        const status = t.kind === 'claude' ? statusOf(t.id) : undefined
+        return { tabId: t.id, title: labelOf(t), state: memberState(t, status, dirty(t)), ...(status ? { status } : {}) }
+      }),
+      busy: busy.map(labelOf),
       unsaved: unsavedTabs.map((t) => t.id),
-      unsavedTitles: unsavedTabs.map((t) => tabLabel(t))
+      unsavedTitles: unsavedTabs.map(labelOf)
     }
   }
+}
+
+/** "1 tab", "3 tabs" (a guest's filtered view can leave one member of a group listed). */
+function tabsWord(n: number): string {
+  return n === 1 ? '1 tab' : `${n} tabs`
+}
+
+/** The dialog's title: the tab, or the group or split with its member count. */
+export function closeQuestionTitle(q: CloseQuestion): string {
+  if (!q.group) return `Close “${q.title}”?`
+  const n = q.group.tabIds.length
+  const named = q.title !== '' ? ` "${q.title}"` : ''
+  return `Close the ${q.group.kind === 'stack' ? 'group' : 'split'}${named} and its ${tabsWord(n)}?`
+}
+
+/** The close button's words: a group's says how many tabs go, and that unsaved text is discarded. */
+export function closeButtonText(q: CloseQuestion): string {
+  if (q.unsaved) return 'Discard and Close'
+  if (!q.group) return 'Close'
+  const n = q.group.tabIds.length
+  return q.group.unsaved.length > 0 ? `Discard and close ${tabsWord(n)}` : `Close ${tabsWord(n)}`
 }
 
 /**
@@ -121,13 +175,13 @@ export function unsavedQuestion(tab: TabInfo): CloseQuestion {
 export function closeQuestionText(q: CloseQuestion): string {
   if (q.unsaved) return 'It has unsaved changes. Closing it discards them.'
   if (q.group) {
-    const n = q.group.tabIds.length
-    const r = q.group.running.length
-    const u = q.group.unsaved.length
+    // The list above says each member's state; the sentence only names what a close would lose.
     const parts: string[] = []
-    if (r > 0) parts.push(`${r === 1 ? '1 is' : `${r} are`} still running (closing ends ${r === 1 ? 'it' : 'them'})`)
-    if (u > 0) parts.push(`${u === 1 ? '1 has' : `${u} have`} unsaved changes (closing discards them)`)
-    return `This closes all ${n} tabs of the group; ${parts.join(' and ')}:`
+    const b = q.group.busy
+    if (b.length > 0) parts.push(`▲ ${b.join(', ')} ${b.length === 1 ? 'is' : 'are'} still busy; closing stops ${b.length === 1 ? 'it' : 'them'}.`)
+    const u = q.group.unsavedTitles
+    if (u.length > 0) parts.push(`${u.join(', ')} ${u.length === 1 ? 'has' : 'have'} unsaved changes; closing discards them.`)
+    return parts.join(' ')
   }
   return q.status
     ? `Claude is ${q.status} in this tab. Closing it ends the session.`

@@ -4,15 +4,18 @@
 import { createElement, type FunctionComponent } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import type { TabInfo } from '../../src/shared/ipc'
+import type { TabInfo, TabStatus } from '../../src/shared/ipc'
 import {
   closeAnswer,
+  closeButtonText,
   closeGroupQuestion,
+  closeQuestionTitle,
   groupCloseTargets,
   closeQuestion,
   closeQuestionText,
   tabIsRunning
 } from '../../src/renderer/tabs/close-confirm'
+import { tabLabel } from '../../src/renderer/tabs/tab-label'
 
 const tab = (extra: Partial<TabInfo> = {}): TabInfo => ({
   id: 't1',
@@ -88,41 +91,77 @@ describe('closeAnswer', () => {
   })
 })
 
-describe('closeGroupQuestion (Close all of a split group)', () => {
+describe('closeGroupQuestion (closing a whole group or split)', () => {
   const shell = tab({ id: 's' })
   const exited = tab({ id: 'x', exit: { code: 0 } as TabInfo['exit'] })
+  const claude = (id: string): TabInfo => tab({ id, kind: 'claude', label: id })
   const page = (extra: Partial<TabInfo> = {}): TabInfo => ({ id: 'p', kind: 'page', cwd: '/work/app', gen: 1, page: { title: 'notes.txt' } as TabInfo['page'], ...extra })
   const status = (): undefined => undefined
+  // The strip's label of a member: a Claude session's own name here (the test tabs carry it as `label`).
+  const name = (t: TabInfo): string => (t.kind === 'claude' ? t.label! : tabLabel(t))
+  const stack = { id: 'g', kind: 'stack' as const, label: 'Lead' }
+  const split = { id: 'g', kind: 'split' as const, label: '' }
 
-  it('closes at once when nothing runs and nothing is unsaved, whatever the setting', () => {
-    expect(closeGroupQuestion('g', 'G', [exited, page()], status, true)).toBeNull()
-    expect(closeGroupQuestion('g', 'G', [shell], status, false)).toBeNull()
+  it('always asks, even when nothing runs and nothing is unsaved (one click ends every member)', () => {
+    const q = closeGroupQuestion(stack, [exited, page()], status)
+    expect(q?.group).toMatchObject({ groupId: 'g', kind: 'stack', tabIds: ['x', 'p'], busy: [], unsaved: [] })
+    expect(closeQuestionText(q!)).toBe('')
+    expect(closeGroupQuestion(stack, [], status)).toBeNull()
   })
 
-  it('asks about an unsaved page member with the setting off, and lists only it', () => {
-    const q = closeGroupQuestion('g', 'G', [shell, page({ dirty: true })], status, false)
-    expect(q?.group).toMatchObject({ groupId: 'g', tabIds: ['s', 'p'], running: [], unsaved: ['p'] })
-    expect(q?.group?.unsavedTitles).toHaveLength(1)
-    // Only the unsaved part is said: no "and", no running count.
-    expect(closeQuestionText(q!)).toBe('This closes all 2 tabs of the group; 1 has unsaved changes (closing discards them):')
-    const two = closeGroupQuestion('g', 'G', [page({ dirty: true }), page({ id: 'p2', dirty: true })], status, false)
-    expect(closeQuestionText(two!)).toBe('This closes all 2 tabs of the group; 2 have unsaved changes (closing discards them):')
+  it('lists every member in order with its state in words', () => {
+    const statuses: Record<string, TabStatus> = { lead: 'waiting', dev1: 'working' }
+    const q = closeGroupQuestion(stack, [claude('lead'), claude('dev1'), shell, exited, page({ dirty: true }), page({ id: 'p2' })], (id) => statuses[id], undefined, name)!
+    expect(q.group!.members.map((m) => [m.tabId, m.state])).toEqual([
+      ['lead', 'waiting for input'],
+      ['dev1', 'working'],
+      ['s', 'running'],
+      ['x', 'exited'],
+      ['p', 'unsaved changes'],
+      ['p2', 'page']
+    ])
+    // The Claude members carry their status for the dot; nothing else does.
+    expect(q.group!.members.map((m) => m.status)).toEqual(['waiting', 'working', undefined, undefined, undefined, undefined])
+  })
+
+  it('warns by name about Claude members that are working or need permission, never a waiting one or a shell', () => {
+    const statuses: Record<string, TabStatus> = { lead: 'waiting', dev1: 'working', dev2: 'needs-permission' }
+    const q = closeGroupQuestion(stack, [claude('lead'), claude('dev1'), claude('dev2'), shell], (id) => statuses[id], undefined, name)!
+    expect(q.group!.busy).toEqual(['dev1', 'dev2'])
+    expect(closeQuestionText(q)).toBe('▲ dev1, dev2 are still busy; closing stops them.')
+    const one = closeGroupQuestion(stack, [claude('dev1'), shell], (id) => statuses[id], undefined, name)!
+    expect(closeQuestionText(one)).toBe('▲ dev1 is still busy; closing stops it.')
+  })
+
+  it('names unsaved page members, alone or after the busy ones', () => {
+    const q = closeGroupQuestion(stack, [shell, page({ dirty: true })], status)!
+    expect(q.group).toMatchObject({ unsaved: ['p'], unsavedTitles: ['notes.txt'] })
+    expect(closeQuestionText(q)).toBe('notes.txt has unsaved changes; closing discards them.')
+    const both = closeGroupQuestion(stack, [claude('dev1'), page({ dirty: true })], () => 'working', undefined, name)!
+    expect(closeQuestionText(both)).toBe('▲ dev1 is still busy; closing stops it. notes.txt has unsaved changes; closing discards them.')
   })
 
   it('counts this view’s own dirty report before main’s round trip shows it', () => {
-    const q = closeGroupQuestion('g', 'G', [page()], status, false, (id) => id === 'p')
+    const q = closeGroupQuestion(stack, [page()], status, (id) => id === 'p')
     expect(q?.group?.unsaved).toEqual(['p'])
   })
 
-  it('lists running members and unsaved ones separately when the setting is on', () => {
-    const q = closeGroupQuestion('g', 'G', [shell, page({ dirty: true })], status, true)
-    expect(q?.group?.running).toHaveLength(1)
-    expect(q?.group?.unsaved).toEqual(['p'])
-    expect(closeQuestionText(q!)).toBe('This closes all 2 tabs of the group; 1 is still running (closing ends it) and 1 has unsaved changes (closing discards them):')
+  it('titles name the kind, the label and the member count', () => {
+    expect(closeQuestionTitle(closeGroupQuestion(stack, [shell, exited, page()], status)!)).toBe('Close the group "Lead" and its 3 tabs?')
+    expect(closeQuestionTitle(closeGroupQuestion(split, [shell, exited], status)!)).toBe('Close the split and its 2 tabs?')
+    expect(closeQuestionTitle(closeGroupQuestion({ ...split, label: 'dev' }, [shell, exited], status)!)).toBe('Close the split "dev" and its 2 tabs?')
+    expect(closeQuestionTitle({ tabId: 't', title: 'Shell · app' })).toBe('Close “Shell · app”?')
   })
 
-  it('Close discards exactly the listed unsaved members and skips ones already gone', () => {
-    const q = closeGroupQuestion('g', 'G', [shell, page({ dirty: true }), exited], status, true)!
+  it('the button says how many tabs go, and that unsaved text is discarded', () => {
+    expect(closeButtonText(closeGroupQuestion(stack, [shell, exited, page()], status)!)).toBe('Close 3 tabs')
+    expect(closeButtonText(closeGroupQuestion(stack, [shell, page({ dirty: true })], status)!)).toBe('Discard and close 2 tabs')
+    expect(closeButtonText({ tabId: 't', title: 'T' })).toBe('Close')
+    expect(closeButtonText({ tabId: 't', title: 'T', unsaved: true })).toBe('Discard and Close')
+  })
+
+  it('Close closes exactly the listed members, discards exactly the listed unsaved ones, skips ones already gone', () => {
+    const q = closeGroupQuestion(stack, [shell, page({ dirty: true }), exited], status)!
     expect(groupCloseTargets(q, () => true)).toEqual([
       { id: 's', discard: false },
       { id: 'p', discard: true },
@@ -130,13 +169,6 @@ describe('closeGroupQuestion (Close all of a split group)', () => {
     ])
     expect(groupCloseTargets(q, (id) => id !== 'p').map((t) => t.id)).toEqual(['s', 'x'])
     expect(groupCloseTargets({ tabId: 't', title: 'T' }, () => true)).toEqual([])
-  })
-
-  it('a group with only running members lists none unsaved (the plain dialog)', () => {
-    const q = closeGroupQuestion('g', 'G', [shell, page()], status, true)
-    expect(q?.group?.unsaved).toEqual([])
-    expect(q?.group?.running).toHaveLength(1)
-    expect(closeQuestionText(q!)).toBe('This closes all 2 tabs of the group; 1 is still running (closing ends it):')
   })
 })
 
@@ -147,20 +179,26 @@ vi.mock('../../src/renderer/notices/ApprovalDialog', async (importActual) => {
 })
 
 describe('server view: a group question with unsaved members is an approval', () => {
-  it('says "Discard and Close all", names the unsaved member and has no "Don\'t ask again"', async () => {
+  it('says "Discard and close n tabs", lists every member and has no "Don\'t ask again"', async () => {
     // A .tsx module loaded by a path the node typecheck does not follow (as approval-dialog.test.ts does).
     const file = '../../src/renderer/tabs/CloseTabDialog.tsx'
     const { CloseTabApproval } = (await import(file)) as { CloseTabApproval: FunctionComponent<{ question: unknown; onAnswer(c: string): void }> }
-    const q = closeGroupQuestion('g', 'G', [tab({ id: 'p', kind: 'page', dirty: true, page: { title: 'notes.txt' } as TabInfo['page'] })], () => undefined, false)
+    const q = closeGroupQuestion(
+      { id: 'g', kind: 'stack', label: 'Lead' },
+      [tab({ id: 'p', kind: 'page', dirty: true, page: { title: 'notes.txt' } as TabInfo['page'] }), tab({ id: 's' })],
+      () => undefined
+    )
     const html = renderToStaticMarkup(createElement(CloseTabApproval, { question: q, onAnswer: () => {} }))
-    expect(html).toContain('Discard and Close all')
-    expect(html).toContain('unsaved changes')
+    expect(html).toContain('Discard and close 2 tabs')
+    expect(html).toContain('Close the group &quot;Lead&quot; and its 2 tabs?')
+    expect(html).toContain('notes.txt has unsaved changes')
+    expect(html).toContain('data-tab-id="s"')
     expect(html).not.toContain('ask again')
     expect(html).toContain('role="alertdialog"')
   })
 })
 
-describe('desktop view: the group dialog names the discard', () => {
+describe('desktop view: the group dialog', () => {
   // A .tsx module loaded by a path the node typecheck does not follow (as approval-dialog.test.ts does).
   const file = '../../src/renderer/tabs/CloseTabDialog.tsx'
   type Dialog = FunctionComponent<{ question: unknown; onAnswer(c: string, d: boolean): void }>
@@ -169,18 +207,34 @@ describe('desktop view: the group dialog names the discard', () => {
     return renderToStaticMarkup(createElement(CloseTabDialog, { question: q, onAnswer: () => {} }))
   }
 
-  it('says "Discard and Close all" with no "Don\'t ask again" when a member has unsaved changes', async () => {
-    const q = closeGroupQuestion('g', 'G', [tab({ id: 'p', kind: 'page', dirty: true, page: { title: 'notes.txt' } as TabInfo['page'] })], () => undefined, false)
+  it('says "Discard and close n tabs" with no "Don\'t ask again" when a member has unsaved changes', async () => {
+    const q = closeGroupQuestion({ id: 'g', kind: 'stack', label: 'G' }, [tab({ id: 'p', kind: 'page', dirty: true, page: { title: 'notes.txt' } as TabInfo['page'] })], () => undefined)
     const html = await render(q)
-    expect(html).toContain('>Discard and Close all</button>')
-    expect(html).toContain('notes.txt (unsaved changes)')
+    expect(html).toContain('>Discard and close 1 tab</button>')
+    expect(html).toContain('notes.txt has unsaved changes')
     expect(html).not.toContain('ask again')
   })
 
-  it('says plain "Close all" and offers "Don\'t ask again" when members only run', async () => {
-    const html = await render(closeGroupQuestion('g', 'G', [tab({ id: 's' })], () => undefined, true))
-    expect(html).toContain('>Close all</button>')
-    expect(html).not.toContain('Discard')
+  it('lists every member with its state, warns about the busy one, and never offers "Don\'t ask again"', async () => {
+    const q = closeGroupQuestion(
+      { id: 'g', kind: 'split', label: '' },
+      [tab({ id: 'c', kind: 'claude', label: 'lead' }), tab({ id: 's' })],
+      (id) => (id === 'c' ? 'working' : undefined),
+      undefined,
+      (t) => (t.kind === 'claude' ? 'lead' : 'shell')
+    )
+    const html = await render(q)
+    expect(html).toContain('Close the split and its 2 tabs?')
+    expect(html).toContain('>Close 2 tabs</button>')
+    expect(html).toContain('▲ lead is still busy; closing stops it.')
+    expect(html).toContain('data-tab-id="c"')
+    expect(html).toContain('running')
+    expect(html).not.toContain('ask again')
+  })
+
+  it('a single tab still offers "Don\'t ask again"', async () => {
+    const html = await render(closeQuestion(tab(), undefined, true))
     expect(html).toContain('ask again')
+    expect(html).toContain('>Close</button>')
   })
 })

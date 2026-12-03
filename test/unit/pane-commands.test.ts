@@ -4,8 +4,8 @@ import { paneView } from '../../src/renderer/state/groups-state'
 import { initialTabsState, tabsReducer, type TabsAction, type TabsState } from '../../src/renderer/state/tabs-store'
 import { activeTabHandlers, HeldChordKeys, inGroupEdge, inGroupHandlers, paneCommandHandlers, refusalText, TOO_SMALL_TO_SPLIT } from '../../src/renderer/tabs/pane-commands'
 import { chordTarget } from '../../src/renderer/tabs/frame-focus'
+import { paneSizeIn, splitFits } from '../../src/renderer/tabs/pane-layout'
 import { TOGGLE_FLAG_COMMAND } from '../../src/shared/tab-flag'
-import { groupTitle, handleWords, leftSegment, stripRuns } from '../../src/renderer/tabs/strip-groups'
 import { GROUP_CAPS, isPaneKind, type PaneNode, type PaneSplit, type PlaceIntent, type TabGroup } from '../../src/shared/tab-groups'
 
 const tab = (id: string): TabInfo => ({ id, kind: 'shell', cwd: '/w', gen: 1 })
@@ -90,10 +90,10 @@ describe('pane commands', () => {
     expect(narrow.reports).toHaveLength(1)
   })
 
-  it('move out marks the leave and asks main; nothing for a plain tab', () => {
+  it('move out (Ungroup) keeps the tab the view looks at and asks main; nothing for a plain tab', () => {
     const h = harness('d')
     h.handlers['pane.moveOut']!()
-    expect(h.intents).toEqual([['d', 'leave']])
+    expect(h.intents).toEqual([['d', 'stay']])
     expect(h.sent).toEqual([['remove', 'd']])
     const p = harness('a')
     p.handlers['pane.moveOut']!()
@@ -204,7 +204,7 @@ describe('pane commands', () => {
     it('move out, zoom, resize and move act on the target', () => {
       const h = harness('b')
       h.handlers['pane.moveOut']!({ tabId: 'd' })
-      expect(h.intents).toEqual([['d', 'leave']])
+      expect(h.intents).toEqual([['d', 'stay']])
       expect(h.sent).toEqual([['remove', 'd']])
       const z = harness('b')
       z.handlers['pane.zoom']!({ tabId: 'c' })
@@ -390,45 +390,22 @@ describe('pane commands', () => {
   })
 
   it('tells the person what a refusal means', () => {
-    expect(refusalText('full')).toMatch(/8 panes/)
-    expect(refusalText('too-many-groups')).toMatch(/32/)
-    expect(refusalText('not-a-pane')).toMatch(/cannot be a pane/)
+    expect(refusalText('full')).toBe('A split holds at most 8 panes.')
+    expect(refusalText('stack-full')).toBe('A group holds at most 16 tabs.')
+    expect(refusalText('too-many-groups')).toMatch(/32 groups and splits/)
+    expect(refusalText('not-a-pane')).toMatch(/cannot be grouped or split/)
+    expect(refusalText('grouped')).toMatch(/already in a group or a split/)
+    expect(refusalText('not-a-stack')).toMatch(/join a group, not a split/)
+    expect(refusalText('in-stack')).toMatch(/is in a group/)
+    expect(refusalText('same-tab')).toMatch(/itself/)
+    expect(refusalText('docked')).toMatch(/Terminal panel/)
+    expect(refusalText('unknown-group')).toMatch(/gone/)
   })
 
   it('every tab kind may be a pane, a page tab included', () => {
     expect(['claude', 'shell', 'command', 'page'].map(isPaneKind)).toEqual([true, true, true, true])
     expect(isPaneKind('overlay')).toBe(false)
     expect(isPaneKind(undefined)).toBe(false)
-  })
-})
-
-describe('strip groups', () => {
-  it('segments the strip by group, members contiguous', () => {
-    const runs = stripRuns(['a', 'b', 'c', 'd'].map(tab), [G])
-    expect(runs.map((r) => [r.group?.id, r.tabs.map((t) => t.id)])).toEqual([
-      [undefined, ['a']],
-      ['g', ['b', 'c', 'd']]
-    ])
-    // Not contiguous for a moment: one segment per run.
-    expect(stripRuns(['b', 'a', 'c'].map(tab), [G]).length).toBe(3)
-  })
-
-  it('says zoom, pane count and every asking member in words', () => {
-    const status = (id: string) => (id === 'd' ? ('needs-permission' as const) : undefined)
-    const w = handleWords({ ...G, name: 'dev' }, { zoomTab: 'b', auto: false }, status, (id) => `tab ${id}`)
-    expect(w.text).toBe('dev')
-    expect(w.zoomText).toBe('zoomed (2 hidden)')
-    expect(w.label).toBe('Group dev, 3 tabs, zoomed')
-    expect(w.asks).toBe('tab d needs permission')
-    expect(handleWords(G, undefined, () => undefined, (id) => id).label).toBe('Group unnamed, 3 tabs')
-    expect(handleWords(G, undefined, () => undefined, (id) => id).zoomText).toBeUndefined()
-    expect(groupTitle(G)).toBe('Split')
-  })
-
-  it('a member dropped outside its segment leaves it', () => {
-    expect(leftSegment({ left: 100, right: 300 }, 50)).toBe(true)
-    expect(leftSegment({ left: 100, right: 300 }, 200)).toBe(false)
-    expect(leftSegment({ left: 100, right: 300 }, 301)).toBe(true)
   })
 })
 
@@ -515,10 +492,85 @@ describe('New tab in Group (inGroupHandlers, design-split-pages.md §4)', () => 
     expect(r.reports).toEqual([refusalText('full')])
   })
 
+  it('a tab group member is a plain tab here, however many members its group has (main makes a split of it)', () => {
+    const ids = Array.from({ length: GROUP_CAPS.maxPanes + 1 }, (_, i) => `p${i}`)
+    const big: TabGroup = { id: 'k', kind: 'stack', root: row('sk', ...ids.map(leaf)) }
+    const r = rig('b', { p0: { w: 800, h: 400 } }, () => true, [
+      { type: 'loaded', tabs: [...['a', 'b', 'c', 'd'], ...ids].map(tab) } as TabsAction,
+      { type: 'groups', snapshot: { seq: 2, order: ['a', 'b', 'c', 'd', ...ids], groups: [G, big] } } as TabsAction
+    ])
+    r.handlers['tab.inGroup.tab.newClaude']!({ tabId: 'p0' })
+    expect(r.created).toEqual([[{ kind: 'claude' }, { tabId: 'p0', edge: 'right' }]])
+    expect(r.reports).toEqual([])
+  })
+
   it('does nothing with the keys off', () => {
     const r = rig('c', { c: { w: 800, h: 400 } }, () => true, [{ type: 'removed', tabId: 'c', gen: 1 } as TabsAction])
     r.handlers['tab.inGroup.tab.newClaude']!()
     r.handlers['tab.inGroup.tab.newClaude']!({ tabId: 'b' })
     expect(r.created).toEqual([])
+  })
+})
+
+describe('pane commands on a tab group member: a plain tab, except Ungroup', () => {
+  // A plain a, then the tab group (stack) k = [b, c, d].
+  const K: TabGroup = { id: 'k', kind: 'stack', root: row('r', leaf('b'), leaf('c'), leaf('d')) }
+  const onStack = (selected: string) => harness(selected, [{ type: 'groups', snapshot: { seq: 2, order: ['a', 'b', 'c', 'd'], groups: [K] } } as TabsAction])
+
+  it('zoom, equalize, resize and move do nothing; focus chords find no neighbour', () => {
+    const h = onStack('c')
+    for (const n of ['pane.zoom', 'pane.equalize', 'pane.resizeRight', 'pane.moveRight', 'pane.moveLeft']) h.handlers[n]!()
+    expect(h.sent).toEqual([])
+    expect(h.state().zoomed).toEqual({})
+    h.handlers['pane.focusRight']!()
+    h.handlers['pane.focusLeft']!()
+    expect(h.state().activeId).toBe('c')
+    expect(h.focusAsks).toEqual([])
+    expect(h.reports).toEqual([])
+  })
+
+  it('size checks read a member as the whole area, as a plain tab', () => {
+    const area = { width: 1000, height: 600 }
+    expect(paneSizeIn([K], 'c', area)).toEqual({ w: 1000, h: 600 })
+    expect(paneSizeIn([G], 'b', area)).toEqual({ w: 500, h: 600 })
+    expect(paneSizeIn([G], 'a', area)).toEqual({ w: 1000, h: 600 })
+    // Three members side by side would leave a third each; drawn alone, the member splits as a plain tab does.
+    const cell = { width: 10, height: 20 }
+    const narrow = { width: 900, height: 600 }
+    expect(splitFits(paneSizeIn([K], 'c', narrow), 'right', cell)).toBe(splitFits({ w: 900, h: 600 }, 'right', cell))
+  })
+
+  it('split right / down open beside the member (main takes it out of its group)', () => {
+    const h = onStack('c')
+    h.handlers['pane.splitRight']!()
+    h.handlers['pane.showBesideDown']!()
+    expect(h.sent).toEqual([
+      ['split', { tabId: 'c', edge: 'right' }],
+      ['beside', { tabId: 'c', edge: 'down' }]
+    ])
+  })
+
+  it('Ungroup takes the member out and keeps it; Ungroup All dissolves the group', () => {
+    const h = onStack('c')
+    h.handlers['pane.moveOut']!()
+    expect(h.intents).toEqual([['c', 'stay']])
+    expect(h.sent).toEqual([['remove', 'c']])
+    h.handlers['pane.ungroup']!()
+    expect(h.sent.at(-1)).toEqual(['dissolve', 'k'])
+  })
+
+  it('a focus chord after the shown member closed elsewhere turns the keys back on, on the member shown', () => {
+    const h = onStack('c')
+    h.handlers['pane.focusRight']!()
+    const off = harness('c', [
+      { type: 'groups', snapshot: { seq: 2, order: ['a', 'b', 'c', 'd'], groups: [K] } } as TabsAction,
+      { type: 'removed', tabId: 'c', gen: 1 } as TabsAction
+    ])
+    expect(off.state().activeId).toBe('d')
+    expect(off.state().keysOff).toBe(true)
+    off.handlers['pane.focusRight']!()
+    expect(off.state().keysOff).toBe(false)
+    expect(off.state().activeId).toBe('d')
+    expect(off.focusAsks).toEqual(['d'])
   })
 })

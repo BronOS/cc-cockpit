@@ -219,7 +219,7 @@ describe('live updates through TabCommandsService', () => {
     service.set(A, 'project', [{ label: 'dev', command: 'npm run dev' }])
     expect(registry.view(A).commands.filter((c) => c.source === 'tabCommand').map((c) => [c.id, c.title])).toEqual([
       ['tab.newCommand.project.id1', 'New tab: dev'],
-      ['tab.inGroup.tab.newCommand.project.id1', 'New tab: dev in Group']
+      ['tab.inGroup.tab.newCommand.project.id1', 'New tab: dev in Split']
     ])
     service.set(A, 'project', [{ id: 'id1', label: 'serve', command: 'npm run serve' }])
     expect(registry.view(A).commands.find((c) => c.id === 'tab.newCommand.project.id1')?.title).toBe('New tab: serve')
@@ -284,8 +284,8 @@ describe('"in Group" commands of the entries (design-split-pages.md §4)', () =>
     state.projects[A] = [entry('dev', 'npm run dev'), { ...entry('ov', 'htop'), open: 'overlay' }]
     const derived = registry.view(A).commands.filter((c) => parseInGroupCommandId(c.id)?.startsWith('tab.newCommand.'))
     expect(derived).toEqual([
-      { id: 'tab.inGroup.tab.newCommand.app.lg', title: 'New tab: lazygit in Group', key: 'alt+shift+meta+l', source: 'tabCommand' },
-      { id: 'tab.inGroup.tab.newCommand.project.dev', title: 'New tab: npm run dev in Group', source: 'tabCommand' }
+      { id: 'tab.inGroup.tab.newCommand.app.lg', title: 'New tab: lazygit in Split', key: 'alt+shift+meta+l', source: 'tabCommand' },
+      { id: 'tab.inGroup.tab.newCommand.project.dev', title: 'New tab: npm run dev in Split', source: 'tabCommand' }
     ])
     expect(registry.has(A, 'tab.inGroup.tab.newCommand.project.dev')).toBe(true)
     expect(registry.has(A, 'tab.inGroup.tab.newCommand.project.ov')).toBe(false)

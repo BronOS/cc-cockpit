@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { TabInfo } from '../../src/shared/ipc'
-import { heldModifiers, openSwitcher, recentOrder, released, step, touchRecent } from '../../src/renderer/tabs/tab-switcher'
+import { heldModifiers, openSwitcher, recentOrder, released, step, switcherHint, touchRecent } from '../../src/renderer/tabs/tab-switcher'
+import type { TabGroup } from '../../src/shared/tab-groups'
 
 const tab = (id: string): TabInfo => ({ id, kind: 'shell', cwd: '/p', gen: 1 }) as TabInfo
 const tabs = ['a', 'b', 'c', 'd'].map(tab)
@@ -54,5 +55,24 @@ describe('tab switcher', () => {
     expect(released(['ctrl'], { ...up, ctrlKey: true })).toBe(false)
     expect(released(['alt', 'meta'], { ...up, metaKey: true })).toBe(false)
     expect(released([], up)).toBe(false)
+  })
+})
+
+describe('tab switcher: group and split members', () => {
+  const stack: TabGroup = { id: 'k', kind: 'stack', root: { id: 'r', dir: 'row', children: [{ tab: 'b' }, { tab: 'c' }], sizes: [0.5, 0.5] } }
+  const split: TabGroup = { id: 'g', root: { id: 's', dir: 'row', children: [{ tab: 'd' }, { tab: 'e' }], sizes: [0.5, 0.5] } }
+  const labelOf = (g: TabGroup): string => (g.id === 'k' ? 'Lead' : 'unused')
+
+  it('lists every member as its own entry, like any tab', () => {
+    const all = ['a', 'b', 'c', 'd', 'e'].map(tab)
+    expect(recentOrder(all, ['c', 'a']).map((t) => t.id)).toEqual(['c', 'a', 'b', 'd', 'e'])
+    expect(openSwitcher(all, ['c', 'a'], 1, ['ctrl'], false)?.order).toEqual(['c', 'a', 'b', 'd', 'e'])
+  })
+
+  it('hints where a member lives: its group by label, or a split', () => {
+    expect(switcherHint([stack, split], 'b', labelOf)).toBe('❐ in group "Lead"')
+    expect(switcherHint([stack, split], 'c', labelOf)).toBe('❐ in group "Lead"')
+    expect(switcherHint([stack, split], 'e', labelOf)).toBe('◫ in split')
+    expect(switcherHint([stack, split], 'a', labelOf)).toBeUndefined()
   })
 })
