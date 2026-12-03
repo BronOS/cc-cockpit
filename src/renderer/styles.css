@@ -2307,6 +2307,11 @@ body.shell-dragging .page-tab-frame {
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
+/* The row whose own tab menu is open beside the list (the list stays open under it). */
+.member-row.menu-open {
+  background: var(--cc-bg-hover, rgba(255, 255, 255, 0.08));
+  box-shadow: inset 2px 0 0 var(--cc-accent);
+}
 .member-row {
   display: flex;
   align-items: center;
