@@ -137,18 +137,28 @@ export function memberGoneNext(groups: readonly TabGroup[], order: readonly stri
   return stackNext(groups, tabId, open)
 }
 
+/** The node id of the tab group's split member `tabId` is a pane of, if it is one. */
+export function splitMemberIdOf(groups: readonly TabGroup[], tabId: string): string | undefined {
+  const ref = memberOf(groups, tabId)
+  return ref && isStack(ref.group) && isSplitMember(ref.member) ? ref.member.id : undefined
+}
+
 /**
- * The person's own close or exit landing on a tab group's split member (R43): its pane this view last
- * focused, else `tabId` (its first pane: what main records and joins; only presence differs).
+ * The person's own close, dock or exit landing on a tab group's split member: the pane this view last
+ * used there (the page's memory, by node id), when still open, else `tabId` (main's pick: the
+ * member's first pane). `from`: the split member the tab that went was a pane of. Landing inside that
+ * same member keeps `tabId`, the pane that took its space, as main records it: the memory is for
+ * coming back to a member, and a stale one (kept while the keys were off) would differ from main.
  */
 export function rememberedPane(
   groups: readonly TabGroup[],
   lastFocus: Readonly<Record<string, string>>,
   tabId: string,
-  open: (id: string) => boolean
+  open: (id: string) => boolean,
+  from?: string
 ): string {
   const ref = memberOf(groups, tabId)
-  if (!ref || !isStack(ref.group) || !isSplitMember(ref.member)) return tabId
+  if (!ref || !isStack(ref.group) || !isSplitMember(ref.member) || ref.member.id === from) return tabId
   const last = lastFocus[ref.member.id]
   return last !== undefined && open(last) && leavesOf(ref.member).includes(last) ? last : tabId
 }
@@ -244,6 +254,14 @@ export function selectionAfterSnapshot(
   // into another group: what is left of the old group, below.
   if (intent !== 'leave' && order.includes(activeId) && !groupOf(after, activeId)) {
     return ownEdit ? undefined : { activeId, keysOff: true }
+  }
+  // The split joined a tab group elsewhere, whole or around this tab (Group split ▸): it is a split
+  // member now that still holds its old mates, the same split to this view, so it stays as it is
+  // (main keeps it too). The successor below is for a tab whose split is gone from around it.
+  const ref = memberOf(after, activeId)
+  if (ref && isStack(ref.group) && isSplitMember(ref.member)) {
+    const mates = new Set(leavesOf(ref.member))
+    if (leavesOf(was.root).some((t) => t !== activeId && mates.has(t))) return undefined
   }
   const leftover = leavesOf(was.root).filter((t) => t !== activeId && order.includes(t))
   if (!now && leftover.length !== 1) return undefined
