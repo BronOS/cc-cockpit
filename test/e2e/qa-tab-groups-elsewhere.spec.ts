@@ -2,8 +2,8 @@
 // two-member group's shown tab pulled into a split.
 import type { Page } from '@playwright/test'
 import { expect, test, type Cockpit } from './fixtures'
-import { domFocusInTerminal, groupsOf, invoke, openMembers, paneOf, place, roomyDesktop, tabsOf, visiblePanes, waitPaneText } from './split-fixtures'
-import { expectKeysOff, follows, pickMember, shells, stackOf } from './qa-tab-groups-fixtures'
+import { domFocusInTerminal, groupOfTab, groupsOf, invoke, openMembers, paneOf, place, roomyDesktop, tabsOf, visiblePanes, waitPaneText } from './split-fixtures'
+import { expectKeysIn, expectKeysOff, follows, pickMember, shells, stackOf } from './qa-tab-groups-fixtures'
 import { enableWebAccess, openBrowser, openProjectInBrowser, type WebBrowser } from './web-fixtures'
 
 async function browsers(cockpit: Cockpit, n: number): Promise<WebBrowser[]> {
@@ -128,10 +128,10 @@ test('Close all of the last group in the strip from a browser: the watching view
   }
 })
 
-test('a two-member group’s shown tab split from another view: the other view keeps showing it, in the new split, live, keys off', async ({ cockpit }) => {
+test('a two-member group’s shown tab split from another view: it stays in its group as a split, the watching view keeps it and its keys', async ({ cockpit }) => {
   test.setTimeout(120_000)
   const { page } = cockpit
-  const [a, b, c, d] = await shells(cockpit, ['pa', 'pb', 'pc', 'pd'])
+  const [a, b, c, d, e, f] = await shells(cockpit, ['pa', 'pb', 'pc', 'pd', 'pe', 'pf'])
   const gid = await stackOf(page, [a!, b!])
   const [w] = await browsers(cockpit, 1)
   const web = w!.page
@@ -144,20 +144,22 @@ test('a two-member group’s shown tab split from another view: the other view k
     await expect(paneOf(web, a!)).toBeVisible()
     await expect(paneOf(web, c!)).toBeVisible()
     await expect(visiblePanes(web)).toHaveCount(2)
-    await expectKeysOff(web, 'kw', [a!, c!])
+    await expectKeysIn(web, a!, 'kw')
+    expect(groupOfTab(await groupsOf(page), c!)?.id, 'the split sits inside the group').toBe(gid)
+    expect(groupOfTab(await groupsOf(page), b!)?.id).toBe(gid)
     await live(page, web, a!, 'sa')
     await waitPaneText(paneOf(web, c!), 'pc-2')
     await live(page, web, c!, 'sc')
     // The desktop watches a member of a new two-member group; the browser splits it.
-    expect((await invoke<{ ok: boolean }>(page, 'groups.remove', { tabId: c })).ok).toBe(true)
-    const g2 = await stackOf(page, [b!, d!])
+    const g2 = await stackOf(page, [e!, d!])
     await pickMember(page, g2, d!)
     await focusPane(page, d!)
-    expect((await place(web, c!, d!, 'down')).ok).toBe(true)
+    expect((await place(web, f!, d!, 'down')).ok).toBe(true)
     await expect(paneOf(page, d!)).toBeVisible()
-    await expect(paneOf(page, c!)).toBeVisible()
+    await expect(paneOf(page, f!)).toBeVisible()
     await expect(visiblePanes(page)).toHaveCount(2)
-    await expectKeysOff(page, 'kd', [c!, d!])
+    await expectKeysIn(page, d!, 'kd')
+    expect(groupOfTab(await groupsOf(page), f!)?.id).toBe(g2)
   } finally {
     await w!.close()
   }

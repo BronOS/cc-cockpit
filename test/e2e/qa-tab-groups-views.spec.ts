@@ -69,7 +69,7 @@ test('each view shows its own member; a close, an Ungroup all and a two-member U
   }
 })
 
-test('the browser watching: the owner’s close, dock and Split ▸ of the browser’s shown member give it the successor, joined, keys off; an untyped exit too', async ({ cockpit }) => {
+test('the browser watching: the owner’s close and dock of the browser’s shown member give it the successor, joined, keys off; an untyped exit too; the owner’s Split ▸ leaves it where it is', async ({ cockpit }) => {
   test.setTimeout(150_000)
   const { page } = cockpit
   await roomyDesktop(cockpit)
@@ -98,10 +98,15 @@ test('the browser watching: the owner’s close, dock and Split ▸ of the brows
     }
     await step(b!, c!, 'pc', () => invoke(page, 'tabs.close', { tabId: b }))
     await step(c!, d!, 'pd', () => invoke(page, 'tabs.dock', { tabId: c, dock: 'panel' }))
-    // The owner's Split ▸ on d (another tab brought beside it) takes d out of the group.
+    // The owner's Split ▸ on d keeps d in the group, as a split member: the browser keeps d and its keys.
     const loose = await newTaggedShell(cockpit, 'px')
     await expect(web.locator(`.tab[data-tab-id="${loose.id}"]`)).toHaveCount(1)
-    await step(d!, e!, 'pe', async () => expect((await place(page, loose.id, d!, 'right')).ok).toBe(true))
+    await paneOf(web, d!).locator('.xterm').click()
+    expect((await place(page, loose.id, d!, 'right')).ok).toBe(true)
+    await expect(paneOf(web, loose.id)).toBeVisible()
+    await expectKeysIn(web, d!, 'kept')
+    await expect.poll(async () => (await one(cockpit)).followed).toEqual(expect.arrayContaining([d, loose.id]))
+    await pickMember(web, gid, e!)
     await step(e!, f!, 'pf', () => invoke(page, 'tabs.input', { tabId: e, data: 'exit\r' }))
     followed = (await one(cockpit)).followed
     expect(followed).toContain(f)
