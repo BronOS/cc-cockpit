@@ -8,6 +8,8 @@ import {
   GROUP_CAPS,
   PANE_MIN_CELLS,
   isLeaf,
+  isStack,
+  stackSuccessor,
   leavesOf,
   rectsOf,
   removeLeaf,
@@ -72,11 +74,13 @@ export function tookItsSpace(before: PaneNode, after: PaneNode | undefined, tabI
 /**
  * Where the focus goes when `tabId` leaves its group, computed from the arrangement the page holds
  * (main's snapshot may come before or after the close): removeLeaf on the page's copy, then the
- * pane that took its space. Undefined for a plain tab.
+ * pane that took its space. A stack's members share one area, so there it is the stack's next member
+ * (the shared successor main picks too). Undefined for a plain tab.
  */
 export function successorInGroup(groups: readonly TabGroup[], order: readonly string[], tabId: string): string | undefined {
   const group = groups.find((g) => leavesOf(g.root).includes(tabId))
   if (!group) return undefined
+  if (isStack(group)) return stackSuccessor(groups, tabId)
   const result = removeLeaf(groups, order, tabId)
   if (!result.ok) return undefined
   const after = result.groups.find((g) => g.id === group.id)

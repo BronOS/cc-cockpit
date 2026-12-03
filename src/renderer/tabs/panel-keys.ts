@@ -35,7 +35,10 @@ export function mainPaneFocused(tabId: string, activeId: string | null, keysOff:
 }
 
 export interface MainSelectContext {
-  /** The main strip's tabs, in order (docked tabs are not counted, §1). */
+  /**
+   * What the main strip's tabs select, in order (docked tabs are not counted, §1): one per strip tab, a
+   * group or split counting once (its shown or focused member).
+   */
   mainTabIds(): readonly string[]
   /** The person's selection of a main tab (TabsPane pickTab). */
   pick(tabId: string): void

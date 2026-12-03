@@ -6,7 +6,7 @@ import { parseInGroupCommandId, parseTabCommandId } from '../../shared/tab-comma
 import { TOGGLE_FLAG_COMMAND } from '../../shared/tab-flag'
 import { chordFromEvent, splitChord, type KeyEventLike } from '../../shared/keys'
 import type { CommandContext, CommandHandler } from '../commands/keybindings'
-import { GROUP_CAPS, groupOf, leavesOf, neighbour, type GroupRefusalReason, type PaneEdge, type PlaceIntent } from '../../shared/tab-groups'
+import { GROUP_CAPS, groupOf, isStack, leavesOf, neighbour, type GroupRefusalReason, type PaneEdge, type PlaceIntent } from '../../shared/tab-groups'
 import type { PaneView } from '../state/groups-state'
 import type { TabsAction, TabsState } from '../state/tabs-store'
 import { equalizeSplits, nudgePane } from './pane-layout'
@@ -207,7 +207,8 @@ export function inGroupHandlers(view: CommandsView, ctx: InGroupContext): Record
         return
       }
       const g = groupOf(s.groups, target)
-      if (g && leavesOf(g.root).length >= GROUP_CAPS.maxPanes) {
+      // A tab group's member is a plain tab here: main takes it out of its group into the new split.
+      if (g && !isStack(g) && leavesOf(g.root).length >= GROUP_CAPS.maxPanes) {
         ctx.report(refusalText('full'))
         return
       }
@@ -233,17 +234,29 @@ const ARROWS: ReadonlyArray<[string, PaneEdge]> = [
 export function refusalText(reason: GroupRefusalReason): string {
   switch (reason) {
     case 'full':
-      return `A group holds at most ${GROUP_CAPS.maxPanes} panes.`
+      return `A split holds at most ${GROUP_CAPS.maxPanes} panes.`
+    case 'stack-full':
+      return `A group holds at most ${GROUP_CAPS.maxStack} tabs.`
     case 'too-deep':
       return `Panes nest at most ${GROUP_CAPS.maxDepth} splits deep.`
     case 'too-many-groups':
-      return `A project holds at most ${GROUP_CAPS.maxGroups} split groups.`
+      return `A project holds at most ${GROUP_CAPS.maxGroups} groups and splits.`
+    case 'same-tab':
+      return 'A tab cannot be grouped or split with itself.'
+    case 'grouped':
+      return 'That tab is already in a group or a split (Ungroup it first).'
+    case 'not-a-stack':
+      return 'Tabs join a group, not a split (use Split ▸ for a split).'
+    case 'in-stack':
+      return 'That tab is in a group (Ungroup it first).'
     case 'unknown-tab':
     case 'unknown-group':
     case 'unknown-split':
       return 'That tab or group is gone (changed in another view?).'
     case 'not-a-pane':
-      return 'That tab cannot be a pane.'
+      return 'That tab cannot be grouped or split.'
+    case 'docked':
+      return 'A Terminal panel tab cannot be grouped or split.'
     case 'bad-name':
       return 'That name cannot be used (1-60 characters, no control characters).'
     default:
@@ -277,10 +290,13 @@ export function paneCommandHandlers(ctx: PaneCommandContext): Record<string, Com
     'pane.splitDown': split('down', ctx.openSplit),
     'pane.showBesideRight': split('right', ctx.openBeside),
     'pane.showBesideDown': split('down', ctx.openBeside),
+    // Ungroup: the focused tab leaves its group or split and, as the menu's Ungroup, stays the view's
+    // selection with its keys (the person's own act on the tab they look at). A tab group's member
+    // counts here although the view draws it as a plain tab.
     'pane.moveOut': (run) => {
       const activeId = focused(run)
-      if (activeId === null || !ctx.view().group) return
-      ctx.intend(activeId, 'leave')
+      if (activeId === null || !groupOf(ctx.state().groups, activeId)) return
+      ctx.intend(activeId, 'stay')
       done(ctx.remove(activeId))
     },
     'pane.zoom': (run) => {
@@ -298,8 +314,10 @@ export function paneCommandHandlers(ctx: PaneCommandContext): Record<string, Com
       if (!group) return
       for (const { splitId, sizes } of equalizeSplits(group.root)) done(ctx.resize(group.id, splitId, sizes))
     },
+    // Ungroup All: the split or tab group the view shows.
     'pane.ungroup': () => {
-      const group = ctx.view().group
+      const view = ctx.view()
+      const group = view.group ?? view.stack
       if (group) done(ctx.dissolve(group.id))
     }
   }

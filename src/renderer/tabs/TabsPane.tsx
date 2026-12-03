@@ -29,11 +29,11 @@ import { fullIndexOf, isDocked, stepIndex } from './dock-order'
 import { TerminalPanelContext, type TerminalPanelApi } from './terminal-panel-context'
 import { PanelFocusAsks } from './panel-focus'
 import { mainSelectHandlers, ownerOfFocus, panelCommandHandlers, type KeysOwner } from './panel-keys'
-import { ignoresMainSelect, paneView, type PaneView } from '../state/groups-state'
+import { currentMembers, ignoresMainSelect, inStack, paneView, stripTargets, type PaneView } from '../state/groups-state'
 import { usePrefs } from '../prefs/prefs-store'
 import type { GroupsReply } from '../../shared/ipc'
 import type { TabToggleCatalog } from '../../shared/tab-toggles'
-import { groupOf, isPaneKind, leavesOf, rectsOf, type GroupsSnapshot, type PaneEdge, type TabGroup } from '../../shared/tab-groups'
+import { groupOf, isPaneKind, isStack, leavesOf, rectsOf, type GroupsSnapshot, type PaneEdge, type TabGroup } from '../../shared/tab-groups'
 import { autoZoomed, cellEstimate, dragMinShare, edgePreview, edgeZone, equalizeSplits, splitFits, type Size } from './pane-layout'
 import { paneAtPoint } from './SplitArea'
 import { activeTabHandlers, HeldChordKeys, inGroupHandlers, paneCommandHandlers, refusalText, TOO_SMALL_TO_SPLIT, type NewTabKind } from './pane-commands'
@@ -50,7 +50,7 @@ import { useLayout } from '../zones/use-layout'
 import { useShellLayer } from '../zones/use-shell-layer'
 import { Zones } from '../zones/Zones'
 import { closeAnswer, closeGroupQuestion, groupCloseTargets, closeMayAsk, closeQuestion, unsavedQuestion, type CloseQuestion } from './close-confirm'
-import { groupTitle } from './strip-groups'
+import { stripRuns } from './strip-groups'
 import { UnlistedCloseAsks } from './close-ask-wait'
 import { CloseTabApproval, CloseTabDialog } from './CloseTabDialog'
 import { CccOfferDialog } from './CccOfferDialog'
@@ -234,6 +234,12 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
     }
   }, [reportGeometry])
   const view = useMemo(() => paneView(state.groups, state.activeId, state.zoomed, autoZoom), [state.groups, state.activeId, state.zoomed, autoZoom])
+  // The member each group's strip tab stands for in this view (a stack's shown member, a split's
+  // focused or last focused pane): what the strip draws, and what its click and Cmd/Ctrl+1…9 select.
+  const current = useMemo(() => {
+    const held = new Set(mainTabs.map((t) => t.id))
+    return currentMembers(state.groups, state.activeId, state.lastFocus, (id) => held.has(id))
+  }, [state.groups, state.activeId, state.lastFocus, mainTabs])
   const viewRef = useRef<PaneView>(view)
   const autoZoomRef = useRef(autoZoom)
   // This view's own group edits on the way, by tab (selectionAfterSnapshot): a close or move out the
@@ -762,6 +768,20 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
     return out
   }, [])
   /**
+   * The person's own split beside a tab group's member (Split ▸, New tab → right / below, their chords,
+   * Show Tab Beside…): main takes that member out of its group and makes the split in one step. It is
+   * this view's own placement of that tab, so the view keeps showing it, now in the split, instead of
+   * the group's next member (what a member leaving elsewhere shows). Returns the intent's release, for
+   * when the edit's reply is in.
+   */
+  const keepAnchor = useCallback((tabId: string): (() => void) => {
+    if (!inStack(stateRef.current.groups, tabId) || intents.current.has(tabId)) return () => {}
+    intents.current.set(tabId, 'stay')
+    return () => {
+      intents.current.delete(tabId)
+    }
+  }, [])
+  /**
    * Put `tabId` at `edge` of `at`'s pane. `select`: then show it there, focused (a drag, the tab
    * menu's Show beside: the person moved that tab to look at it); else the focus stays on the anchor
    * (the palette's Show Tab Beside…, run from the pane the person works in).
@@ -771,11 +791,14 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
       // Split groups are the owner's arrangement (`groups.*` writes are guest `no`).
       if (access !== 'owner') return
       intents.current.set(tabId, 'stay')
-      void groupEdit(window.cockpit.invoke('groups.place', { tabId, at, edge }), tabId).then((r) => {
-        if (r.ok && select) pickTab(tabId)
-      })
+      const release = keepAnchor(at)
+      void groupEdit(window.cockpit.invoke('groups.place', { tabId, at, edge }), tabId)
+        .then((r) => {
+          if (r.ok && select) pickTab(tabId)
+        })
+        .finally(release)
     },
-    [groupEdit, pickTab, access]
+    [groupEdit, pickTab, access, keepAnchor]
   )
   /** The strip's label of a tab, for the drop preview ("Right of npm dev"). */
   const labelOf = (tabId: string): string => {
@@ -787,9 +810,14 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
   const paneDropRef = useRef<PaneDrop | null>(null)
   const dragToPane = (tabId: string, point: { x: number; y: number } | null): void => {
     let next: PaneDrop | null = null
-    if (point && allows.arrange && isPaneKind(stateRef.current.tabs.find((t) => t.id === tabId)?.kind)) {
+    const s = stateRef.current
+    // A group or split tab moves as a block along the strip only; Split ▸ and Group ▸ are the ways in.
+    if (point && allows.arrange && isPaneKind(s.tabs.find((t) => t.id === tabId)?.kind) && !groupOf(s.groups, tabId)) {
       const hit = paneAtPoint(document.querySelector<HTMLElement>('[data-split-area]'), point.x, point.y)
-      const edge = hit && hit.tabId !== tabId ? edgeZone(hit.rect, point) : null
+      // No drop zones over a tab group's body: a drop there would make a split of a member, which
+      // only the person's Split ▸ on that member does (it leaves its group first).
+      const overStack = hit ? inStack(s.groups, hit.tabId) : false
+      const edge = hit && hit.tabId !== tabId && !overStack ? edgeZone(hit.rect, point) : null
       if (hit && edge) next = { at: hit.tabId, edge, label: labelOf(hit.tabId) }
     }
     paneDropRef.current = next
@@ -880,7 +908,8 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
   const paneSize = useCallback(
     (tabId: string): { w: number; h: number } => {
       const g = groupOf(stateRef.current.groups, tabId)
-      if (!g) return { w: area.width, h: area.height }
+      // A stack's member is drawn alone at the full area, as a plain tab.
+      if (!g || isStack(g)) return { w: area.width, h: area.height }
       const r = rectsOf(g.root).panes.find((p) => p.tab === tabId)
       return r ? { w: r.w * area.width, h: r.h * area.height } : { w: area.width, h: area.height }
     },
@@ -909,7 +938,7 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
       // The menu sits in the middle of where the new pane will be.
       const host = document.querySelector<HTMLElement>('[data-split-area]')?.getBoundingClientRect()
       const g = groupOf(stateRef.current.groups, anchor)
-      const r = (g && rectsOf(g.root).panes.find((p) => p.tab === anchor)) || { x: 0, y: 0, w: 1, h: 1 }
+      const r = (g && !isStack(g) && rectsOf(g.root).panes.find((p) => p.tab === anchor)) || { x: 0, y: 0, w: 1, h: 1 }
       const pre = edgePreview(r, edge)
       const x = (host?.left ?? 0) + (pre.x + pre.w / 2) * (host?.width ?? 0) - 90
       const y = (host?.top ?? 0) + (pre.y + pre.h / 2) * (host?.height ?? 0) - 60
@@ -922,28 +951,39 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
     setSplitMenu(null)
     const beside = { tabId: menu.anchor, edge: menu.edge }
     const req = choice.kind === 'command' ? { kind: 'command' as const, level: choice.level, entryId: choice.entryId, beside } : { kind: choice.kind, beside }
+    const release = keepAnchor(menu.anchor)
     run(
-      window.cockpit.invoke('tabs.create', req).then((tab) => {
-        // null: a command entry that opens as an overlay after all (main decides); nothing to place.
-        if (tab) addPicked(tab)
-      })
+      window.cockpit
+        .invoke('tabs.create', req)
+        .then((tab) => {
+          // null: a command entry that opens as an overlay after all (main decides); nothing to place.
+          if (tab) addPicked(tab)
+        })
+        .finally(release)
     )
   }
   // New tab in Group (design-split-pages.md §4): the tab opens beside the focused pane with no menu,
   // placed by main in the same step as the menu choice of Split Right / Down; plain with no `beside`.
-  const createBeside = (what: NewTabKind, beside?: { tabId: string; edge: 'right' | 'down' }): void =>
+  const createBeside = (what: NewTabKind, beside?: { tabId: string; edge: 'right' | 'down' }): void => {
+    const release = beside ? keepAnchor(beside.tabId) : () => {}
     run(
-      window.cockpit.invoke('tabs.create', beside ? { ...what, beside } : what).then((tab) => {
-        // null: a command entry that opens as an overlay after all (main decides); nothing to place.
-        if (tab) addPicked(tab)
-      })
+      window.cockpit
+        .invoke('tabs.create', beside ? { ...what, beside } : what)
+        .then((tab) => {
+          // null: a command entry that opens as an overlay after all (main decides); nothing to place.
+          if (tab) addPicked(tab)
+        })
+        .finally(release)
     )
+  }
   // Show Tab Beside… (palette): pick a tab; it goes beside the focused pane.
   const [besidePick, setBesidePick] = useState<{ edge: 'right' | 'down' } | null>(null)
   const besideItems = useMemo((): CommandInfo[] => {
     if (!besidePick) return []
+    // A tab group's members are left out, as in the tab menu's Split ▸: a tab is in a group or a split,
+    // never both, and moving one out of its group is its own menu's Ungroup or Split ▸.
     return mainTabs
-      .filter((t) => t.id !== state.activeId && isPaneKind(t.kind))
+      .filter((t) => t.id !== state.activeId && isPaneKind(t.kind) && !inStack(state.groups, t.id))
       .map((t) => ({ id: t.id, title: tabLabel(t, own.get(t.id)?.title, own.get(t.id)?.name), source: 'core' as const }))
   }, [besidePick, mainTabs, state.activeId, own])
 
@@ -1707,7 +1747,13 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
   useEffect(() => {
     const off = registerHandlers({
       ...mainSelectHandlers({
-        mainTabIds: () => mainTabsOf(stateRef.current).map((t) => t.id),
+        // One per strip tab: a group or split counts once and selects the member it stands for.
+        mainTabIds: () => {
+          const s = stateRef.current
+          const main = mainTabsOf(s)
+          const held = new Set(main.map((t) => t.id))
+          return stripTargets(stripRuns(main, s.groups), currentMembers(s.groups, s.activeId, s.lastFocus, (id) => held.has(id)))
+        },
         pick: pickTab,
         create: (kind) => actions.current.create(kind),
         takeMainKeys: () => takeMainKeys.current()
@@ -2087,10 +2133,14 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
           splitBlocked={splitBlocked}
           onSplit={openSplit}
           onShowBeside={(tabId, at, edge) => placeTab(tabId, at, edge, true)}
+          // Ungroup (a member's menu, the ▾ list): the tab becomes plain right after its old group or split
+          // and stays (or becomes) this view's selection with its keys: the person picked it.
           onMoveOut={(tabId) => {
             if (!allows.arrange) return
-            intents.current.set(tabId, 'leave')
-            void groupEdit(window.cockpit.invoke('groups.remove', { tabId }), tabId)
+            intents.current.set(tabId, 'stay')
+            void groupEdit(window.cockpit.invoke('groups.remove', { tabId }), tabId).then((r) => {
+              if (r.ok) pickTab(tabId)
+            })
           }}
           {...(access === 'owner' ? { onDock: (tabId: string) => dockTab(tabId, 'panel') } : {})}
         />
