@@ -348,7 +348,7 @@ test('a browser view on a split member: streams both panes and no other member; 
   }
 })
 
-test('the browser shows the split member, the desktop closes it whole or ungroups all: the browser stays on a live tab, keys off', async ({ cockpit }) => {
+test('the browser shows the split member while the desktop ungroups, regroups and closes it: the browser stays on a live tab; keys move to no other tab', async ({ cockpit }) => {
   test.setTimeout(150_000)
   const { page } = cockpit
   const { a, b, c, d, gid } = await fixture(cockpit)
@@ -363,12 +363,12 @@ test('the browser shows the split member, the desktop closes it whole or ungroup
     await expectKeysOff(web, 'u', [a, b])
     await live(page, web, a, 'ua')
     await live(page, web, b, 'ub')
-    // Group the watched plain split again from the desktop: still shown.
+    // Group the watched plain split again from the desktop: the same panes stay on screen, and keep the keys.
     const sid = groupOfTab(await groupsOf(page), a)!.id
     await focusPane(web, b)
     expect(await invoke(page, 'groups.stack', { group: sid, with: c })).toMatchObject({ ok: true })
     await expectShown(web, [a, b])
-    await expectKeysOff(web, 'g', [a, b])
+    await expectKeysIn(web, b, 'g')
     await live(page, web, b, 'gb')
     // Close both panes from the desktop while the browser has the keys in one.
     const g2 = groupOfTab(await groupsOf(page), c)!.id
