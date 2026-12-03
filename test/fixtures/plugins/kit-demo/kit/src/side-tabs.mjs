@@ -2,8 +2,9 @@
 // (makePage keeps it, from the { type: 'cc-kit.tab' } a click posts here) or the page's pick (a draft opens Reply).
 // Under 700 px the bar sits at the bottom and a chosen tab opens full height with "← Back" (cc-kit.css).
 //
-// Drawer mode (`drawer: true`, the mail window's Ask / Notes / Reply): closed at mount, 380 px fixed over the right
-// edge when open (full width under 700 px), so the document under it never reflows; a ✕ in the tab bar closes it.
+// Drawer mode (`drawer: true`, the mail window's Ask / Notes / Reply): closed at mount, 380 px fixed at the right edge
+// when open (full width under 700 px); the root gets `cc-kit-drawer-pushed` while it is open, so the page's column
+// reflows beside it (cc-kit.css); a ✕ in the tab bar closes it.
 // It opens only from the page's code (the host's Ask button through connect()'s `drawer` handler, the selection
 // menu's Ask about this). The tab it opens on is the remembered last used one; whether it is open is never
 // remembered (each view, each window starts closed).
@@ -47,6 +48,8 @@ export function mountSideTabs(container, opts = {}) {
     open = on
     show(el, on)
     toggleClass(el, 'cc-kit-drawer-open', on)
+    // The page's column moves aside for it (wider than 700 px): the document reflows beside the drawer, never under it.
+    if (doc.documentElement) toggleClass(doc.documentElement, 'cc-kit-drawer-pushed', on)
     if (typeof opts.onOpenChange === 'function') opts.onOpenChange(on, byUser)
   }
   for (const t of tabs) {
@@ -107,6 +110,7 @@ export function mountSideTabs(container, opts = {}) {
     },
     destroy() {
       for (const o of offs.splice(0)) o()
+      if (drawer && open && doc.documentElement) toggleClass(doc.documentElement, 'cc-kit-drawer-pushed', false)
       if (el.parentNode) el.parentNode.removeChild(el)
     },
   }

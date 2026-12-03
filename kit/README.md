@@ -140,7 +140,8 @@ ccKit.mountSelectionMenu(doc: RenderedDocument, opts: {
   actions?: Array<{ id: string; label: string; run(sel: KitSelection): void }>   // the plugin's own, after the three
   doc?: Document; panel?: CcPanel
 }): Mounted
-  // A small menu above the selection inside doc.root (mouse and touch: follows selectionchange). An item runs on its
+  // A small row above the selection inside doc.root (mouse and touch: follows selectionchange): "✦ Ask about this",
+  // "✎ Note", "→ Discuss" (the icons aria-hidden: the names are the words). An item runs on its
   // click only; an item shows only when the copy may write and its API member exists, and with no item the menu
   // never shows. Discuss sends nothing: core's popover does, on the person's Send. The app may still refuse to open
   // the popover after the note was added (a cooldown, too many opens a minute, not the top overlay): the note stays,
@@ -148,30 +149,43 @@ ccKit.mountSelectionMenu(doc: RenderedDocument, opts: {
 
 ccKit.mountNotes(container: HTMLElement, opts: {
   canWrite: boolean                   // owner and write guests; a read guest's list has no edit, add or remove controls
-  rendered?: RenderedDocument         // marks the notes in it and focuses one on a click of its quote
+  word?: string                       // 'mail', 'issue' (default 'document'): the empty state and the foot field name it
+  access?: 'owner' | 'write' | 'read' // the viewer (init.access): a card says "You" for the viewer's own notes
+  person?: string                     // a write guest's own name, so its notes read "You" too
+  rendered?: RenderedDocument         // marks the notes in it (amber) and shows one on a click of its card
   onFocus?(note: OverlayNote): void
   onCount?(n: number): void           // the number of notes, at mount and whenever it changes ("Ask · 2 notes")
   doc?: Document; panel?: CcPanel     // uses panel.notes
 }): Mounted & {
   compose(sel: KitSelection): void    // opens a new note for the selection in the list; its Save click calls notes.add
   noteAt(sel: KitSelection, rect?: DOMRect): void
-    // the note box under the selection (fixed, kept on screen): its quote, a field, Add (click or Enter) and Cancel.
-    // Add calls notes.add with the text typed, or '' (listed as "(no text)"); the box closes once the app has the note,
+    // the note box under the selection (fixed, kept on screen): its quote, a field, "Goes to Claude with Discuss",
+    // Cancel and Add note (click or Enter). Add note calls notes.add with the text typed, or '' (listed as "(no
+    // text)"); the box closes once the app has the note, with the toast "Note added · it goes to Claude with Discuss",
     // and a refusal shows in the box with the text kept. Cancel or a press outside closes it (Esc closes the whole
     // window: the app takes it before the page).
   hasNoteAt(sel: KitSelection): boolean   // a note whose quote locates at exactly sel's start and end
   state(): NotesState | null
 }
-  // "Notes N", each "1. «quote» text — by guest Ann" with Edit / ✕; listens to notes.onChange; a refused write shows its error.
+  // The mock-up's Notes tab: cards (the quote on an amber rule, the text, who wrote it: noteByline), or the empty
+  // state "Notes go to Claude with Discuss. To note a part, select it in the <word> and pick Note." A click on a card
+  // with a quote scrolls to its text and flashes it. Edit and Remove sit in the card's ⋯ menu ("Note actions": on
+  // hover, on focus, always on a touch screen). At the foot (canWrite): "A note on the whole <word>…" and Add note
+  // (or Enter): notes.add({ quote: '', anchor: null, text }), cleared once the app has it. In a side tab the Notes
+  // take the tab's whole height, the foot at the bottom. Listens to notes.onChange; a refused write shows its error.
 
+ccKit.noteByline(author: NoteAuthor, me?: { access?, person? }): string   // 'You', 'The owner', 'Ann (guest)',
+                                                                           // 'A guest', 'Added by the plugin'
 ccKit.authorLabel(author: NoteAuthor): string   // 'by the owner', 'by guest Ann', 'by a guest', 'added by the plugin'
+ccKit.toast(text: string, opts?: { doc?: Document; ms?: number }): void   // a notice at the foot, one at a time
 
 ccKit.mountGlobalNote(container: HTMLElement, opts: {
   canWrite: boolean
   saveMs?: number                     // default 500: notes.setGlobal this long after the last keystroke (and on blur)
   doc?: Document; panel?: CcPanel
 }): Mounted
-  // "+ Note for Claude (optional)": folded while empty; a read guest sees the text only.
+  // "+ Note for Claude (optional)": folded while empty; a read guest sees the text only. The mail window does not use
+  // it (the mock-up has Notes' own field instead); kept for pages that do.
 
 ccKit.mountAsk(container: HTMLElement, opts: {
   word?: string                       // the document's kind, 'mail' or 'issue' (default 'document'): the empty state,
@@ -203,8 +217,9 @@ ccKit.markdownTree(text: string): MarkdownNode                         // the ed
 ccKit.mountSideTabs(container: HTMLElement, opts: {
   tabs: Array<{ id: string; label: string; panel: HTMLElement }>   // ids /^[a-z][a-z0-9-]{0,39}$/, e.g. 'details', 'ask', 'reply'
   selected?: string                   // default the first tab; pass init.tab (D7) or 'reply' when a draft waits
-  drawer?: boolean                    // the drawer (kit 0.2.0): closed at mount, 380 px fixed over the right edge
-                                      // (full width under 700 px), the document under it never reflows, a ✕ in its
+  drawer?: boolean                    // the drawer (kit 0.2.0): closed at mount, 380 px fixed at the right edge
+                                      // (full width under 700 px); while open the root has cc-kit-drawer-pushed and
+                                      // the page's column reflows beside it (wider than 700 px), a ✕ in its
                                       // tab bar; the open state is never remembered, the last used tab is
   onSelect?(id: string, byUser: boolean): void
   onOpenChange?(open: boolean, byUser: boolean): void   // drawer only; byUser: its ✕

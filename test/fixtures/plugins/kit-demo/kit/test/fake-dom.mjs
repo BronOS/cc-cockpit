@@ -113,7 +113,19 @@ class Fragment extends Node {
   }
 }
 
+/** Whether element `e` matches a plain selector list: tag names and `.class` only (what the kit's closest() asks). */
+const matches = (e, selector) =>
+  selector.split(',').some((part) => {
+    const s = part.trim()
+    if (s.startsWith('.')) return (e.getAttribute('class') || '').split(' ').includes(s.slice(1))
+    return e.nodeName === s.toUpperCase()
+  })
+
 class Element extends Node {
+  closest(selector) {
+    for (let n = this; n && n.nodeType === 1; n = n.parentNode) if (matches(n, selector)) return n
+    return null
+  }
   constructor(doc, tag) {
     super(doc)
     this.nodeType = 1
@@ -235,6 +247,8 @@ export class FakeDocument extends Node {
     this.nodeType = 9
     this.markupWrites = []
     this.body = new Element(this, 'body')
+    // The root, for its classes only: body is not put under it, so events still stop at body as before.
+    this.documentElement = new Element(this, 'html')
     this.selection = null
     this.defaultView = { innerWidth: 1000, innerHeight: 800 }
     if (highlights) {
@@ -279,7 +293,17 @@ export function* all(root) {
 export const byTag = (root, tag) => [...all(root)].filter((e) => e.nodeName === tag.toUpperCase())
 
 /** The buttons under `root` whose text is `label`. */
-export const button = (root, label) => byTag(root, 'button').find((b) => b.textContent === label)
+/** A button's name as a screen reader reads it: its text without aria-hidden parts (an icon). */
+export const labelOf = (b) => {
+  let t = ''
+  const walk = (n) => {
+    if (n.nodeType === 3) t += n.nodeValue
+    else if (n.nodeType === 1 && n.getAttribute('aria-hidden') !== 'true') n.childNodes.forEach(walk)
+  }
+  walk(b)
+  return t
+}
+export const button = (root, label) => byTag(root, 'button').find((b) => labelOf(b) === label)
 
 /** A fake parsed document (what DOMParser gives): `body` with children from h(). */
 export function parsed(doc, ...children) {

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { FakeDocument, all, byTag, button, el, fakePanel, flush, parsed } from './fake-dom.mjs'
+import { FakeDocument, all, byTag, button, el, fakePanel, flush, labelOf, parsed } from './fake-dom.mjs'
 import * as kit from '../src/index.mjs'
 
 /** The first element under root whose class list has `name`. */
@@ -114,7 +114,8 @@ test('no component sends, posts or opens without a click', async () => {
     assert.deepEqual(m.panel.calls.at(-1), ['post', { type: 'cc-kit.tab', tab: 'ask' }])
     button(m.error.el, 'Try again').click()
     assert.deepEqual(m.panel.calls.at(-1), ['post', { type: 'cc-kit.retry' }])
-    button(m.notes.el, '✕').click()
+    button(m.notes.el, '⋯').click()
+    button(m.notes.el, 'Remove').click()
     assert.deepEqual(m.panel.calls.at(-1), ['notes.remove', 'n1'])
     assert.deepEqual(opened, [])
   } finally {
@@ -306,6 +307,7 @@ test('S-10: a note being edited keeps what was typed when the notes change anywh
   doc.body.appendChild(root)
   const notes = kit.mountNotes(root, { doc, panel, canWrite: true })
   await flush()
+  button(notes.el, '⋯').click()
   button(notes.el, 'Edit').click()
   const box = byTag(notes.el, 'textarea')[0]
   assert.equal(box.value, 'saved text')
@@ -317,15 +319,16 @@ test('S-10: a note being edited keeps what was typed when the notes change anywh
   await flush()
   const after = byTag(notes.el, 'textarea')[0]
   assert.equal(after.value, 'what the owner is typing')
-  assert.match(notes.el.textContent, /by guest Ann/)
+  assert.match(notes.el.textContent, /Ann \(guest\)/)
   button(notes.el, 'Save').click()
   await flush()
   assert.deepEqual(panel.calls.filter((c) => c[0] === 'notes.change'), [['notes.change', 'n1', { text: 'what the owner is typing' }]])
   // The note gone elsewhere ends the edit.
+  button(notes.el, '⋯').click()
   button(notes.el, 'Edit').click()
   panel.pushNotes({ global: '', notes: [two], rev: 3 })
   await flush()
-  assert.equal(byTag(notes.el, 'textarea').length, 0)
+  assert.equal(byTag(notes.el, 'textarea').length, 1, 'the edit box went; only the foot field is left')
   notes.destroy()
 })
 
@@ -518,7 +521,7 @@ async function mountMail({ access = 'owner', panel = fakePanel(), doc = new Fake
   const askPane = doc.createElement('div')
   const notesPane = doc.createElement('div')
   const ask = canWrite ? kit.mountAsk(askPane, { doc, panel, canContinue: access === 'owner' }) : { el: null }
-  const notes = kit.mountNotes(notesPane, { doc, panel, canWrite, rendered })
+  const notes = kit.mountNotes(notesPane, { doc, panel, canWrite, rendered, access })
   const list = []
   if (ask.el) list.push({ id: 'ask', label: 'Ask', panel: askPane })
   list.push({ id: 'notes', label: 'Notes', panel: notesPane })
@@ -555,7 +558,7 @@ function select(m, start, end) {
   m.doc.dispatch('selectionchange')
 }
 
-const items = (m) => byTag(m.menu.el, 'button').map((b) => b.textContent)
+const items = (m) => byTag(m.menu.el, 'button').map((b) => labelOf(b))
 const callsOf = (panel, name) => panel.calls.filter((c) => c[0] === name)
 // 'Thanks for the quick reply. Thanks again.': 0-6 is the first "Thanks", 28-34 the second.
 const FIRST = [0, 6]
@@ -622,6 +625,19 @@ test('drawer: opens on Ask about this, on Ask with the quote; Note leaves it shu
   assert.ok(m.ask.el.textContent.includes('“Thanks”'), 'the quote chip above the input')
 })
 
+test('drawer: while it is open the root has cc-kit-drawer-pushed (the column reflows beside it); closing or destroy takes it off', async () => {
+  const m = await mountMail()
+  const pushed = () => (m.doc.documentElement.getAttribute('class') || '').split(' ').includes('cc-kit-drawer-pushed')
+  assert.equal(pushed(), false)
+  m.drawer.open('notes')
+  assert.equal(pushed(), true)
+  m.drawer.close()
+  assert.equal(pushed(), false)
+  m.drawer.open()
+  m.drawer.destroy()
+  assert.equal(pushed(), false)
+})
+
 test('drawer: its ✕ closes it', async () => {
   const m = await mountMail()
   m.drawer.open()
@@ -669,7 +685,7 @@ test("Note: notes.add gets the selection's quote and anchor; the noted text is h
   assert.ok(box, 'the box under the selection')
   assert.equal(box.style.top, '128px', 'under the selection (its bottom plus the gap)')
   byTag(box, 'textarea')[0].value = 'which one?'
-  button(box, 'Add').click()
+  button(box, 'Add note').click()
   await flush()
   const [, added] = callsOf(m.panel, 'notes.add')[0]
   assert.equal(added.quote, 'Thanks')
@@ -717,7 +733,7 @@ test('the note box keeps the text and shows the refusal when the app refuses the
   button(m.menu.el, 'Note').click()
   const box = byTag(m.doc.body, 'div').find((d) => d.getAttribute('class') === 'cc-kit-notebox')
   byTag(box, 'textarea')[0].value = 'kept'
-  button(box, 'Add').click()
+  button(box, 'Add note').click()
   await flush()
   assert.ok(box.parentNode, 'still open')
   assert.equal(byTag(box, 'textarea')[0].value, 'kept')
@@ -810,10 +826,103 @@ test('a click on a note flashes its text; destroy takes the document\'s highligh
   // A browser with no CSS custom highlights: the notes are located, listed, nothing drawn, nothing thrown.
   const plain = await mountMail({ doc: new FakeDocument({ highlights: false }) })
   plain.panel.pushNotes({ global: '', notes: [{ id: 'n1', quote, anchor, text: 't', rev: 1, author: { access: 'owner' } }], rev: 1 })
-  assert.ok(plain.notes.el.textContent.includes('«Thanks»'))
+  assert.ok(plain.notes.el.textContent.includes('Thanks'))
   assert.equal(kit.focusNote(plain.rendered, 'n1'), true, 'it still scrolls to the text')
 })
 
+
+test('Notes as the mock-up: cards (quote, text, who), the empty state, a ⋯ menu with Edit and Remove, a card click shows the text', async () => {
+  const m = await mountMail()
+  const empty = [...all(m.notes.el)].find((e) => e.getAttribute && e.getAttribute('class') === 'cc-kit-notes-empty')
+  assert.equal(empty.textContent, 'Notes go to Claude with Discuss. To note a part, select it in the document and pick Note.')
+  assert.equal(empty.hidden, false)
+  assert.equal(byTag(m.notes.el, 'h3').length, 0, 'no heading: the tab says Notes')
+  const { quote, anchor } = kit.makeAnchor(m.rendered.text(), ...FIRST)
+  m.panel.pushNotes({
+    global: '',
+    notes: [
+      { id: 'n1', quote, anchor, text: 'mine', rev: 1, author: { access: 'owner' } },
+      { id: 'n2', quote: '', anchor: null, text: 'on the whole mail', rev: 1, author: { access: 'write', person: 'Ann' } },
+    ],
+    rev: 1,
+  })
+  assert.equal(empty.hidden, true)
+  const cards = [...all(m.notes.el)].filter((e) => e.getAttribute && /(^| )cc-kit-note( |$)/.test(e.getAttribute('class') || ''))
+  assert.equal(cards.length, 2)
+  assert.deepEqual(cards.map((c) => labelOf(c)), ['ThanksmineYou⋯', 'on the whole mailAnn (guest)⋯'], 'no numbers; who wrote it')
+  // The ⋯ menu: closed until asked, Edit and Remove inside; a press outside closes it.
+  assert.equal(button(cards[0], 'Edit'), undefined)
+  button(cards[0], '⋯').click()
+  assert.ok(button(m.notes.el, 'Edit') && button(m.notes.el, 'Remove'))
+  m.doc.dispatch('mousedown', { target: m.doc.body })
+  assert.equal(button(m.notes.el, 'Edit'), undefined)
+  // A click on the card (not on its controls) scrolls to the text and flashes it; a note with no quote has no place.
+  const card = [...all(m.notes.el)].find((e) => e.getAttribute && e.getAttribute('data-note') === 'n1')
+  byTag(card, 'div').find((d) => d.getAttribute('class') === 'cc-kit-note-text').dispatch('click')
+  assert.deepEqual(m.doc.highlighted('cc-kit-note-flash'), ['Thanks'])
+})
+
+test('the byline: You for your own notes, else the owner, the guest by name, the plugin', () => {
+  const owner = { access: 'owner' }
+  const ann = { access: 'write', person: 'Ann' }
+  assert.equal(kit.noteByline(owner, { access: 'owner' }), 'You')
+  assert.equal(kit.noteByline(ann, { access: 'owner' }), 'Ann (guest)')
+  assert.equal(kit.noteByline(owner, { access: 'write', person: 'Ann' }), 'The owner')
+  assert.equal(kit.noteByline(ann, { access: 'write', person: 'Ann' }), 'You')
+  assert.equal(kit.noteByline(ann, { access: 'write', person: 'Bob' }), 'Ann (guest)')
+  assert.equal(kit.noteByline({ access: 'write' }, { access: 'owner' }), 'A guest')
+  assert.equal(kit.noteByline({ plugin: true }, { access: 'owner' }), 'Added by the plugin')
+})
+
+test('the field at the foot of Notes adds a note on the whole document; a refusal keeps the text; a read view has no field', async () => {
+  const doc = new FakeDocument()
+  const panel = fakePanel()
+  const root = doc.createElement('div')
+  doc.body.appendChild(root)
+  const notes = kit.mountNotes(root, { doc, panel, canWrite: true, word: 'issue', access: 'owner' })
+  await flush()
+  const [field] = byTag(notes.el, 'textarea')
+  assert.equal(field.getAttribute('placeholder'), 'A note on the whole issue…')
+  assert.match(notes.el.textContent, /select it in the issue and pick Note\./)
+  field.value = 'check the date'
+  button(notes.el, 'Add note').click()
+  await flush()
+  assert.deepEqual(panel.calls.filter((c) => c[0] === 'notes.add').at(-1), ['notes.add', { quote: '', anchor: null, text: 'check the date' }])
+  assert.equal(field.value, '', 'cleared once the app has it')
+  field.value = 'by Enter'
+  field.dispatch('keydown', { key: 'Enter' })
+  await flush()
+  assert.equal(panel.calls.filter((c) => c[0] === 'notes.add').at(-1)[1].text, 'by Enter')
+  panel.notes.add = () => Promise.reject(new Error('Notes: at most 200 notes'))
+  field.value = 'kept'
+  button(notes.el, 'Add note').click()
+  await flush()
+  assert.equal(field.value, 'kept')
+  assert.match(notes.el.textContent, /at most 200 notes/)
+  notes.destroy()
+  const read = kit.mountNotes(root, { doc, panel: fakePanel(), canWrite: false })
+  await flush()
+  assert.equal(byTag(read.el, 'textarea').length + byTag(read.el, 'button').length, 0)
+  read.destroy()
+})
+
+test('the note box and the selection menu as the mock-up: amber quote, hint, Add note, a toast; icons that are not the names', async () => {
+  const m = await mountMail()
+  select(m, ...SECOND)
+  const named = byTag(m.menu.el, 'button')
+  assert.deepEqual(named.map((b) => b.textContent), ['✦Ask about this', '✎Note', '→Discuss'])
+  for (const b of named) assert.equal(byTag(b, 'span')[0].getAttribute('aria-hidden'), 'true', 'the icon is not read out')
+  button(m.menu.el, 'Note').click()
+  const box = byTag(m.doc.body, 'div').find((d) => d.getAttribute('class') === 'cc-kit-notebox')
+  assert.equal(byTag(box, 'div').find((d) => d.getAttribute('class') === 'cc-kit-note-q').textContent, '“Thanks”')
+  assert.equal(byTag(box, 'textarea')[0].getAttribute('placeholder'), 'Your note on this part… (Enter to add)')
+  assert.match(box.textContent, /Goes to Claude with Discuss/)
+  button(box, 'Add note').click()
+  await flush()
+  const shown = byTag(m.doc.body, 'div').find((d) => d.getAttribute('class') === 'cc-kit-toast')
+  assert.equal(shown.textContent, 'Note added · it goes to Claude with Discuss')
+  assert.equal(shown.getAttribute('role'), 'status')
+})
 
 test('drawer: the Ask button reopens it on the tab the person last chose, not on the one Ask about this selected', async () => {
   const m = await mountMail()
