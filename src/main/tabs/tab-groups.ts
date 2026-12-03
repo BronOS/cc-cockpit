@@ -647,6 +647,15 @@ export class TabGroups {
     }
   }
 
+  /** Whether `tabId` is a pane of a split (not a tab group's member) now, in any project. Read before `tabClosed`. */
+  splitPaneOf(tabId: string): boolean {
+    for (const state of this.projects.values()) {
+      const g = groupOf(state.groups, tabId)
+      if (g) return !isStack(g)
+    }
+    return false
+  }
+
   /**
    * The panes the closed `tabId` left behind (reading order; one tab when its group dissolved), when
    * it was the last tab `tabClosed` removed from a group; undefined otherwise (a plain tab, or another
