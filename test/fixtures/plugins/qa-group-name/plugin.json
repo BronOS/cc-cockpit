@@ -1,0 +1,8 @@
+{
+  "id": "test.qagroupname",
+  "name": "QA group name",
+  "version": "1.0.0",
+  "api": 1,
+  "main": "host.js",
+  "contributes": { "commands": [{ "id": "open", "title": "QA group name: open a shell into the anchor with a group name" }] }
+}
