@@ -137,6 +137,15 @@ export function memberGoneNext(groups: readonly TabGroup[], order: readonly stri
   return stackNext(groups, tabId, open)
 }
 
+/**
+ * Whether two tabs tile together in `groups`: panes of one split, or of one tab group's split member. A
+ * pane chosen on older groups (a remembered one) is shown only if it still tiles with main's pick.
+ */
+export function sameTiling(groups: readonly TabGroup[], a: string, b: string): boolean {
+  const x = tilingOf(groups, a)
+  return x !== undefined && x.key === tilingOf(groups, b)?.key
+}
+
 /** The node id of the tab group's split member `tabId` is a pane of, if it is one. */
 export function splitMemberIdOf(groups: readonly TabGroup[], tabId: string): string | undefined {
   const ref = memberOf(groups, tabId)

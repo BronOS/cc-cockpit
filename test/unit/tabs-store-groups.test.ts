@@ -618,6 +618,13 @@ describe('tab groups with a split member', () => {
     expect(run([{ type: 'groups', snapshot: alone, intent: { z: 'leave' } }], lastOther())).toMatchObject({ activeId: 'y', keysOff: false })
   })
 
+  it('a remembered pane no longer beside main’s pick in the snapshot (the split gone meanwhile): main’s pick', () => {
+    const plain = snap(2, ['x', 'y'], [])
+    expect(run([{ type: 'groups', snapshot: plain, intent: { z: 'leave' } }], lastOther())).toMatchObject({ activeId: 'x', keysOff: false })
+    const snapFirst = run([{ type: 'groups', snapshot: plain }, { type: 'closed', tabId: 'z' }], lastOther())
+    expect(run([{ type: 'exitFocus', tabId: 'x', closed: 'z' }], snapFirst)).toMatchObject({ activeId: 'x', keysOff: false })
+  })
+
   it('the own exit of the only other member: main names the first pane, this view the one last used', () => {
     const closeFirst = run([{ type: 'closed', tabId: 'z' }], lastOther())
     expect(closeFirst).toMatchObject({ activeId: 'x', keysOff: true })
