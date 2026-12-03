@@ -820,8 +820,8 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
   // Pane mode of a strip drag (TabBar): the edge zone under the pointer, previewed in the area.
   const [paneDrop, setPaneDrop] = useState<PaneDrop | null>(null)
   const paneDropRef = useRef<PaneDrop | null>(null)
-  // `header`: a pane dragged by its header bar (SplitArea) rather than a strip tab: a pane of a split may
-  // drop within its own split, or out of it onto another pane as a tab drop does.
+  // `header`: a pane dragged by its header bar (SplitArea) rather than a strip tab: it rearranges the
+  // panes shown with it, its own split or split member (headerDropAllowed).
   const dragToPane = (tabId: string, point: { x: number; y: number } | null, header = false): void => {
     let next: PaneDrop | null = null
     const s = stateRef.current
@@ -839,8 +839,8 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
     paneDropRef.current = null
     setPaneDrop(null)
     if (!d) return
-    // A header's pane keeps the keys only if it had them (its press picked it, so it normally does);
-    // a strip tab dropped is the person's pick of it.
+    // A header's pane keeps the keys only if it had them (its press picks nothing: a drag of another pane
+    // leaves the keys, or their absence, where they were); a strip tab dropped is the person's pick of it.
     const s = stateRef.current
     placeTab(tabId, d.at, d.edge, !header || (s.activeId === tabId && !s.keysOff))
   }
