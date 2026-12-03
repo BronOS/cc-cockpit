@@ -539,7 +539,15 @@ function PaneHeader(props: {
   const by = openedByLine(tab)
   const marks = pageTabMarks(tab)
   return (
-    <div className="pane-header" data-pane-header="" data-focused={props.focused || undefined} {...props.drag} {...(props.drag ? { style: { cursor: 'grab' } } : {})}>
+    <div
+      className="pane-header"
+      data-pane-header=""
+      data-focused={props.focused || undefined}
+      {...props.drag}
+      // A drag must not select the header's text (the next press on a selection starts the browser's own
+      // drag of it, a native dragstart and a pointercancel, so no drop zone).
+      {...(props.drag ? { style: { cursor: 'grab', userSelect: 'none' }, draggable: false, onDragStart: (e: React.DragEvent) => e.preventDefault() } : {})}
+    >
       {detail && <StatusDot status={detail.status} {...(detail.tool ? { tool: detail.tool } : {})} />}
       {tab.kind === 'shell' && <ShellGlyph size={12} className="tab-kind" />}
       {tab.kind === 'command' && <CommandGlyph size={12} className="tab-kind" />}
