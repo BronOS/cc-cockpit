@@ -995,6 +995,12 @@ export function TabBar(props: {
           onClick={(e) => {
             // Else the window's click listener closes the list this opens.
             e.stopPropagation()
+            // With a row's menu open, a click here closes that menu only, as a click on a row does.
+            if (menu?.fromRow) {
+              setMenu(null)
+              setSub(null)
+              return
+            }
             // detail 0: Enter or Space on the button, not a pointer.
             toggleList(group.id, e.currentTarget, e.detail === 0)
           }}
@@ -1734,11 +1740,14 @@ export function TabBar(props: {
               }
               // A row's ✕: the list stays open, but this row goes, so the keys move to the next row (else the one
               // before, else the group's ▾), not to <body> with the row.
-              const focusAfterClose = (el: HTMLElement): void => {
+              // A heading's ✕ takes its panes' rows too, so the keys skip them (`goes`: that split's node id).
+              const focusAfterClose = (el: HTMLElement, goes?: string): void => {
                 const here = el.closest('.member-row')
-                const near = [here?.nextElementSibling, here?.previousElementSibling].find(
-                  (x): x is HTMLElement => x instanceof HTMLElement && x.classList.contains('member-row')
-                )
+                const row = (x: Element | null | undefined): x is HTMLElement =>
+                  x instanceof HTMLElement && x.classList.contains('member-row') && (goes === undefined || x.dataset.inSplit !== goes)
+                let next = here?.nextElementSibling
+                while (next && !row(next) && next.classList.contains('member-row')) next = next.nextElementSibling
+                const near = [next, here?.previousElementSibling].find(row)
                 const caret = el.ownerDocument.querySelector<HTMLElement>(`[data-group-caret="${CSS.escape(listGroup.id)}"]`)
                 ;(near ?? caret)?.focus()
               }
@@ -1756,7 +1765,7 @@ export function TabBar(props: {
                   close()
                 }
               }
-              const closeButton = (label: string, close: (() => void) | undefined): React.JSX.Element =>
+              const closeButton = (label: string, close: (() => void) | undefined, goes?: string): React.JSX.Element =>
                 close ? (
                   <button
                     type="button"
@@ -1767,7 +1776,7 @@ export function TabBar(props: {
                       // Its own click only: bubbling to the row would pick (show) what it is closing.
                       e.stopPropagation()
                       if (closesMenuOnly(e)) return
-                      focusAfterClose(e.currentTarget)
+                      focusAfterClose(e.currentTarget, goes)
                       close()
                     }}
                   >
@@ -1811,7 +1820,7 @@ export function TabBar(props: {
                     </span>
                     <span className="member-name">Split</span>
                     <span className="member-status">{row.current && <span className="member-current">{now}</span>}</span>
-                    {closeButton(`split ${row.label}`, close)}
+                    {closeButton(`split ${row.label}`, close, node)}
                   </div>
                 )
               }
@@ -1823,8 +1832,9 @@ export function TabBar(props: {
               const pick = (): void => props.onSelect(row.tabId)
               const menuOf = (el: HTMLElement): void => openRowMenu(row.tabId, el)
               const close = controls.closeButton ? (): void => props.onClose(row.tabId) : undefined
-              // A pane under a heading is the split's focused pane when it is the current one.
-              const word = row.inSplit !== undefined ? 'focused' : now
+              // A pane under a heading says "focused" when it has this view's keys; keys-off (nothing focused here:
+              // TabBar gets no activeId then) it is only the shown member's current pane, so "shown".
+              const word = row.inSplit !== undefined && activeId === row.tabId ? 'focused' : now
               return (
                 <div
                   key={row.tabId}

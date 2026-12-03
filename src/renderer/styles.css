@@ -2370,8 +2370,9 @@ body.shell-dragging .page-tab-frame {
 }
 /* A tab group's split member in the ▾ list: its "◫ Split" heading, then its panes' rows indented under it, so the
    shape says which rows belong to the split (not a shade). */
-.member-row.member-split-heading .member-name {
-  font-weight: 600;
+/* The heading of the shown split is bold, as a shown tab member's row is: weight, not only the word or a shade. */
+.member-row.member-split-heading.current-split .member-name {
+  font-weight: 700;
 }
 .member-row.member-pane {
   padding-left: 27px;
