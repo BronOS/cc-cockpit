@@ -13,6 +13,10 @@
       {
         "id": "fail",
         "title": "Kit demo: Open failing"
+      },
+      {
+        "id": "tall",
+        "title": "Kit demo: Open a tall original"
       }
     ]
   },
