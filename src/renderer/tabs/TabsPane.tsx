@@ -36,6 +36,7 @@ import type { TabToggleCatalog } from '../../shared/tab-toggles'
 import { groupOf, isPaneKind, isSplitMember, isStack, leavesOf, memberOf, membersOf, rectsOf, type GroupsSnapshot, type PaneEdge, type StackIntent, type TabGroup } from '../../shared/tab-groups'
 import { autoZoomed, cellEstimate, dragMinShare, edgePreview, edgeZone, equalizeSplits, paneSizeIn, splitFits, splitMemberById, tilingOf, type Size } from './pane-layout'
 import { paneAtPoint } from './SplitArea'
+import { splitTargets } from './tab-menu'
 import { activeTabHandlers, HeldChordKeys, inGroupHandlers, paneCommandHandlers, refusalText, splitCapRefusal, TOO_SMALL_TO_SPLIT, type NewTabKind } from './pane-commands'
 import { SplitArea, type PaneDrop } from './SplitArea'
 import { lastSplitChoice, NewPaneMenu, rememberSplitChoice, type NewPaneChoice, type SplitMenu } from './NewPaneMenu'
@@ -856,15 +857,15 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
    * A split member's ▾ row: the pane last focused in it in this view (a page-only memory, kept by node
    * id), else its first; the same pane an own close onto that member lands on.
    */
-  const memberPane = (groupId: string, memberId: string): string | undefined => {
+  const memberPane = (memberId: string, groupId?: string): string | undefined => {
     const m = splitMemberById(state.groups, memberId)
-    if (!m || m.group.id !== groupId) return undefined
+    if (!m || (groupId !== undefined && m.group.id !== groupId)) return undefined
     const open = (id: string): boolean => state.tabs.some((t) => t.id === id)
     const first = leavesOf(m.member).find(open)
     return first === undefined ? undefined : rememberedPane(state.groups, state.lastFocus, first, open)
   }
   const selectMember = (groupId: string, memberId: string): void => {
-    const pane = memberPane(groupId, memberId)
+    const pane = memberPane(memberId, groupId)
     if (pane !== undefined) pickTab(pane)
   }
   /**
@@ -1024,14 +1025,9 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
   const [besidePick, setBesidePick] = useState<{ edge: 'right' | 'down' } | null>(null)
   const besideItems = useMemo((): CommandInfo[] => {
     if (!besidePick) return []
-    // As the tab menu's Split ▸ lists them: any other tab, a tab group's member included (it moves in;
-    // a sibling member and the focused one become one split member in place), except the panes of the
-    // focused pane's own split member, which are beside it already.
-    const at = state.activeId === null ? undefined : memberOf(state.groups, state.activeId)
-    const same = at && isStack(at.group) && isSplitMember(at.member) ? new Set(leavesOf(at.member)) : new Set<string>()
-    return mainTabs
-      .filter((t) => t.id !== state.activeId && isPaneKind(t.kind) && !same.has(t.id))
-      .map((t) => ({ id: t.id, title: tabLabel(t, own.get(t.id)?.title, own.get(t.id)?.name), source: 'core' as const }))
+    // The tab menu's Split ▸ list from the focused pane (one rule for both).
+    if (state.activeId === null) return []
+    return splitTargets(state.activeId, mainTabs, state.groups).map((t) => ({ id: t.id, title: tabLabel(t, own.get(t.id)?.title, own.get(t.id)?.name), source: 'core' as const }))
   }, [besidePick, mainTabs, state.activeId, state.groups, own])
 
   // The strip's "+": main shows the project picker, or focuses the one already open.
@@ -2183,6 +2179,7 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
           onEqualizeGroup={(groupId) => equalizeGroup(groupId)}
           onEqualizeMember={equalizeGroup}
           onSelectMember={selectMember}
+          rememberedPane={(memberId) => memberPane(memberId)}
           onCloseMember={closeGroup}
           onUngroupSplit={ungroupSplit}
           onUngroup={ungroup}

@@ -284,8 +284,8 @@ export function TabBar(props: {
   onSelectMember: (groupId: string, memberId: string) => void
   /** A split member's row › Equalize: that split's panes get even shares. */
   onEqualizeMember: (groupId: string, memberId: string) => void
-  /** A split member's last focused pane in this view (a row menu's Split ▸ places beside it). Absent: its shown or first pane. */
-  rememberedPane?: (memberId: string) => string | undefined
+  /** A split member's last focused pane in this view (a row menu's Split ▸ places beside it). Undefined: its shown or first pane. */
+  rememberedPane: (memberId: string) => string | undefined
   /** Pane mode of a drag: the pointer over the terminal area (null: left it, or cancelled). */
   onPaneDrag: (tabId: string, point: { x: number; y: number } | null) => void
   /** Released in pane mode: place the tab at the previewed edge, if any. */
@@ -1730,7 +1730,7 @@ export function TabBar(props: {
                 split ? props.onSelectMember(listGroup.id, split.node) : props.onSelect(row.tabId)
               // The member's last focused pane in this view (TabsPane remembers it), else its shown one, else its first.
               const anchorOf = (s: { node: string; panes: string[] }): string => {
-                const kept = props.rememberedPane?.(s.node)
+                const kept = props.rememberedPane(s.node)
                 if (kept !== undefined && s.panes.includes(kept)) return kept
                 return s.panes.includes(current) ? current : s.panes[0]!
               }
