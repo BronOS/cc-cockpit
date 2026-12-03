@@ -280,14 +280,15 @@ test("server mode: a file pane in a group mounts no frame in the hidden page; Cl
       )
       .toBe(true);
 
-    await w.locator("[data-group-handle]").first().click({ button: "right" });
-    await w.getByRole("menuitem", { name: "Close all" }).click();
+    await w.locator(".tab[data-group-id] [role=tab]").first().click({ button: "right" });
+    await w.getByRole("menuitem", { name: /^Close all \(2 tabs\)/ }).click();
     const dialog = w.getByRole("alertdialog");
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText("a.txt");
     // The approval arms after about a second of visibility.
     const discard = dialog.getByRole("button", {
-      name: /Discard and Close all/,
+      name: "Discard and close 2 tabs",
+      exact: true,
     });
     await expect(discard).toBeEnabled({ timeout: 10_000 });
     await discard.click();

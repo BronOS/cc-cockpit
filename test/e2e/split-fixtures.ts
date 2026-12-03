@@ -57,8 +57,45 @@ export const splitArea = (page: Page): Locator => page.locator('[data-split-area
 export const paneShowing = (page: Page, text: string): Locator => visiblePanes(page).filter({ hasText: text })
 /** What the pane has focused: the `data-focused-pane` mark (an unfocused pane has none, or "false"). */
 export const focusedPanes = (page: Page): Locator => page.locator('[data-pane][data-focused-pane]')
-/** A group's strip segment (`role=group`, labelled). */
-export const segments = (page: Page): Locator => page.getByRole('group')
+/**
+ * A group's or split's strip tab: one per group, standing for its shown (a tab group) or focused (a split) member,
+ * whose id is its `data-tab-id` (SELECTORS.md "Tab groups"). With no id: every group's tab.
+ */
+export const groupTab = (page: Page, groupId?: string): Locator =>
+  page.locator(groupId === undefined ? '.tab[data-group-id]' : `.tab[data-group-id="${groupId}"]`)
+/** A plain tab's strip tab (not a group's), by tab id. */
+export const plainTab = (page: Page, tabId: string): Locator => page.locator(`.tab[data-tab-id="${tabId}"]:not([data-group-id]) [role=tab]`)
+/** A split's ⤢ mark, drawn while this view zooms it ("zoomed, n hidden"). */
+export const zoomMark = (page: Page): Locator => page.locator('.tab .tab-group-zoom')
+
+/** Opens a group's ▾ member list (its rows are `[data-member-row=<tabId>]`); close it with Escape. */
+export async function openMembers(page: Page, groupId: string): Promise<Locator> {
+  const list = page.locator(`[role=menu][data-member-list="${groupId}"]`)
+  if (!(await list.isVisible())) await page.locator(`[data-group-caret="${groupId}"]`).click()
+  await expect(list).toBeVisible()
+  return list
+}
+
+/**
+ * Shows a tab in this view as the person would: a plain tab by its strip tab, a group's member from the group's ▾
+ * list (a tab group shows it, a split moves focus to it).
+ */
+export async function showTab(page: Page, tabId: string): Promise<void> {
+  const group = groupOfTab(await groupsOf(page), tabId)
+  if (!group) {
+    await plainTab(page, tabId).click()
+    return
+  }
+  await (await openMembers(page, group.id)).locator(`[data-member-row="${tabId}"]`).click()
+}
+
+/** Opens the tab menu on a group's strip tab: the shown member's items, then the group's own (`[data-group-item]`). */
+export async function groupTabMenu(page: Page, groupId: string): Promise<Locator> {
+  await groupTab(page, groupId).getByRole('tab').click({ button: 'right' })
+  const menu = page.getByRole('menu', { name: 'Tab' })
+  await expect(menu).toBeVisible()
+  return menu
+}
 
 /** Rows of one pane's screen joined with newlines. */
 export async function paneText(pane: Locator): Promise<string> {
