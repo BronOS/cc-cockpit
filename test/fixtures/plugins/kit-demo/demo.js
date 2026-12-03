@@ -56,6 +56,7 @@ ccKit.connect({
       rendered: doc,
       word: 'document',
       access: init.access,
+      person: init.person,
       onCount: (n) => drawer && drawer.setLabel('notes', n ? `Notes ${n}` : 'Notes'),
     })
     mounted.push(notes)

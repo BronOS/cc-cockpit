@@ -185,6 +185,10 @@ test("shared-page replays each copy's state on connect, a guest's projected; rep
   handle.connect(READER)
   await tick()
   assert.deepEqual(handle.sent('c-owner').at(-1), { type: 'cc-kit.state', state: { title: 'T', secret: 's', path: '/home/x' } })
+  // A write guest is greeted with its own name (main's from.person), for its notes' "You"; the owner and a read guest
+  // get none.
+  assert.deepEqual(handle.sent('c-write')[0], { type: 'cc-kit.init', access: 'write', tab: 'ask', person: 'Ann' })
+  assert.equal('person' in handle.sent('c-read')[0], false)
   for (const copy of ['c-write', 'c-read']) {
     const msgs = handle.sent(copy)
     assert.equal(msgs[0].type, 'cc-kit.init')

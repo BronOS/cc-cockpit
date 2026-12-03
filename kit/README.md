@@ -56,7 +56,10 @@ type NoteAuthor = { access: 'owner' | 'write'; person?: string } | { plugin: tru
 interface KitSelection { start: number; end: number; text: string; quote: string; anchor: KitAnchor }
 interface KitAnchor { prefix: string; suffix: string; occurrence: number; length: number; at: number }
 /** What `connect` tells the page about this copy. */
-interface KitInit { access: Access; tab: string; features: KitFeatures }
+interface KitInit {
+  access: Access; tab: string; features: KitFeatures
+  person: string   // a write guest's own name from main's `from` ('' for the owner and a read guest): pass it to mountNotes
+}
 interface KitFeatures { notes: boolean; ask: boolean; discuss: boolean }
 interface Mounted { el: HTMLElement | null; destroy(): void }
 ```
@@ -304,7 +307,7 @@ CHUNK_CHARS: number                     // a state message longer than this is s
 ```
 
 Messages on the copy's port (the kit handles them, never yours):
-- host → page: `{ type: 'cc-kit.init', access, tab }`, `{ type: 'cc-kit.state', state }`,
+- host → page: `{ type: 'cc-kit.init', access, tab, person? }` (`person` for a write guest only), `{ type: 'cc-kit.state', state }`,
   `{ type: 'cc-kit.chunk', id, i, n, text }` (a state over `CHUNK_CHARS`, joined by `connect`), `{ type: 'cc-kit.loading' }`,
   `{ type: 'cc-kit.failed', message, retry }`, `{ type: 'cc-kit.drawer', tab?, toggle }` (`page.drawer`).
 - page → host: `{ type: 'cc-kit.link', url }`, `{ type: 'cc-kit.tab', tab }`, `{ type: 'cc-kit.retry' }`,
