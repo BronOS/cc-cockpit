@@ -104,7 +104,7 @@ describe('GUEST_CLASS', () => {
       'settings.pluginInstall', 'settings.marketplaceInstall', 'settings.pluginSettingsSave', 'settings.webDeviceRevoke',
       'settings.webAccessSet', 'layout.set', 'tabs.flag', 'tabs.toggleFlag', 'tabs.rename', 'tabs.reorder', 'tabs.roomMark',
       'tabs.commands', 'tabs.screen', 'rooms.doc', 'rooms.pause', 'overlays.take', 'overlays.bounds', 'sessions.closeAnswer',
-      'groups.place', 'groups.area', 'notices.click', 'settingsPage.connect', 'guests.list', 'guests.invite', 'guests.kick',
+      'groups.place', 'groups.stack', 'groups.area', 'notices.click', 'settingsPage.connect', 'guests.list', 'guests.invite', 'guests.kick',
       'guests.setRole', 'guests.setScope', 'guests.shareTab', 'guests.revokeInvite', 'settings.pluginGuestAccessSet',
       'tabs.guestCloseAnswer', 'settings.claudeStatus', 'settings.claudeOfferSet', 'claude.offer', 'claude.install'
     ]

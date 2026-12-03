@@ -51,9 +51,19 @@ export type PaneNode = PaneLeaf | PaneSplit
 
 export interface TabGroup {
   id: string
+  /**
+   * `'stack'`: a tab group, one strip tab whose body shows one member at a time (which one is per view, never
+   * saved). Absent: a split, its members side by side. Every record saved and every snapshot sent before stacks
+   * existed has no `kind`, so it reads as the split it was; any other value reads as a split too.
+   */
+  kind?: 'stack'
   /** The person's name for the group (Rename in the handle menu); absent when unnamed. */
   name?: string
-  /** Always a split: a group has at least two panes. */
+  /**
+   * Always a split: a group has at least two panes. A stack's root is one `row` of leaves in member order, its
+   * sizes kept equal and never read (nothing draws a stack's members side by side); keeping the split shape keeps
+   * every walk (leavesOf, groupOf, contiguousOrder, restore) the same for both kinds.
+   */
   root: PaneSplit
 }
 
@@ -69,8 +79,10 @@ export interface GroupsSnapshot {
 }
 
 export interface GroupCaps {
-  /** Panes (leaves) per group. */
+  /** Panes (leaves) per split. */
   maxPanes: number
+  /** Members per stack: more than a split, since only one is drawn at a time (a team of a lead and its members). */
+  maxStack: number
   /** Nested split levels; the root split is level 1. */
   maxDepth: number
   /** Groups per project. */
@@ -87,6 +99,7 @@ export interface GroupCaps {
 /** Decisions D6 and D5. Ops refuse past them; a load clamps to them. */
 export const GROUP_CAPS: Readonly<GroupCaps> = Object.freeze({
   maxPanes: 8,
+  maxStack: 16,
   maxDepth: 4,
   maxGroups: 32,
   minShare: 0.1,
@@ -129,9 +142,13 @@ export type GroupRefusalReason =
   | 'unknown-split'
   | 'bad-sizes' // not one finite positive number per child
   | 'bad-name'
-  | 'full' // the group already has GROUP_CAPS.maxPanes panes (or pluginBelow, the person's panesPerGroup, for a plugin)
+  | 'full' // the split already has GROUP_CAPS.maxPanes panes (or pluginBelow, the person's panesPerGroup, for a plugin)
   | 'too-deep' // the placement would nest splits deeper than maxDepth
   | 'too-many-groups'
+  | 'grouped' // a stack op naming a tab already in a group or split (a tab is in one at most), or already in the target
+  | 'not-a-stack' // joining a group that is a split (a split is joined by placing a pane, never by stacking)
+  | 'stack-full' // the stack already has GROUP_CAPS.maxStack members
+  | 'in-stack' // a plugin's placement naming a stack member: a plugin never moves an open tab out of its stack
 
 export interface GroupRefusal {
   ok: false
@@ -152,10 +169,19 @@ export type MintId = () => string
 export interface PlaceIntent {
   /** The tab to place: plain, or a member of any group (it moves out of that group). */
   tabId: string
-  /** The anchor pane's tab: a member of a group, or a plain tab (then a new group is made). */
+  /**
+   * The anchor pane's tab: a member of a split, or a plain tab (then a new split is made). A stack member is taken
+   * out of its stack first (a plain tab right after the stack), then placed as a plain anchor; never for a plugin.
+   */
   at: string
   edge: PaneEdge
 }
+
+/**
+ * The person's Group ▸ (`groups.stack`): `with` makes a new stack of the two plain tabs, `[tabId, with]` where
+ * `tabId` stood; `into` (a stack's group id) appends `tabId` to that stack.
+ */
+export type StackIntent = { tabId: string; with: string } | { tabId: string; into: string }
 
 export interface PlaceOptions {
   mint: MintId
@@ -173,6 +199,9 @@ export const isPaneEdge = (v: unknown): v is PaneEdge =>
   typeof v === 'string' && (PANE_EDGES as readonly string[]).includes(v)
 
 export const isLeaf = (node: PaneNode): node is PaneLeaf => 'tab' in node
+
+/** A tab group (one member shown at a time), as opposed to a split. */
+export const isStack = (group: TabGroup | undefined): boolean => group?.kind === 'stack'
 
 const refuse = (reason: GroupRefusalReason): GroupRefusal => ({ ok: false, reason })
 
@@ -426,14 +455,17 @@ interface CanonCtx {
   minShare: number
   /** Stop visiting nodes once this runs out (a 10,000-leaf record costs a bounded walk). */
   budget: { left: number }
-  /** Leaves accepted so far in this group, and the most it may keep (Infinity in ops). */
+  /** Leaves accepted so far in this group, and the most it may keep (Infinity in ops): set per group by its kind. */
   leaves: number
   maxLeaves: number
+  /** The most leaves a split and a stack may keep: `maxPanes` and `maxStack` on a load, Infinity in ops. */
+  splitLeaves: number
+  stackLeaves: number
 }
 
 /** Raw nesting a load descends at most; deeper subtrees are pruned before they are visited. */
 const RAW_DEPTH_LIMIT = 16
-/** Nodes one normalize visits at most: 32 full groups are 480. */
+/** Nodes one normalize visits at most: 32 full splits are 480, 32 full stacks 544. */
 const VISIT_BUDGET = 4096
 const MAX_ID_LENGTH = 64
 
@@ -513,22 +545,42 @@ function canonNode(raw: unknown, depth: number, ctx: CanonCtx, local: Set<string
  */
 function canonGroup(raw: unknown, ctx: CanonCtx): TabGroup | null {
   if (!isPlainObject(raw)) return null
+  // Only the exact string makes a stack: absent (every record before stacks) and anything else read as a split.
+  const stack = own(raw, 'kind') === 'stack'
   ctx.leaves = 0
+  ctx.maxLeaves = stack ? ctx.stackLeaves : ctx.splitLeaves
   const local = new Set<string>()
   // The group's id is claimed before its splits', so a split with the same id cannot take it.
   const rawId = own(raw, 'id')
   const keepId = !ctx.remint && isId(rawId) && !ctx.ids.has(rawId)
   if (keepId) ctx.ids.add(rawId)
-  const root = canonNode(own(raw, 'root'), 0, ctx, local)
-  if (!root || isLeaf(root)) {
+  const node = canonNode(own(raw, 'root'), 0, ctx, local)
+  if (!node || isLeaf(node)) {
     if (keepId) ctx.ids.delete(rawId)
     return null
   }
-  const group: TabGroup = { id: keepId ? rawId : idFor(undefined, ctx), root }
+  // A stack is one row of its members in reading order, whatever nesting a hand-edited record carries (the leaf cap
+  // already applied in that order), with equal shares: they are never drawn, and evening them on every pass keeps a
+  // normalize of a normalized stack the same (main compares snapshots by their JSON).
+  const root: PaneSplit = stack ? flatRow(node, ctx.minShare) : node
+  const id = keepId ? rawId : idFor(undefined, ctx)
+  // Keys in one order on every path that builds a group (rename too), for the same JSON comparison.
+  const group: TabGroup = stack ? { id, kind: 'stack', root } : { id, root }
   const name = checkGroupName(own(raw, 'name'))
   if (name.ok && name.value !== null) group.name = name.value
   for (const t of local) ctx.taken.add(t)
   return group
+}
+
+/** `node`'s leaves as one row of equal shares, keeping its id. */
+function flatRow(node: PaneSplit, minShare: number): PaneSplit {
+  const tabs = leavesOf(node)
+  return { id: node.id, dir: 'row', children: tabs.map((tab) => ({ tab })), sizes: evenShares(tabs.length, minShare) }
+}
+
+/** `n` equal shares on fitShares' grid (so a later fit gives the same numbers). */
+function evenShares(n: number, minShare: number): number[] {
+  return fitShares(new Array<number>(n).fill(1), n, minShare)
 }
 
 function canonCtx(
@@ -536,7 +588,7 @@ function canonCtx(
   mint: MintId,
   caps: GroupCaps,
   remint: boolean,
-  maxLeaves: number
+  limits: { split: number; stack: number }
 ): CanonCtx {
   return {
     tabOf,
@@ -547,7 +599,9 @@ function canonCtx(
     minShare: caps.minShare,
     budget: { left: VISIT_BUDGET },
     leaves: 0,
-    maxLeaves
+    maxLeaves: limits.split,
+    splitLeaves: limits.split,
+    stackLeaves: limits.stack
   }
 }
 
@@ -562,6 +616,7 @@ function sanitizeCaps(caps: GroupCaps): GroupCaps {
   const share = typeof caps?.minShare === 'number' && caps.minShare >= 0 && caps.minShare < 0.5 ? caps.minShare : GROUP_CAPS.minShare
   return {
     maxPanes: int(caps?.maxPanes, GROUP_CAPS.maxPanes),
+    maxStack: int(caps?.maxStack, GROUP_CAPS.maxStack),
     maxDepth: int(caps?.maxDepth, GROUP_CAPS.maxDepth),
     maxGroups: int(caps?.maxGroups, GROUP_CAPS.maxGroups),
     minShare: share,
@@ -574,7 +629,7 @@ function sanitizeCaps(caps: GroupCaps): GroupCaps {
  * only, raw depth checked before descending, enum directions, sizes fitted (non-finite ones take a
  * fair share, then clamped to the minimum share and renormalized), same-direction children
  * flattened, duplicate tabs pruned (first wins, across groups), dead leaves pruned, a group under
- * two leaves dissolved, and the caps applied: a group's leaves past `maxPanes` (reading order) are
+ * two leaves dissolved, and the caps applied: a split's leaves past `maxPanes`, a stack's past `maxStack` (reading order), are
  * dropped, a group nested deeper than `maxDepth` after flattening is dropped (its tabs stay plain
  * tabs), groups past `maxGroups` are dropped. Ids are kept when valid and unique, else minted.
  * Never throws: a record it cannot read at all yields `[]`; a bad layout never loses a tab.
@@ -621,7 +676,7 @@ function normalizeWith(
   try {
     if (!Array.isArray(raw)) return []
     const caps = sanitizeCaps(rawCaps)
-    const ctx = canonCtx(tabOf, mint, caps, remint, caps.maxPanes)
+    const ctx = canonCtx(tabOf, mint, caps, remint, { split: caps.maxPanes, stack: caps.maxStack })
     const out: TabGroup[] = []
     const n = Math.min(raw.length, VISIT_BUDGET)
     for (let i = 0; i < n && out.length < caps.maxGroups && ctx.budget.left > 0; i++) {
@@ -647,7 +702,7 @@ function canonAll(
   caps: GroupCaps,
   mint: MintId = counterMint('m')
 ): TabGroup[] {
-  const ctx = canonCtx((t) => (live.has(t) ? t : undefined), mint, caps, false, Infinity)
+  const ctx = canonCtx((t) => (live.has(t) ? t : undefined), mint, caps, false, { split: Infinity, stack: Infinity })
   ctx.budget.left = Infinity
   const out: TabGroup[] = []
   for (const g of groups) {
@@ -791,6 +846,18 @@ export function place(
   }
   if (tabId === at) return refuse('same-tab')
   if (!isPaneEdge(edge)) return refuse('bad-edge')
+  // A tab is in a stack, in a split or plain, never two at once. The person's split of a stack member (Split ▸, New
+  // tab right / below, their chords) takes it out first, in this same step, so no view sees it halfway; without this
+  // the placed tab would land in the stack's row and, flattened, quietly join the stack. A plugin never moves an open
+  // tab out of its stack: refused, and its new tab opens plain.
+  const atStack = isStack(groupOf(groups, at))
+  if (opts.plugin === true && (atStack || isStack(groupOf(groups, tabId)))) return refuse('in-stack')
+  if (atStack) {
+    // Plain, right after what is left of the stack (a member of the same stack leaves too, as the placed tab).
+    const out = removeLeaf(groups, order, at, caps)
+    if (!out.ok) return out
+    return place(out.groups, out.order, { tabId, at, edge }, opts)
+  }
   const source = groupOf(groups, tabId)
   const target = groupOf(groups, at)
 
@@ -880,6 +947,97 @@ export function projectGroups(snapshot: GroupsSnapshot, visible: (tabId: string)
   return { seq: snapshot.seq, order: contiguousOrder(order, groups), groups }
 }
 
+/** A stack op's options: `mint` for the new stack's ids, `caps` (default GROUP_CAPS) for its limits. */
+export interface StackOptions {
+  mint: MintId
+  caps?: GroupCaps
+}
+
+/**
+ * A new stack of two plain tabs (Group ▸ › New group with): members `[tabId, other]`, unnamed (its label is its
+ * first member's title until the person names it), the block where `tabId` stood. Refused: an id not in `order`
+ * (`unknown-tab`), the same tab twice, either tab already in a group or split (`grouped`: Group ▸ lists plain tabs
+ * only, and a tab is never in two), past `maxGroups`. Docked and not-a-pane tabs are main's check.
+ */
+export function stackWith(
+  groups: readonly TabGroup[],
+  order: readonly string[],
+  tabId: string,
+  other: string,
+  opts: StackOptions
+): GroupsResult {
+  const caps = sanitizeCaps(opts.caps ?? GROUP_CAPS)
+  const live = new Set(order)
+  if (typeof tabId !== 'string' || typeof other !== 'string' || !live.has(tabId) || !live.has(other)) {
+    return refuse('unknown-tab')
+  }
+  if (tabId === other) return refuse('same-tab')
+  if (groupOf(groups, tabId) || groupOf(groups, other)) return refuse('grouped')
+  if (groups.length >= caps.maxGroups) return refuse('too-many-groups')
+  const fresh: TabGroup = {
+    id: opts.mint(),
+    kind: 'stack',
+    root: { id: opts.mint(), dir: 'row', children: [{ tab: tabId }, { tab: other }], sizes: [0.5, 0.5] }
+  }
+  const canon = canonAll([...groups, fresh], live, caps, opts.mint)
+  // `other` comes to `tabId`, so the block sits where `tabId` stood.
+  const without = order.filter((t) => t !== other)
+  without.splice(without.indexOf(tabId) + 1, 0, other)
+  return { ok: true, groups: canon, order: contiguousOrder(without, canon) }
+}
+
+/**
+ * A plain tab joins stack `groupId` (Group ▸ › Add to group; a plugin's `into` beside a stack member): appended as
+ * its last member, the tab moved to the end of the stack's block, which stays where it is. Refused: `tabId` not in
+ * `order` (`unknown-tab`), an unknown group, a split (`not-a-stack`), a tab already in a group or split or in this
+ * stack (`grouped`), a stack with `maxStack` members (`stack-full`).
+ */
+export function stackJoin(
+  groups: readonly TabGroup[],
+  order: readonly string[],
+  tabId: string,
+  groupId: string,
+  caps: GroupCaps = GROUP_CAPS
+): GroupsResult {
+  const c = sanitizeCaps(caps)
+  const live = new Set(order)
+  if (typeof tabId !== 'string' || !live.has(tabId)) return refuse('unknown-tab')
+  const target = groups.find((g) => g.id === groupId)
+  if (!target) return refuse('unknown-group')
+  if (!isStack(target)) return refuse('not-a-stack')
+  if (groupOf(groups, tabId)) return refuse('grouped')
+  const members = leavesOf(target.root)
+  if (members.length >= c.maxStack) return refuse('stack-full')
+  const children = [...members.map((tab) => ({ tab })), { tab: tabId }]
+  const root: PaneSplit = { ...target.root, children, sizes: children.map(() => 1) }
+  const canon = canonAll(
+    groups.map((g) => (g === target ? { ...g, root } : g)),
+    live,
+    c
+  )
+  const without = order.filter((t) => t !== tabId)
+  let last = -1
+  without.forEach((t, i) => {
+    if (members.includes(t)) last = i
+  })
+  without.splice(last + 1, 0, tabId)
+  return { ok: true, groups: canon, order: contiguousOrder(without, canon) }
+}
+
+/**
+ * The member a stack shows once `tabId`, its member in `groups` (the arrangement before it closed or left), is gone:
+ * the next member in member order, else the previous one (with two members that is the tab left plain when the stack
+ * dissolves). Undefined when `tabId` is not a stack member. One rule for the page and main, so a view's successor and
+ * main's join (and an exit's focus) name the same tab.
+ */
+export function stackSuccessor(groups: readonly TabGroup[], tabId: string): string | undefined {
+  const g = groupOf(groups, tabId)
+  if (!g || !isStack(g)) return undefined
+  const members = leavesOf(g.root)
+  const i = members.indexOf(tabId)
+  return members[i + 1] ?? members[i - 1]
+}
+
 /** Ungroup: the group's members become plain tabs where they are (the block stays); nothing closes. */
 export function dissolve(groups: readonly TabGroup[], order: readonly string[], groupId: string): GroupsResult {
   if (!groups.some((g) => g.id === groupId)) return refuse('unknown-group')
@@ -901,6 +1059,8 @@ export function setSizes(
 ): GroupsOnlyResult {
   const group = groups.find((g) => g.id === groupId)
   if (!group) return refuse('unknown-group')
+  // A stack's members are never side by side: it has no divider to drag, and its shares stay equal.
+  if (isStack(group)) return refuse('unknown-split')
   const split = findSplit(group.root, splitId)
   if (!split) return refuse('unknown-split')
   if (
@@ -921,7 +1081,8 @@ export function rename(groups: readonly TabGroup[], groupId: string, name: strin
   if (!group) return refuse('unknown-group')
   const checked = checkGroupName(name)
   if (!checked.ok) return refuse('bad-name')
-  const next: TabGroup = { id: group.id, root: group.root }
+  // canonGroup's key order, so a rename that changes nothing compares equal.
+  const next: TabGroup = isStack(group) ? { id: group.id, kind: 'stack', root: group.root } : { id: group.id, root: group.root }
   if (checked.value !== null) next.name = checked.value
   return { ok: true, groups: groups.map((g) => (g === group ? next : g)) }
 }

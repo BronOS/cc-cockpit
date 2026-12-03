@@ -11,16 +11,21 @@ import {
   fitsMinimum,
   groupOf,
   isLeaf,
+  isStack,
   leavesOf,
   neighbour,
   normalizeGroups,
   pathTo,
   place,
+  projectGroups,
   rectsOf,
   removeLeaf,
   rename,
   restoreGroups,
   setSizes,
+  stackJoin,
+  stackSuccessor,
+  stackWith,
   type GroupsResult,
   type MintId,
   type PaneNode,
@@ -40,6 +45,13 @@ const split = (id: string, dir: 'row' | 'column', children: PaneNode[], sizes?: 
   sizes: sizes ?? children.map(() => 1 / children.length)
 })
 const group = (id: string, root: PaneSplit, name?: string): TabGroup => (name ? { id, name, root } : { id, root })
+/** A stack of `tabs`, its root one row of equal shares, as canonGroup makes it. */
+const stack = (id: string, tabs: string[], name?: string): TabGroup => ({
+  id,
+  kind: 'stack',
+  ...(name ? { name } : {}),
+  root: split(`${id}-row`, 'row', tabs.map(leaf), fitShares(tabs.map(() => 1), tabs.length, GROUP_CAPS.minShare))
+})
 
 function ok(r: GroupsResult): { groups: TabGroup[]; order: string[] } {
   if (!r.ok) throw new Error(`refused: ${r.reason}`)
@@ -58,7 +70,17 @@ function expectValid(groups: TabGroup[], live: Iterable<string>): void {
     expect(isLeaf(g.root)).toBe(false)
     const leaves = leavesOf(g.root)
     expect(leaves.length).toBeGreaterThanOrEqual(2)
-    expect(leaves.length).toBeLessThanOrEqual(GROUP_CAPS.maxPanes)
+    if (isStack(g)) {
+      // One row of leaves with equal shares, at most maxStack of them.
+      expect(leaves.length).toBeLessThanOrEqual(GROUP_CAPS.maxStack)
+      expect(g.root.dir).toBe('row')
+      expect(g.root.children.every(isLeaf)).toBe(true)
+      expect(g.root.sizes).toEqual(fitShares(leaves.map(() => 1), leaves.length, GROUP_CAPS.minShare))
+      expect(Object.keys(g)).toEqual(g.name === undefined ? ['id', 'kind', 'root'] : ['id', 'kind', 'root', 'name'])
+    } else {
+      expect(g.kind).toBeUndefined()
+      expect(leaves.length).toBeLessThanOrEqual(GROUP_CAPS.maxPanes)
+    }
     expect(depthOf(g.root)).toBeLessThanOrEqual(GROUP_CAPS.maxDepth)
     for (const t of leaves) {
       expect(liveSet.has(t)).toBe(true)
@@ -75,7 +97,8 @@ function expectValid(groups: TabGroup[], live: Iterable<string>): void {
       expect(n.sizes.length).toBe(n.children.length)
       for (const s of n.sizes) {
         expect(Number.isFinite(s)).toBe(true)
-        expect(s).toBeGreaterThanOrEqual(GROUP_CAPS.minShare - 1e-9)
+        // A stack past ten members is under the minimum share: its shares are equal and never drawn.
+        if (!isStack(g)) expect(s).toBeGreaterThanOrEqual(GROUP_CAPS.minShare - 1e-9)
       }
       expect(n.sizes.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 9)
       for (const c of n.children) walk(c, n.dir)
@@ -708,6 +731,248 @@ describe('restoreGroups', () => {
   })
 })
 
+
+describe('stacks (tab groups): the model', () => {
+  const tabs = (n: number, p = 't'): string[] => Array.from({ length: n }, (_, i) => `${p}${i}`)
+
+  it('keeps kind through normalizeGroups and restoreGroups; absent or unknown kind reads as a split', () => {
+    const s = stack('g', ['a', 'b', 'c'], 'Lead')
+    expect(normalizeGroups([s], ['a', 'b', 'c'])).toEqual([s])
+    const restored = restoreGroups(JSON.parse(JSON.stringify([s])), new Map([['a', 'A'], ['b', 'B'], ['c', 'C']]), minter())
+    expect(restored).toHaveLength(1)
+    expect(restored[0]!.kind).toBe('stack')
+    expect(restored[0]!.name).toBe('Lead')
+    expect(leavesOf(restored[0]!.root)).toEqual(['A', 'B', 'C'])
+    expectValid(restored, ['A', 'B', 'C'])
+    for (const kind of [undefined, 'split', 'STACK', 1, null, { stack: true }]) {
+      const raw = { id: 'g', kind, root: split('s', 'row', [leaf('a'), leaf('b')]) }
+      const out = normalizeGroups([raw], ['a', 'b'])
+      expect(out).toEqual([group('g', split('s', 'row', [leaf('a'), leaf('b')]))])
+      expect('kind' in out[0]!).toBe(false)
+    }
+  })
+
+  it('flattens a nested stack into one row in reading order, with equal shares', () => {
+    const raw = {
+      id: 'g',
+      kind: 'stack',
+      root: split('s', 'column', [split('t', 'row', [leaf('a'), leaf('b')], [0.9, 0.1]), leaf('c'), split('u', 'row', [leaf('d'), leaf('e')])], [0.1, 0.1, 0.8])
+    }
+    const out = normalizeGroups([raw], ['a', 'b', 'c', 'd', 'e'])
+    expect(out).toHaveLength(1)
+    expect(out[0]!.root).toEqual({ id: 's', dir: 'row', children: ['a', 'b', 'c', 'd', 'e'].map(leaf), sizes: [0.2, 0.2, 0.2, 0.2, 0.2] })
+    expectValid(out, ['a', 'b', 'c', 'd', 'e'])
+    // Deeper than maxDepth as a split, still one row as a stack: never dropped for its depth.
+    const deep = {
+      id: 'h',
+      kind: 'stack',
+      root: split('s1', 'row', [leaf('a'), split('s2', 'column', [leaf('b'), split('s3', 'row', [leaf('c'), split('s4', 'column', [leaf('d'), split('s5', 'row', [leaf('e'), leaf('f')])])])])])
+    }
+    expect(leavesOf(normalizeGroups([deep], tabs(0).concat(['a', 'b', 'c', 'd', 'e', 'f']))[0]!.root)).toEqual(['a', 'b', 'c', 'd', 'e', 'f'])
+  })
+
+  it('9 and 16 members survive normalize and restore; 17 clamp to the first 16; a split still clamps at 8', () => {
+    for (const n of [9, 16]) {
+      const live = tabs(n)
+      const s = stack('g', live)
+      expect(normalizeGroups([s], live)).toEqual([s])
+      const idMap = new Map(live.map((t) => [t, t.toUpperCase()]))
+      expect(leavesOf(restoreGroups([s], idMap)[0]!.root)).toEqual(live.map((t) => t.toUpperCase()))
+    }
+    const seventeen = tabs(17)
+    const raw = { id: 'g', kind: 'stack', root: split('s', 'row', seventeen.map(leaf)) }
+    const out = normalizeGroups([raw], seventeen)
+    expect(leavesOf(out[0]!.root)).toEqual(seventeen.slice(0, 16))
+    expectValid(out, seventeen)
+    const restored = restoreGroups([raw], new Map(seventeen.map((t) => [t, t])))
+    expect(leavesOf(restored[0]!.root)).toEqual(seventeen.slice(0, 16))
+    const asSplit = normalizeGroups([{ id: 'g', root: split('s', 'row', tabs(9).map(leaf)) }], tabs(9))
+    expect(leavesOf(asSplit[0]!.root)).toEqual(tabs(8))
+  })
+
+  it('a stack and a split share the first-wins rule; stacks count toward maxGroups', () => {
+    const s = stack('g', ['a', 'b'])
+    const sp = group('h', split('s', 'row', [leaf('b'), leaf('c'), leaf('d')]))
+    expect(normalizeGroups([s, sp], ['a', 'b', 'c', 'd'])).toEqual([s, group('h', split('s', 'row', [leaf('c'), leaf('d')]))])
+    const many: TabGroup[] = []
+    const live: string[] = []
+    for (let i = 0; i < 40; i++) {
+      many.push(i % 2 === 0 ? stack(`g${i}`, [`a${i}`, `b${i}`]) : group(`g${i}`, split(`s${i}`, 'row', [leaf(`a${i}`), leaf(`b${i}`)])))
+      live.push(`a${i}`, `b${i}`)
+    }
+    expect(normalizeGroups(many, live)).toHaveLength(GROUP_CAPS.maxGroups)
+  })
+
+  it('projectGroups keeps kind, drops the name when a member is hidden, and dissolves a stack left with one', () => {
+    const s = stack('g', ['a', 'b', 'c'], 'Lead')
+    const seen = projectGroups({ seq: 3, order: ['a', 'b', 'c'], groups: [s] }, (t) => t !== 'b')
+    expect(seen.groups).toEqual([{ id: 'g', kind: 'stack', root: { id: 'g-row', dir: 'row', children: [leaf('a'), leaf('c')], sizes: [0.5, 0.5] } }])
+    expect(projectGroups({ seq: 3, order: ['a', 'b', 'c'], groups: [s] }, (t) => t === 'a').groups).toEqual([])
+    expect(projectGroups({ seq: 3, order: ['a', 'b', 'c'], groups: [s] }, () => true).groups).toEqual([s])
+  })
+
+  it('rename keeps kind, in canonGroup’s key order', () => {
+    const s = stack('g', ['a', 'b'])
+    const named = rename([s], 'g', 'Lead')
+    if (!named.ok) throw new Error('refused')
+    expect(named.groups[0]).toEqual({ ...s, name: 'Lead' })
+    expect(JSON.stringify(named.groups)).toBe(JSON.stringify(normalizeGroups(named.groups, ['a', 'b'])))
+    const cleared = rename(named.groups, 'g', null)
+    expect(cleared.ok && cleared.groups).toEqual([s])
+  })
+
+  it('resizing a stack is refused (no divider); dissolving one ungroups in place', () => {
+    const s = stack('g', ['a', 'b'])
+    expect(setSizes([s], 'g', 'g-row', [0.3, 0.7])).toEqual({ ok: false, reason: 'unknown-split' })
+    const r = ok(dissolve([s], ['x', 'a', 'b'], 'g'))
+    expect(r.groups).toEqual([])
+    expect(r.order).toEqual(['x', 'a', 'b'])
+  })
+
+  it('removeLeaf keeps a stack one flat row of equal shares; at one member it dissolves', () => {
+    const s = stack('g', ['a', 'b', 'c'])
+    const r = ok(removeLeaf([s], ['a', 'b', 'c', 'd'], 'b'))
+    expect(r.groups).toEqual([stack('g', ['a', 'c'])])
+    expect(r.order).toEqual(['a', 'c', 'b', 'd'])
+    // A closed member (not in the order) is only pruned.
+    const closed = ok(removeLeaf([s], ['a', 'c', 'd'], 'b'))
+    expect(closed.groups).toEqual([stack('g', ['a', 'c'])])
+    expect(closed.order).toEqual(['a', 'c', 'd'])
+    const two = ok(removeLeaf([stack('g', ['a', 'b'])], ['x', 'a', 'b'], 'a'))
+    expect(two.groups).toEqual([])
+    expect(two.order).toEqual(['x', 'b', 'a'])
+  })
+
+  it('stackSuccessor: the next member, else the previous; undefined outside a stack', () => {
+    const s = stack('g', ['a', 'b', 'c'])
+    const sp = group('h', split('s', 'row', [leaf('x'), leaf('y')]))
+    expect(stackSuccessor([s, sp], 'a')).toBe('b')
+    expect(stackSuccessor([s, sp], 'b')).toBe('c')
+    expect(stackSuccessor([s, sp], 'c')).toBe('b')
+    // Two members: the other one, the tab left plain when the stack dissolves.
+    expect(stackSuccessor([stack('g', ['a', 'b'])], 'b')).toBe('a')
+    expect(stackSuccessor([s, sp], 'x')).toBeUndefined()
+    expect(stackSuccessor([s, sp], 'plain')).toBeUndefined()
+  })
+})
+
+describe('stackWith', () => {
+  it('makes an unnamed stack [tabId, with] where tabId stood', () => {
+    const r = ok(stackWith([], ['a', 'x', 'b', 'y'], 'b', 'a', { mint: minter() }))
+    expect(r.groups).toEqual([{ id: 'id1', kind: 'stack', root: { id: 'id2', dir: 'row', children: [leaf('b'), leaf('a')], sizes: [0.5, 0.5] } }])
+    expect(r.order).toEqual(['x', 'b', 'a', 'y'])
+    expectValid(r.groups, r.order)
+    const later = ok(stackWith([], ['a', 'x', 'b', 'y'], 'a', 'y', { mint: minter() }))
+    expect(later.order).toEqual(['a', 'y', 'x', 'b'])
+  })
+
+  it('refuses unknown tabs, the same tab, a grouped tab on either side, a 33rd group', () => {
+    const m = { mint: minter() }
+    const sp = group('h', split('s', 'row', [leaf('p'), leaf('q')]))
+    const s = stack('g', ['m', 'n'])
+    const order = ['a', 'b', 'p', 'q', 'm', 'n']
+    expect(stackWith([sp, s], order, 'zz', 'a', m)).toEqual({ ok: false, reason: 'unknown-tab' })
+    expect(stackWith([sp, s], order, 'a', 'zz', m)).toEqual({ ok: false, reason: 'unknown-tab' })
+    expect(stackWith([sp, s], order, 5 as never, 'a', m)).toEqual({ ok: false, reason: 'unknown-tab' })
+    expect(stackWith([sp, s], order, 'a', 'a', m)).toEqual({ ok: false, reason: 'same-tab' })
+    expect(stackWith([sp, s], order, 'p', 'a', m)).toEqual({ ok: false, reason: 'grouped' })
+    expect(stackWith([sp, s], order, 'a', 'p', m)).toEqual({ ok: false, reason: 'grouped' })
+    expect(stackWith([sp, s], order, 'a', 'm', m)).toEqual({ ok: false, reason: 'grouped' })
+    const groups: TabGroup[] = []
+    const many: string[] = []
+    for (let i = 0; i < 32; i++) {
+      groups.push(stack(`g${i}`, [`a${i}`, `b${i}`]))
+      many.push(`a${i}`, `b${i}`)
+    }
+    many.push('x', 'y')
+    expect(stackWith(groups, many, 'x', 'y', m)).toEqual({ ok: false, reason: 'too-many-groups' })
+  })
+})
+
+describe('stackJoin', () => {
+  it('appends to the stack; the tab moves to the end of the block, which stays put', () => {
+    const s = stack('g', ['a', 'b'], 'Lead')
+    const r = ok(stackJoin([s], ['x', 'a', 'b', 'y'], 'x', 'g'))
+    expect(r.groups).toEqual([stack('g', ['a', 'b', 'x'], 'Lead')])
+    expect(r.order).toEqual(['a', 'b', 'x', 'y'])
+    const after = ok(stackJoin([s], ['x', 'a', 'b', 'y'], 'y', 'g'))
+    expect(after.order).toEqual(['x', 'a', 'b', 'y'])
+    expectValid(r.groups, r.order)
+  })
+
+  it('refuses an unknown tab or group, a split, a grouped tab, a full stack', () => {
+    const s = stack('g', ['a', 'b'])
+    const sp = group('h', split('s', 'row', [leaf('p'), leaf('q')]))
+    const order = ['a', 'b', 'p', 'q', 'x']
+    expect(stackJoin([s, sp], order, 'zz', 'g')).toEqual({ ok: false, reason: 'unknown-tab' })
+    expect(stackJoin([s, sp], order, 'x', 'nope')).toEqual({ ok: false, reason: 'unknown-group' })
+    expect(stackJoin([s, sp], order, 'x', 5 as never)).toEqual({ ok: false, reason: 'unknown-group' })
+    expect(stackJoin([s, sp], order, 'x', 'h')).toEqual({ ok: false, reason: 'not-a-stack' })
+    expect(stackJoin([s, sp], order, 'p', 'g')).toEqual({ ok: false, reason: 'grouped' })
+    expect(stackJoin([s, sp], order, 'a', 'g')).toEqual({ ok: false, reason: 'grouped' })
+    // Up to 16 members: the 15th and 16th join, the 17th is refused.
+    const live = Array.from({ length: 17 }, (_, i) => `t${i}`)
+    let groups: TabGroup[] = [stack('g', live.slice(0, 14))]
+    let o = [...live]
+    for (const t of ['t14', 't15']) ({ groups, order: o } = ok(stackJoin(groups, o, t, 'g')))
+    expect(leavesOf(groups[0]!.root)).toEqual(live.slice(0, 16))
+    expect(stackJoin(groups, o, 't16', 'g')).toEqual({ ok: false, reason: 'stack-full' })
+    expectValid(groups, o)
+  })
+})
+
+describe('place with stacks', () => {
+  it('the person’s anchor in a stack leaves it first: plain right after the stack, then split with the tab', () => {
+    const s = stack('g', ['a', 'b', 'c'])
+    const r = ok(place([s], ['a', 'b', 'c', 'x', 'y'], { tabId: 'x', at: 'b', edge: 'right' }, { mint: minter() }))
+    expect(r.groups).toEqual([stack('g', ['a', 'c']), { id: 'id1', root: { id: 'id2', dir: 'row', children: [leaf('b'), leaf('x')], sizes: [0.5, 0.5] } }])
+    expect(r.order).toEqual(['a', 'c', 'b', 'x', 'y'])
+    expectValid(r.groups, r.order)
+    expectContiguous(r.order, r.groups)
+  })
+
+  it('a two-member stack dissolves when its anchor leaves; both ids in one stack both leave', () => {
+    const two = ok(place([stack('g', ['a', 'b'])], ['a', 'b', 'x'], { tabId: 'x', at: 'a', edge: 'down' }, { mint: minter() }))
+    expect(two.groups).toEqual([{ id: 'id1', root: { id: 'id2', dir: 'column', children: [leaf('a'), leaf('x')], sizes: [0.5, 0.5] } }])
+    expect(two.order).toEqual(['b', 'a', 'x'])
+    const same = ok(place([stack('g', ['a', 'b', 'c'])], ['a', 'b', 'c'], { tabId: 'c', at: 'a', edge: 'right' }, { mint: minter() }))
+    expect(same.groups).toEqual([{ id: 'id1', root: { id: 'id2', dir: 'row', children: [leaf('a'), leaf('c')], sizes: [0.5, 0.5] } }])
+    expect(same.order).toEqual(['b', 'a', 'c'])
+  })
+
+  it('the person’s stack member placed beside a split pane leaves its stack', () => {
+    const s = stack('g', ['a', 'b', 'c'])
+    const sp = group('h', split('s', 'row', [leaf('p'), leaf('q')]))
+    const r = ok(place([s, sp], ['a', 'b', 'c', 'p', 'q'], { tabId: 'b', at: 'q', edge: 'right' }, { mint: minter() }))
+    expect(r.groups).toEqual([stack('g', ['a', 'c']), group('h', split('s', 'row', [leaf('p'), leaf('q'), leaf('b')], [0.5, 0.25, 0.25]))])
+    expectValid(r.groups, r.order)
+    expectContiguous(r.order, r.groups)
+  })
+
+  it('a plugin naming a stack member is refused in-stack, after the shape checks; nothing changes', () => {
+    const s = stack('g', ['a', 'b'])
+    const m = { mint: minter(), plugin: true }
+    expect(place([s], ['a', 'b', 'x'], { tabId: 'x', at: 'a', edge: 'right' }, m)).toEqual({ ok: false, reason: 'in-stack' })
+    expect(place([s], ['a', 'b', 'x'], { tabId: 'a', at: 'x', edge: 'right' }, m)).toEqual({ ok: false, reason: 'in-stack' })
+    expect(place([s], ['a', 'b', 'x'], { tabId: 'zz', at: 'a', edge: 'right' }, m)).toEqual({ ok: false, reason: 'unknown-tab' })
+    // A plain anchor next to a stack is fine for a plugin.
+    expect(place([s], ['a', 'b', 'x', 'y'], { tabId: 'x', at: 'y', edge: 'right' }, m).ok).toBe(true)
+  })
+
+  it('a refusal after the take-out (33rd group) changes nothing', () => {
+    const groups: TabGroup[] = [stack('g0', ['a', 'b', 'c'])]
+    const order = ['a', 'b', 'c']
+    for (let i = 1; i < 32; i++) {
+      groups.push(group(`g${i}`, split(`s${i}`, 'row', [leaf(`a${i}`), leaf(`b${i}`)])))
+      order.push(`a${i}`, `b${i}`)
+    }
+    order.push('x')
+    const before = JSON.stringify(groups)
+    expect(place(groups, order, { tabId: 'x', at: 'b', edge: 'right' }, { mint: minter() })).toEqual({ ok: false, reason: 'too-many-groups' })
+    expect(JSON.stringify(groups)).toBe(before)
+  })
+})
+
 describe('op sequences keep every invariant', () => {
   it.each([777, 4242, 90210])('random places, removes, resizes and dissolves (seed %i)', (start) => {
     let seed = start
@@ -726,6 +991,13 @@ describe('op sequences keep every invariant', () => {
         if (r.ok) ({ groups, order } = r)
       } else if (op < 8) {
         const r = removeLeaf(groups, order, order[rand(order.length)]!)
+        if (r.ok) ({ groups, order } = r)
+      } else if (op < 9 && rand(2) === 0) {
+        // Stacks among the splits: a new one of two tabs, or a tab joining any group (refused for a split).
+        const r =
+          groups.length > 0 && rand(2) === 0
+            ? stackJoin(groups, order, order[rand(order.length)]!, groups[rand(groups.length)]!.id)
+            : stackWith(groups, order, order[rand(order.length)]!, order[rand(order.length)]!, { mint })
         if (r.ok) ({ groups, order } = r)
       } else if (op < 9 && groups.length > 0) {
         const g = groups[rand(groups.length)]!
