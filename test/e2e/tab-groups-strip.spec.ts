@@ -74,6 +74,36 @@ test('a ▾ list whose group is dissolved elsewhere closes, and a new group\'s �
   await expect(next.locator('[data-member-row]:focus')).toHaveCount(1)
 })
 
+test("a ▾ row's right-click and Shift+F10 open that member's own menu, acting on it", async ({ cockpit }) => {
+  test.setTimeout(90_000)
+  const { page } = cockpit
+  const a = await newTaggedShell(cockpit, 'pa')
+  const b = await newTaggedShell(cockpit, 'pb')
+  const c = await newTaggedShell(cockpit, 'pc')
+  const gid = await stackOf(page, [a.id, b.id, c.id])
+  const gtab = groupTab(page, gid)
+  await (await openMembers(page, gid)).locator(`[data-member-row="${a.id}"]`).click()
+  await expect(gtab).toHaveAttribute('data-tab-id', a.id)
+
+  // Keyboard first: the row of b focused, Shift+F10 opens the menu and the list closes; Escape leaves it.
+  const list = await openMembers(page, gid)
+  await list.locator(`[data-member-row="${b.id}"]`).focus()
+  await page.keyboard.press('Shift+F10')
+  const menu = page.getByRole('menu', { name: 'Tab' })
+  await expect(menu).toBeVisible()
+  await expect(list).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+
+  // Right-click on c's row, Ungroup: c leaves the group, a (shown) stays in it and stays shown.
+  await (await openMembers(page, gid)).locator(`[data-member-row="${c.id}"]`).click({ button: 'right' })
+  await expect(menu).toBeVisible()
+  await menu.getByRole('menuitem', { name: 'Ungroup', exact: true }).click()
+  await expect.poll(async () => groupOfTab(await groupsOf(page), c.id)?.id).toBeUndefined()
+  expect(groupOfTab(await groupsOf(page), a.id)?.id).toBe(gid)
+  await expect(gtab).toHaveAttribute('data-tab-id', a.id)
+})
+
 test("a write guest's group and split tabs have no ✕; its plain tab has one", async () => {
   test.setTimeout(120_000)
   const { cockpit: c, close } = await launchCockpit()
