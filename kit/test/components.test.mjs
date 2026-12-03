@@ -137,12 +137,15 @@ test('Markdown answers render no raw HTML', () => {
   assert.deepEqual(doc.markupWrites, [])
 })
 
-test('a read guest gets the notes without controls, and nothing for Ask (no ccPanel.ask)', async () => {
+test('a read guest gets the notes without controls, and nothing for Ask (no ccPanel.ask)', { timeout: 10000 }, async () => {
   const m = await mountAll({ access: 'read', panel: fakePanel({ ask: false }) })
   m.panel.pushNotes({ global: 'for Claude', notes: [evilNote], rev: 2 })
   assert.equal(m.ask.el, null)
-  assert.equal(button(m.notes.el, 'Edit'), undefined)
-  assert.equal(button(m.notes.el, '✕'), undefined)
+  // No way to change a note: no ⋯ menu, no Edit or Remove even with it asked for, no field at the foot.
+  assert.ok(m.notes.el.textContent.includes(evilNote.text), 'the note is listed')
+  for (const name of ['⋯', 'Edit', 'Remove', 'Add note']) assert.equal(button(m.notes.el, name), undefined, name)
+  assert.equal(byTag(m.notes.el, 'button').filter((b) => b.getAttribute('aria-label') === 'Note actions').length, 0)
+  assert.equal(byTag(m.notes.el, 'textarea').length, 0)
   assert.equal(byTag(m.global.el, 'textarea').length, 0)
   assert.ok(m.global.el.textContent.includes('for Claude'))
   // An older app: nothing at all.
@@ -414,9 +417,17 @@ test('F3: Continue in a tab shows only once the chat has a session (stored turns
   assert.equal(cont.hidden, true, 'continued elsewhere')
   ask.destroy()
   // Never for a copy that may not continue (a write guest), whatever the pushes.
-  const g = kit.mountAsk(root, { doc, panel: fakePanel(), canContinue: false })
+  const gp = fakePanel()
+  const g = kit.mountAsk(root, { doc, panel: gp, canContinue: false })
   await flush()
-  assert.equal(button(g.el, 'Continue in a tab').hidden, true)
+  const gc = button(g.el, 'Continue in a tab')
+  assert.equal(gc.hidden, true)
+  // The same pushes that showed it above: an answer, then stored turns. It stays hidden.
+  gp.pushAsk({ type: 'state', phase: 'thinking' })
+  gp.pushAsk({ type: 'answer', text: 'an answer' })
+  assert.equal(gc.hidden, true, 'a session, but this copy may not continue')
+  gp.pushAsk({ type: 'history', turns: [{ question: 'q', answer: 'a' }], pick: { models: [], efforts: [] } })
+  assert.equal(gc.hidden, true)
   g.destroy()
 })
 
@@ -636,6 +647,39 @@ test('drawer: while it is open the root has cc-kit-drawer-pushed (the column ref
   m.drawer.open()
   m.drawer.destroy()
   assert.equal(pushed(), false)
+})
+
+test('drawer: going away open reports closed (destroy, the page unloading); closed, it reports nothing', () => {
+  const doc = new FakeDocument()
+  doc.defaultView.addEventListener = (type, fn) => {
+    doc.viewListeners = doc.viewListeners || {}
+    ;(doc.viewListeners[type] = doc.viewListeners[type] || new Set()).add(fn)
+  }
+  doc.defaultView.removeEventListener = (type, fn) => doc.viewListeners && doc.viewListeners[type] && doc.viewListeners[type].delete(fn)
+  const fire = (type) => [...((doc.viewListeners || {})[type] || [])].forEach((fn) => fn({ type }))
+  const mount = (log) => {
+    const panel = doc.createElement('div')
+    return kit.mountSideTabs(doc.body, { doc, drawer: true, tabs: [{ id: 'notes', label: 'Notes', panel }], onOpenChange: (open, byUser) => log.push([open, byUser]) })
+  }
+  const log = []
+  const d = mount(log)
+  d.open()
+  d.destroy()
+  assert.deepEqual(log, [[true, false], [false, false]])
+  d.destroy()
+  assert.equal(log.length, 2, 'once')
+  const log2 = []
+  const d2 = mount(log2)
+  d2.destroy()
+  assert.deepEqual(log2, [], 'closed: nothing to report')
+  const log3 = []
+  const d3 = mount(log3)
+  d3.open()
+  fire('pagehide')
+  assert.deepEqual(log3, [[true, false], [false, false]])
+  assert.equal(d3.isOpen(), false)
+  d3.destroy()
+  assert.equal(log3.length, 2)
 })
 
 test('drawer: its ✕ closes it', async () => {

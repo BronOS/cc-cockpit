@@ -43,6 +43,18 @@ export function mountSideTabs(container, opts = {}) {
     if (!drawer) toggleClass(el, 'cc-kit-tabs-open', byUser)
     if (typeof opts.onSelect === 'function') opts.onSelect(id, byUser)
   }
+  /**
+   * The drawer going away open says so (onOpenChange(false, false)): a page that told its host "open" (the header's
+   * Ask drawn pressed) must not leave it pressed after its copy is released or the page unloads.
+   */
+  const goneClosed = () => {
+    if (!drawer || !open) return
+    open = false
+    show(el, false)
+    toggleClass(el, 'cc-kit-drawer-open', false)
+    if (doc.documentElement) toggleClass(doc.documentElement, 'cc-kit-drawer-pushed', false)
+    if (typeof opts.onOpenChange === 'function') opts.onOpenChange(false, false)
+  }
   const setOpen = (on, byUser) => {
     if (!drawer || on === open) return
     open = on
@@ -77,6 +89,10 @@ export function mountSideTabs(container, opts = {}) {
     bar.appendChild(x)
     // Closed at mount, every time: the open state is the view's, never remembered.
     show(el, false)
+    // The page unloading (its copy released, a reload) reports the open drawer closed too, as destroy does; a browser
+    // that is simply gone runs nothing, so the host still has to forget a view it no longer hears from.
+    const view = doc.defaultView
+    if (view && typeof view.addEventListener === 'function') listen(view, 'pagehide', goneClosed, offs)
   } else {
     listen(back, 'click', () => toggleClass(el, 'cc-kit-tabs-open', false), offs)
   }
@@ -110,7 +126,7 @@ export function mountSideTabs(container, opts = {}) {
     },
     destroy() {
       for (const o of offs.splice(0)) o()
-      if (drawer && open && doc.documentElement) toggleClass(doc.documentElement, 'cc-kit-drawer-pushed', false)
+      goneClosed()
       if (el.parentNode) el.parentNode.removeChild(el)
     },
   }
