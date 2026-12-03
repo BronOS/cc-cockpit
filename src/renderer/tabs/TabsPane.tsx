@@ -856,12 +856,16 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
    * A split member's ▾ row: the pane last focused in it in this view (a page-only memory, kept by node
    * id), else its first; the same pane an own close onto that member lands on.
    */
-  const selectMember = (groupId: string, memberId: string): void => {
+  const memberPane = (groupId: string, memberId: string): string | undefined => {
     const m = splitMemberById(state.groups, memberId)
-    if (!m || m.group.id !== groupId) return
+    if (!m || m.group.id !== groupId) return undefined
     const open = (id: string): boolean => state.tabs.some((t) => t.id === id)
     const first = leavesOf(m.member).find(open)
-    if (first) pickTab(rememberedPane(state.groups, state.lastFocus, first, open))
+    return first === undefined ? undefined : rememberedPane(state.groups, state.lastFocus, first, open)
+  }
+  const selectMember = (groupId: string, memberId: string): void => {
+    const pane = memberPane(groupId, memberId)
+    if (pane !== undefined) pickTab(pane)
   }
   /**
    * Ungroup split (a split member's row, or the strip tab's while it shows that split): the whole split
