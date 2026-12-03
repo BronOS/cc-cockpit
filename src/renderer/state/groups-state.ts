@@ -97,13 +97,12 @@ export function paneDropAllowed(groups: readonly TabGroup[], dragged: string, un
 }
 
 /**
- * A pane dragged by its header (the person rearranging a split) may drop on any other pane drawn here:
- * one of its own split or split member moves it within, any other follows the tab drop (it moves
- * there, out of its group). Never onto itself, and never onto a tab group's member drawn alone (a
- * group member is reached through its group, as for the strip's drag).
+ * A pane dragged by its header bar rearranges the panes shown with it: it may drop on another pane of
+ * its own split, or of its own tab group's split member, never on itself. Moving a tab into another
+ * arrangement is the strip's drag, Split ▸ and Group ▸ (only the panes shown are under the pointer).
  */
 export function headerDropAllowed(groups: readonly TabGroup[], dragged: string, under: string): boolean {
-  return dragged !== under && (!inStack(groups, under) || inSplitMember(groups, under))
+  return dragged !== under && sameTiling(groups, dragged, under)
 }
 
 /**

@@ -120,7 +120,33 @@ export function SplitArea(props: {
   const { tabs, activeId, view, keysOff, sessions, details } = props
   const access = props.access ?? 'owner'
   const allows = shellAllows(access)
-  const headerDrag = useHeaderDrag(props.onHeaderDrag, props.onHeaderDrop)
+  /**
+   * The person picks a pane (a press in it, any button; a header's click): its selection, and the
+   * keyboard for its terminal or page frame. A frame holding the keyboard gives it to the pressed
+   * terminal at once (the parent may focus while a child frame has the keyboard; design-split-pages.md
+   * §4). The page pane focused already changes no selection, so PageTabArea's select effect does not
+   * run again: its frame takes the keyboard here, the shell's own call (a frame blurred for want of
+   * evidence gets it back from the person's press on its pane). Never while inert (a dialog is up).
+   */
+  const pickPane = (tab: TabInfo, focused: boolean): void => {
+    props.onPanePress(tab.id)
+    if (tab.kind !== 'page') {
+      if (pageFrames().keyboardTab() !== null) sessions.get(tab.id).focus()
+    } else if (focused && !props.inert) pageFrames().focus(tab.id)
+  }
+  const headerDrag = useHeaderDrag(
+    props.onHeaderDrag,
+    props.onHeaderDrop,
+    (tabId) => {
+      const tab = tabs.find((t) => t.id === tabId)
+      if (!tab) return
+      pickPane(tab, mainPaneFocused(tabId, activeId, keysOff, props.keysInPanel === true))
+      // The header's press kept the focus where it was (so a drag leaves the keys there): its click is
+      // the person's pick of this pane, so its terminal takes the keyboard now.
+      if (tab.kind !== 'page' && !props.inert) sessions.get(tab.id).focus()
+    },
+    (tabId) => view.visible.includes(tabId) && tabs.some((t) => t.id === tabId)
+  )
   const areaRef = useRef<HTMLDivElement>(null)
   const [area, setArea] = useState<Size>({ width: 0, height: 0 })
   const onArea = props.onArea
@@ -261,17 +287,11 @@ export function SplitArea(props: {
             style={box(r)}
             // Capture: xterm takes the press on its own elements first. Any button: a right click
             // into a pane is a pick too. The take itself is the session's (its own pointerdown).
-            // A frame holding the keyboard gives it to the pressed terminal at once (the parent may
-            // focus while a child frame has the keyboard; design-split-pages.md §4).
-            // A press on the header or inset band of the page pane that is focused already changes no
-            // selection, so PageTabArea's select effect does not run again: its frame takes the keyboard
-            // here, the shell's own call (a frame blurred for want of evidence gets it back from the
-            // person's press on its pane, design-split-pages.md §4). Never while inert (a dialog is up).
-            onPointerDownCapture={() => {
-              props.onPanePress(tab.id)
-              if (tab.kind !== 'page') {
-                if (pageFrames().keyboardTab() !== null) sessions.get(tab.id).focus()
-              } else if (focused && !props.inert) pageFrames().focus(tab.id)
+            // A press on the bar of a header that drags picks only on its release without a move
+            // (useHeaderDrag): a drag of another pane leaves the keys where they are.
+            onPointerDownCapture={(e) => {
+              if (headerDrag && e.button === 0 && isHeaderDragPress(e.target)) return
+              pickPane(tab, focused)
             }}
             // A page pane holds nothing focusable of the shell's: the press's default (focus to
             // nothing, as for any press on an unfocusable element) on its header or body would take
@@ -386,22 +406,52 @@ interface HeaderDragHandlers {
   onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => void
   onPointerUp: (e: React.PointerEvent<HTMLDivElement>) => void
   onPointerCancel: (e: React.PointerEvent<HTMLDivElement>) => void
+  onLostPointerCapture: (e: React.PointerEvent<HTMLDivElement>) => void
+  onMouseDown: (e: React.MouseEvent<HTMLDivElement>) => void
+}
+
+/** A press on one of these inside a header is that control's own, never the start of a drag. */
+const HEADER_CONTROLS = 'button, a, input, select, textarea, [role="button"], [contenteditable="true"]'
+
+/** Whether a press inside a pane header belongs to its drag (the bar itself), not to a control on it. */
+export function isHeaderDragPress(target: EventTarget | null): boolean {
+  const el = target instanceof Element ? target : null
+  return el !== null && el.closest('[data-pane-header]') !== null && el.closest(HEADER_CONTROLS) === null
 }
 
 /**
- * A pane dragged by its header bar to rearrange the split: under the threshold a press stays a click
- * (the pane's own press picks it); past it the header holds the pointer and every move goes to
- * `onDrag`, which previews the drop zone as for a strip tab's drag. The release drops (`onDrop`; no zone
- * under it, nothing happens); Esc or a cancelled pointer ends it with no drop. Esc is taken on the way
- * down (capture) and goes no further: it must never reach the terminal below, where it would interrupt
- * a Claude turn. Page frames let the pointer through while it lasts. Absent callbacks (a guest): none.
+ * A pane dragged by its header bar to rearrange the panes shown: the press holds the pointer (a quick
+ * move leaves the thin bar before the threshold, and the release is seen wherever it happens). A
+ * release without a move past the threshold is a click: `onClick` picks the pane (a header press picks
+ * nothing by itself, so a drag leaves the keys where they were). Past the threshold every move goes to
+ * `onDrag`, which previews the drop zone as for a strip tab's drag, and the release drops at its own
+ * point (`onDrag` once more, then `onDrop`; no zone under it, nothing happens). Esc, a cancelled or lost
+ * pointer, the dragged pane gone (`present`) and this area unmounting end it with no drop. Esc is taken on
+ * the way down (capture) and goes no further: it must never reach the terminal below, where it would
+ * interrupt a Claude turn. Page frames let the pointer through while it lasts. Absent callbacks (a guest):
+ * none, and the header press picks as any pane press does.
  */
 function useHeaderDrag(
   onDrag: ((tabId: string, point: { x: number; y: number } | null) => void) | undefined,
-  onDrop: ((tabId: string) => void) | undefined
+  onDrop: ((tabId: string) => void) | undefined,
+  onClick: (tabId: string) => void,
+  present: (tabId: string) => boolean
 ): ((tabId: string) => HeaderDragHandlers) | undefined {
   const press = useRef<{ tabId: string; pointerId: number; x: number; y: number; moving: boolean } | null>(null)
   const [moving, setMoving] = useState<string | null>(null)
+  // The callbacks of the last render, for handlers and cleanups made earlier (set after render).
+  const latest = useRef({ onDrag, onDrop, onClick })
+  useLayoutEffect(() => {
+    latest.current = { onDrag, onDrop, onClick }
+  })
+  /** Ends a drag with no drop; a press that never moved just goes. */
+  const cancel = useCallback((): void => {
+    const p = press.current
+    press.current = null
+    if (!p?.moving) return
+    setMoving(null)
+    latest.current.onDrag?.(p.tabId, null)
+  }, [])
   useEffect(() => (moving === null ? undefined : acquireDrag()), [moving])
   useEffect(() => {
     if (moving === null) return
@@ -409,51 +459,62 @@ function useHeaderDrag(
       if (e.key !== 'Escape') return
       e.preventDefault()
       e.stopPropagation()
-      press.current = null
-      setMoving(null)
-      onDrag?.(moving, null)
+      cancel()
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [moving, onDrag])
+  }, [moving, cancel])
+  // The dragged pane closed, docked or left what is shown: its header is gone with the pointer it held.
+  const gone = moving !== null && !present(moving)
+  useEffect(() => {
+    if (gone) cancel()
+  }, [gone, cancel])
+  // The area unmounting mid-drag (a dialog, the settings screen): the preview must not stay up.
+  useEffect(() => cancel, [cancel])
   const handlers = useCallback(
     (tabId: string): HeaderDragHandlers => ({
       onPointerDown: (e) => {
-        if (e.button !== 0) return
+        if (e.button !== 0 || !isHeaderDragPress(e.target)) return
         press.current = { tabId, pointerId: e.pointerId, x: e.clientX, y: e.clientY, moving: false }
-        // Held from the press: a quick move leaves the thin header before it passes the threshold, and
-        // the release is seen here wherever it happens, over a terminal or a frame included. A release
-        // without a move is still this header's click.
         e.currentTarget.setPointerCapture(e.pointerId)
       },
       onPointerMove: (e) => {
         const p = press.current
-        if (!p || p.pointerId !== e.pointerId || !onDrag) return
+        if (!p || p.pointerId !== e.pointerId) return
         if (!p.moving) {
           if (Math.abs(e.clientX - p.x) < DRAG_THRESHOLD && Math.abs(e.clientY - p.y) < DRAG_THRESHOLD) return
           p.moving = true
           setMoving(p.tabId)
         }
-        onDrag(p.tabId, { x: e.clientX, y: e.clientY })
+        latest.current.onDrag?.(p.tabId, { x: e.clientX, y: e.clientY })
       },
       onPointerUp: (e) => {
         const p = press.current
         if (!p || p.pointerId !== e.pointerId) return
         press.current = null
-        if (!p.moving) return
+        if (!p.moving) {
+          latest.current.onClick(p.tabId)
+          return
+        }
         setMoving(null)
-        onDrop?.(p.tabId)
+        // The zone where the pointer is let go, not the last move's (a release can come with no move).
+        latest.current.onDrag?.(p.tabId, { x: e.clientX, y: e.clientY })
+        latest.current.onDrop?.(p.tabId)
       },
       onPointerCancel: (e) => {
-        const p = press.current
-        if (!p || p.pointerId !== e.pointerId) return
-        press.current = null
-        if (!p.moving) return
-        setMoving(null)
-        onDrag?.(p.tabId, null)
+        if (press.current?.pointerId === e.pointerId) cancel()
+      },
+      onLostPointerCapture: (e) => {
+        // After a release the press is already gone; a capture lost otherwise (the element went) ends it.
+        if (press.current?.pointerId === e.pointerId) cancel()
+      },
+      // The press's default (focus to nothing: the bar is not focusable) would take the keyboard from the
+      // terminal that has it, which a drag of another pane must leave where it is.
+      onMouseDown: (e) => {
+        if (e.button === 0 && isHeaderDragPress(e.target)) e.preventDefault()
       }
     }),
-    [onDrag, onDrop]
+    [cancel]
   )
   return onDrag && onDrop ? handlers : undefined
 }

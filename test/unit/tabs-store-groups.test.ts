@@ -679,15 +679,15 @@ describe('tab groups with a split member', () => {
     expect(run([{ type: 'docked', tabId: 'd', dock: 'panel', own: true }], s)).toMatchObject({ activeId: took, keysOff: false })
   })
 
-  it('a pane dragged by its header drops within its own split or member, or onto any other pane drawn here', () => {
+  it('a pane dragged by its header drops only on the panes shown with it: its split, or its split member', () => {
     const g = base().groups
     expect(paneDropAllowed(g, 'b', 'c')).toBe(false)
     expect(headerDropAllowed(g, 'b', 'c')).toBe(true)
     expect(headerDropAllowed(g, 'b', 'b')).toBe(false)
+    expect(headerDropAllowed(g, 'b', 'a')).toBe(false)
     const k = memberBase().groups
     expect(headerDropAllowed(k, 'd', 'c')).toBe(true)
-    expect(headerDropAllowed(k, 'd', 'a')).toBe(true)
-    // A tab member drawn alone is reached through its group, never split by a drop.
+    expect(headerDropAllowed(k, 'd', 'a')).toBe(false)
     expect(headerDropAllowed(k, 'd', 'b')).toBe(false)
   })
 
