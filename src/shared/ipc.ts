@@ -1132,6 +1132,8 @@ export type OverlayInfo = OverlayInfoBody & {
    * either (overlayIntroOf). Without it `discuss` may still come later (an `onDiscuss` added after the page loaded).
    */
   discussOff?: true
+  /** The spec's `titleStyle` (shared/overlay-buttons.ts): `'source'` draws the title small and subtle; absent, bold. */
+  titleStyle?: 'source'
   /**
    * Present while the body is not ready yet (design-next §3.4), so the renderer draws a loader over
    * it: html until the page's port is up (`ready: 'load'`, the default) or until it calls

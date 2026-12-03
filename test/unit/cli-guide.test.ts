@@ -441,6 +441,7 @@ describe('guide drift guards', () => {
     expect(topic('api')).toContain('Two adjoining `start` toggles draw as one segmented control')
     expect(topic('api')).toContain('"→ Discuss with Claude ▾"')
     expect(topic('api')).toContain('`setDiscussPrimary(on)` is still accepted and changes nothing')
+    expect(topic('api')).toContain("`titleStyle: 'source'`")
   })
 
   // D5 (Post in the Reply tab): the rule is one primary per pane, both where style.md states it and where plugins.md

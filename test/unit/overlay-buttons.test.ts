@@ -40,6 +40,17 @@ describe('overlay spec notes', () => {
   })
 })
 
+describe('overlay spec titleStyle', () => {
+  it("keeps 'source' on any kind, leaves it out when absent, and refuses anything else", () => {
+    expect(parseOverlayExtras({ kind: 'html', html: '<p>x</p>', titleStyle: 'source' }, 'html').titleStyle).toBe('source')
+    expect(parseOverlayExtras({ kind: 'url', url: 'https://x.test', titleStyle: 'source' }, 'url').titleStyle).toBe('source')
+    expect(parseOverlayExtras({ kind: 'html', html: '<p>x</p>' }, 'html')).not.toHaveProperty('titleStyle')
+    for (const titleStyle of ['Source', 'bold', '', 1, true, null, {}]) {
+      expect(() => parseOverlayExtras({ kind: 'html', html: '<p>x</p>', titleStyle }, 'html')).toThrow('overlay: titleStyle must be "source"')
+    }
+  })
+})
+
 describe('overlay button pressed', () => {
   it('keeps pressed true and false (a toggle either way) and leaves it out when absent (a plain button)', () => {
     expect(parseOverlayButtons([{ id: 'ask', label: 'Ask', pressed: true }])[0]).toEqual({ id: 'ask', label: 'Ask', pressed: true })

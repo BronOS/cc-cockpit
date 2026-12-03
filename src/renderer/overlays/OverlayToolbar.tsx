@@ -214,7 +214,7 @@ export function OverlayToolbar(props: {
     // "Overlay toolbar"): title, start buttons, spacer, Discuss, labelled buttons, "…", divider, icon buttons, ✕.
     <header className="overlay-header" data-close-side={closeSide}>
       {closeSide === 'left' && <OverlayClose onClose={props.onClose} />}
-      <span className="overlay-title" title={overlay.title}>
+      <span className="overlay-title" title={overlay.title} data-title-style={overlay.titleStyle}>
         {overlay.title}
       </span>
       {layout.start.length > 0 && (

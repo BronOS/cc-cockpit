@@ -1975,6 +1975,18 @@ describe('toolbar clicks and type buttons (design-next §3.3)', () => {
     ])
   })
 
+  it("passes the spec's titleStyle to the renderer, and only when set", async () => {
+    const host = fakeHost()
+    const m = typed(host)
+    void m.open(W1, { ...fileSpec, title: '✉ Gmail', titleStyle: 'source' }, 'plugin p.mail', undefined, undefined, 'p.mail')
+    void m.open(W1, { ...fileSpec, title: 'Review: a.txt' }, 'plugin p.rev', undefined, undefined, 'p.rev')
+    await settle()
+    const [first, second] = m.infos(W1)
+    expect(first!.titleStyle).toBe('source')
+    expect(second).not.toHaveProperty('titleStyle')
+    expect(() => parseOverlaySpec({ ...fileSpec, titleStyle: 'big' })).toThrow('overlay: titleStyle must be "source"')
+  })
+
   it("passes a button's pressed state through, true and false, and setButtons changes it", async () => {
     const host = fakeHost()
     host.answer = [{ pluginId: 'p.mail', id: 'mail', label: 'The mail', slot: 'start', pressed: false }]
