@@ -40,6 +40,29 @@ describe('overlay spec notes', () => {
   })
 })
 
+describe('overlay button pressed', () => {
+  it('keeps pressed true and false (a toggle either way) and leaves it out when absent (a plain button)', () => {
+    expect(parseOverlayButtons([{ id: 'ask', label: 'Ask', pressed: true }])[0]).toEqual({ id: 'ask', label: 'Ask', pressed: true })
+    expect(parseOverlayButtons([{ id: 'ask', label: 'Ask', pressed: false }])[0]).toEqual({ id: 'ask', label: 'Ask', pressed: false })
+    expect(parseOverlayButtons([{ id: 'ask', label: 'Ask' }])[0]).not.toHaveProperty('pressed')
+    expect(parseOverlayButtons([{ id: 'issue', label: 'Issue WEB-1', slot: 'start', pressed: true }])[0]).toEqual({
+      id: 'issue',
+      label: 'Issue WEB-1',
+      slot: 'start',
+      pressed: true
+    })
+  })
+
+  it('refuses a non-boolean, naming the button, for opener and type buttons alike', () => {
+    for (const pressed of ['true', 1, 0, null, {}, []]) {
+      expect(() => parseOverlayButtons([{ id: 'ask', label: 'Ask', pressed }])).toThrow('overlay: buttons: button "ask": pressed must be a boolean')
+      expect(() => parseOverlayButtons([{ id: 'ask', label: 'Ask', pressed }], 'overlay.buttons(inbox-item)')).toThrow(
+        'overlay: overlay.buttons(inbox-item): button "ask": pressed must be a boolean'
+      )
+    }
+  })
+})
+
 describe('overlay button slot', () => {
   it('keeps slot "start" (with or without an icon) and slot "icon" with an icon, core name or .svg', () => {
     expect(parseOverlayButtons([{ id: 'issue', label: 'Issue WEB-1', slot: 'start' }])).toEqual([{ id: 'issue', label: 'Issue WEB-1', slot: 'start' }])

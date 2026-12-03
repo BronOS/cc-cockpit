@@ -92,6 +92,27 @@ export function toolbarDividers(layout: ToolbarLayout, discuss: boolean): { befo
   }
 }
 
+/** A toggle (`pressed` true or false); a plain button has none. */
+export function isToggle(entry: ToolbarEntry): boolean {
+  return entry.button.pressed !== undefined
+}
+
+/**
+ * The shown `start` buttons as the header draws them, in order: adjoining toggles are one segmented control (an issue /
+ * mail switch, the current side pressed: the opener's last `start` button and a type button's first may pair up, as
+ * in a Jira window opened from a mail), every other button a run of its own. A toggle alone is a plain button drawn
+ * pressed or not, so a switch whose other half folded into "…" or went away reads as one button, not half a control.
+ */
+export function startRuns(start: readonly ToolbarEntry[]): ToolbarEntry[][] {
+  const runs: ToolbarEntry[][] = []
+  for (const entry of start) {
+    const last = runs[runs.length - 1]
+    if (last !== undefined && isToggle(entry) && isToggle(last[last.length - 1]!)) last.push(entry)
+    else runs.push([entry])
+  }
+  return runs
+}
+
 /** A button that takes no click: busy (it shows a spinner) or disabled. */
 export function inert(button: OverlayButtonInfo): boolean {
   return button.busy === true || button.disabled === true

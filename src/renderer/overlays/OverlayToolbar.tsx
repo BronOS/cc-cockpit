@@ -2,7 +2,9 @@
 // a spacer · Discuss with Claude · the buttons with no slot · a divider · the `icon` buttons, icon only · a divider · ✕
 // (that divider only when the ✕ is on the right), the ✕ before or after the title by the tabs' close-side setting. In
 // each group the opener's buttons come before other plugins' type buttons (plugin-title order), except the icons,
-// where they end the row next to ✕. More than six buttons fold into a "…" menu (overlay-toolbar.ts decides which). Everything is React text from
+// where they end the row next to ✕. More than six buttons fold into a "…" menu (overlay-toolbar.ts decides which). A
+// button with `pressed` is a toggle (`aria-pressed`, drawn in the accent while pressed), and adjoining `start` toggles are
+// one segmented control (startRuns). Everything is React text from
 // main's clean copy (overlay-manager.ts), every control a real button, so Tab reaches each one;
 // there are no chords for them, and Esc keeps its meaning (it pops the overlay; with the "…" menu
 // open it closes the menu only). A url overlay's native view is hidden while the menu is open
@@ -17,7 +19,7 @@ import { registerHandlers } from '../commands/keybindings'
 import { CloseGlyph, MoreGlyph } from '../window-icons'
 import { MaskIcon } from '../zones/IconStrip'
 import { GLYPHS } from '../zones/PanelHeaderBar'
-import { inert, stillLoadingTimer, toolbarDividers, toolbarLayout, type ToolbarEntry } from './overlay-toolbar'
+import { inert, startRuns, stillLoadingTimer, toolbarDividers, toolbarLayout, type ToolbarEntry } from './overlay-toolbar'
 
 function OverlayClose(props: { onClose: () => void }): React.JSX.Element {
   return (
@@ -66,6 +68,8 @@ function ToolbarButton(props: { entry: ToolbarEntry; iconOnly?: boolean; onClick
       data-source={entry.source}
       data-button-id={button.id}
       data-slot={button.slot}
+      // A toggle says its state either way; a plain button (no `pressed`) has no aria-pressed at all.
+      aria-pressed={button.pressed}
       // A busy button looks enabled (it shows a spinner) but takes no click, like a panel header
       // action: `disabled` would drop it from the tab order mid-run.
       aria-busy={button.busy ? true : undefined}
@@ -164,7 +168,9 @@ function MoreMenu(props: {
             <button
               key={entryKey(entry)}
               type="button"
-              role="menuitem"
+              // A toggle folded here keeps its state, as a checked item.
+              role={entry.button.pressed === undefined ? 'menuitem' : 'menuitemcheckbox'}
+              aria-checked={entry.button.pressed}
               data-source={entry.source}
               data-button-id={entry.button.id}
               aria-busy={entry.button.busy ? true : undefined}
@@ -213,7 +219,15 @@ export function OverlayToolbar(props: {
       </span>
       {layout.start.length > 0 && (
         <div className="overlay-buttons" data-group="start">
-          {layout.start.map((entry) => button(entry))}
+          {startRuns(layout.start).map((run) =>
+            run.length === 1 ? (
+              button(run[0]!)
+            ) : (
+              <div key={`segment/${entryKey(run[0]!)}`} className="overlay-segment" role="group">
+                {run.map((entry) => button(entry))}
+              </div>
+            )
+          )}
         </div>
       )}
       <span className="overlay-spacer" aria-hidden="true" />

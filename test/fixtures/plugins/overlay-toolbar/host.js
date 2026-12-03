@@ -9,6 +9,9 @@
 //   slots    an html overlay of the type `e2e-slots` whose opener buttons fill the labelled and icon slots (Ask; an
 //            open-external icon; a missing .svg icon that falls back to its label); test.typebuttons adds a start,
 //            a labelled and an icon button to that type. Clicks are told as `slot <id> clicked`.
+//   switch   an html overlay of the type `e2e-switch`: the opener's `start` toggle "Issue" (pressed) and a labelled
+//            toggle "Ask" that a click flips through setButtons; test.typebuttons adds the toggle "The mail" (not
+//            pressed) as a `start` button, so the two halves draw as one segmented control.
 exports.activate = (ctx) => {
   let manual = null
   ctx.commands.register('manual', () => {
@@ -61,5 +64,25 @@ exports.activate = (ctx) => {
     })
     for (const id of ['ask', 'open', 'more']) handle.onButton(id, () => ctx.notify(`slot ${id} clicked`))
     handle.onDiscuss(() => ({ text: 'slots context' }))
+  })
+  ctx.commands.register('switch', () => {
+    let asking = false
+    const buttons = () => [
+      { id: 'issue', label: 'Issue WEB-1', slot: 'start', pressed: true },
+      { id: 'ask', label: 'Ask', pressed: asking }
+    ]
+    const handle = ctx.overlay.start({
+      kind: 'html',
+      file: 'page.html',
+      title: 'Switch',
+      type: { name: 'e2e-switch', data: { id: 'w1' } },
+      buttons: buttons()
+    })
+    handle.onButton('ask', () => {
+      asking = !asking
+      handle.setButtons(buttons())
+      ctx.notify(`ask pressed ${asking}`)
+    })
+    handle.onDiscuss(() => ({ text: 'switch context' }))
   })
 }

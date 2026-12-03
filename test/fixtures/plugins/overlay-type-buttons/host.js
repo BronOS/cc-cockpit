@@ -25,4 +25,8 @@ exports.activate = (ctx) => {
     { id: 'done', label: 'Done', run: () => ctx.notify('slot done clicked') },
     { id: 'read', label: 'Mark read', icon: 'check', slot: 'icon', run: () => ctx.notify('slot read clicked') }
   ])
+  // The other half of overlay-toolbar's "switch": a start toggle, not pressed (this window is the issue).
+  ctx.overlay.buttons('e2e-switch', () => [
+    { id: 'mail', label: 'The mail', slot: 'start', pressed: false, run: () => ctx.notify('switch mail clicked') }
+  ])
 }

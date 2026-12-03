@@ -1975,6 +1975,31 @@ describe('toolbar clicks and type buttons (design-next §3.3)', () => {
     ])
   })
 
+  it("passes a button's pressed state through, true and false, and setButtons changes it", async () => {
+    const host = fakeHost()
+    host.answer = [{ pluginId: 'p.mail', id: 'mail', label: 'The mail', slot: 'start', pressed: false }]
+    const m = typed(host)
+    void m.open(
+      W1,
+      { ...fileSpec, buttons: [{ id: 'issue', label: 'Issue WEB-1', slot: 'start', pressed: true }, { id: 'ask', label: 'Ask', pressed: false }] },
+      'plugin p.jira',
+      undefined,
+      undefined,
+      'p.jira'
+    )
+    await settle()
+    const info = m.infos(W1)[0]!
+    expect(info.buttons).toEqual([
+      { id: 'issue', label: 'Issue WEB-1', slot: 'start', pressed: true },
+      { id: 'ask', label: 'Ask', pressed: false }
+    ])
+    expect(info.typeButtons).toEqual([{ id: 'mail', label: 'The mail', slot: 'start', pressed: false, pluginId: 'p.mail', pluginTitle: 'Gmail' }])
+    // The drawer opened: the opener says so with setButtons.
+    m.setButtons(W1, info.id, [{ id: 'issue', label: 'Issue WEB-1', slot: 'start', pressed: true }, { id: 'ask', label: 'Ask', pressed: true }])
+    expect(m.infos(W1)[0]!.buttons?.[1]).toEqual({ id: 'ask', label: 'Ask', pressed: true })
+    expect(() => m.setButtons(W1, info.id, [{ id: 'ask', label: 'Ask', pressed: 'yes' }])).toThrow(/pressed must be a boolean/)
+  })
+
   it('a type click runs on the host with the info, shows busy until it settles, then asks again', async () => {
     const host = fakeHost()
     host.answer = [{ pluginId: 'p.mail', id: 'read', label: 'Mark read' }]

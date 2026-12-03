@@ -41,6 +41,12 @@ export interface CleanOverlayButton {
   primary?: true
   disabled?: true
   busy?: true
+  /**
+   * A toggle: drawn pressed when true, `aria-pressed` either way; absent, a plain button. Kept as given, `false`
+   * included, because `false` says "a toggle, not pressed" (two adjoining `start` toggles draw as one segmented
+   * control, the pressed half marked).
+   */
+  pressed?: boolean
 }
 
 /** A button another plugin adds for the overlay's type, as the host answers it and main keeps it. */
@@ -103,7 +109,7 @@ function fail(message: string): never {
  * The buttons as stored (an empty list is fine: it clears them). Throws a TypeError naming the
  * broken limit: more than 4, an id that is not 1 to 40 of `A-Z a-z 0-9 . _ -`, a duplicate id, a
  * label that is empty or over 40 characters, an icon that is neither a core name nor a relative
- * `.svg` path (the panel header's rule), a flag that is not boolean, a `slot` that is not `'start'` or `'icon'`, an
+ * `.svg` path (the panel header's rule), a flag (`primary`, `disabled`, `busy`, `pressed`) that is not boolean, a `slot` that is not `'start'` or `'icon'`, an
  * `'icon'` slot without an `icon`. An older app drops `slot` with the other keys it does not know (the labels then
  * show in its own order), so a plugin may always send it.
  */
@@ -114,7 +120,7 @@ export function parseOverlayButtons(value: unknown, what = 'buttons'): CleanOver
   const list: CleanOverlayButton[] = []
   for (const raw of value as unknown[]) {
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) fail(`${what}: each button must be an object`)
-    const { id, label, icon, slot, primary, disabled, busy } = raw as Record<string, unknown>
+    const { id, label, icon, slot, primary, disabled, busy, pressed } = raw as Record<string, unknown>
     if (typeof id !== 'string' || !BUTTON_ID_RE.test(id)) {
       fail(`${what}: button id ${JSON.stringify(String(id)).slice(0, 60)} must be 1 to 40 letters, digits, ".", "_" or "-"`)
     }
@@ -140,12 +146,14 @@ export function parseOverlayButtons(value: unknown, what = 'buttons'): CleanOver
       if (slot === 'icon' && icon === undefined) fail(`${what}: button "${id}": slot "icon" needs an icon`)
       button.slot = slot
     }
-    for (const [key, flag] of [['primary', primary], ['disabled', disabled], ['busy', busy]] as const) {
+    for (const [key, flag] of [['primary', primary], ['disabled', disabled], ['busy', busy], ['pressed', pressed]] as const) {
       if (flag !== undefined && typeof flag !== 'boolean') fail(`${what}: button "${id}": ${key} must be a boolean`)
     }
     if (primary === true) button.primary = true
     if (disabled === true) button.disabled = true
     if (busy === true) button.busy = true
+    // An older app drops it with the other keys it does not know: the button then shows plain.
+    if (typeof pressed === 'boolean') button.pressed = pressed
     list.push(button)
   }
   return list

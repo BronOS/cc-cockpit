@@ -239,14 +239,18 @@ with full Node access.
   no slot, labelled after Discuss. Any other value, or `icon` without an icon, throws. An older app ignores `slot` and
   shows the label in its own order, so send it always; a new core icon name would throw there instead, so an icon that is
   not `refresh`, `add`, `search`, `filter`, `settings`, `open-external`, `check` or `sort` is your own `.svg`.
+  `pressed: boolean` makes a button a toggle (`aria-pressed`): `true` draws it pressed (the accent's text on its soft fill,
+  e.g. Ask while your page's drawer is open), `false` plain; send the new state with `setButtons` (a type provider: in its
+  next answer). Two adjoining `start` toggles draw as one segmented control, the pressed half marked: a switch such as
+  "◆ Issue KEY | ✉ The mail", one half the opener's last `start` button and the other the opener's next or a type
+  button's first. A non-boolean throws; an older app ignores `pressed`.
   The toolbar's Discuss with Claude shows on an overlay with a `type` or an `onDiscuss` handler
-  (`discuss: false` in the spec hides it; `discuss: { tabId }` preselects that Claude tab). It is a
-  split button: the main part discusses in a new Claude session at once (no picker), the ▾ part lists
+  (`discuss: false` in the spec hides it; `discuss: { tabId }` preselects that Claude tab). It is the
+  header's accent button, "→ Discuss with Claude ▾" ("→ Discuss ▾" in a narrow header), a split button: the main part discusses in a new Claude session at once (no picker), the ▾ part lists
   the window's existing Claude tabs (the preselected one first, then waiting, then busy ones, queued
   until free; disabled with none); there is no note field, so a page that wants the person's words first keeps its own and returns them from `onDiscuss`; `onDiscuss(fn)` answers
   `{ text }` (the context, within 5 s) or `null` for none, and a throw shows its error and sends
-  nothing. `setDiscussPrimary(on)` draws Discuss as the accent (primary) button, or plain again
-  (e.g. primary once there is something to send). The app sends `About: <title>`, the type, your text (20,000 characters at
+  nothing. `setDiscussPrimary(on)` is still accepted and changes nothing: Discuss is always the accent button. The app sends `About: <title>`, the type, your text (20,000 characters at
   most, your text cut first; the person may add a closing prompt in Settings, which comes after your text and is never cut), closes the overlay with `{ kind: 'discussed', tabId, queued }` and
   shows the tab.
 - Who acted, on every overlay: `onMessage((message, from) => …)`, `onButton(id, (from) => …)`,

@@ -2426,16 +2426,19 @@ body.shell-dragging .page-tab-frame {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 36px;
-  padding: 0 6px 0 14px;
+  gap: 6px;
+  /* The mail window's mock-up: 28px controls with 8px above and below, and the hairline (45px in all). */
+  height: 45px;
+  padding: 0 10px 0 14px;
   box-sizing: border-box;
   background: var(--cc-bg-bar);
   border-bottom: 1px solid var(--cc-border);
+  /* Discuss's label shortens in a narrow header (below). */
+  container: overlay-header / inline-size;
 }
 /* With the ✕ on the left, the title's inset moves to the right edge. */
 .overlay-header[data-close-side='left'] {
-  padding: 0 14px 0 6px;
+  padding: 0 14px 0 10px;
 }
 /* Only as wide as its text (it still ellipses), so the start buttons sit right after it; the spacer takes the rest. */
 .overlay-title {
@@ -2451,8 +2454,8 @@ body.shell-dragging .page-tab-frame {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   font: inherit;
   color: var(--cc-fg-subtle);
@@ -2478,8 +2481,54 @@ body.shell-dragging .page-tab-frame {
   gap: 6px;
 }
 .overlay-button {
-  --cc-control-h: 26px;
+  --cc-control-h: 28px;
   max-width: 180px;
+}
+/* A toggle while pressed (`pressed: true`, aria-pressed): the accent's text on its soft fill, as the mock-up's Ask with
+   the drawer open; the text colour changes too, not only a faint fill. */
+.overlay-button[aria-pressed='true'] {
+  border-color: transparent;
+  background: var(--cc-accent-soft);
+  color: var(--cc-accent);
+}
+.overlay-button[aria-pressed='true']:hover:not(:disabled, [aria-disabled='true']) {
+  background: color-mix(in srgb, var(--cc-accent) 24%, transparent);
+}
+/* Adjoining `start` toggles as one control (overlay-toolbar.ts startRuns): one border round the pair, the halves
+   flat inside it, the pressed half in the accent. */
+.overlay-segment {
+  flex: none;
+  display: inline-flex;
+  border: 1px solid var(--cc-border-strong);
+  border-radius: var(--cc-radius-md);
+  overflow: hidden;
+}
+.overlay-segment .overlay-button {
+  --cc-control-h: 26px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--cc-fg-muted);
+}
+.overlay-segment .overlay-button:hover:not(:disabled, [aria-disabled='true']) {
+  background: var(--cc-surface-3);
+  color: var(--cc-fg);
+}
+.overlay-segment .overlay-button[aria-pressed='true'] {
+  background: var(--cc-accent-soft);
+  color: var(--cc-accent);
+}
+/* Hovered, the pressed half stays pressed (the plain halves' hover above would grey it). */
+.overlay-segment .overlay-button[aria-pressed='true']:hover:not(:disabled, [aria-disabled='true']) {
+  background: color-mix(in srgb, var(--cc-accent) 24%, transparent);
+  color: var(--cc-accent);
+}
+/* The segment clips what overflows it: the focus ring goes inside. */
+.overlay-segment .overlay-button:focus-visible {
+  outline-offset: -2px;
+}
+.overlay-more-menu [role='menuitemcheckbox'][aria-checked='true'] {
+  color: var(--cc-accent);
 }
 /* An icon-only button (slot 'icon'): the square of .cc-icon at the header's control height, the label as its tooltip. */
 .overlay-button.overlay-button-icon {
@@ -2516,7 +2565,7 @@ body.shell-dragging .page-tab-frame {
   flex: none;
 }
 .overlay-more-button {
-  --cc-control-h: 26px;
+  --cc-control-h: 28px;
 }
 .overlay-more-menu {
   top: calc(100% + 6px);
@@ -2534,13 +2583,21 @@ body.shell-dragging .page-tab-frame {
   align-items: stretch;
 }
 .overlay-discuss-split .overlay-discuss-main {
+  max-width: none;
+  font-weight: 600;
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
 }
+/* "→ Discuss with Claude", or "→ Discuss" where the header has no room for it. */
+@container overlay-header (max-width: 640px) {
+  .overlay-discuss-long {
+    display: none;
+  }
+}
 .overlay-discuss-split .overlay-discuss-more {
   margin-left: -1px;
-  padding-left: 6px;
-  padding-right: 6px;
+  padding-left: 7px;
+  padding-right: 7px;
   border-top-left-radius: 0;
   border-bottom-left-radius: 0;
   border-left: 1px solid var(--cc-border-strong);

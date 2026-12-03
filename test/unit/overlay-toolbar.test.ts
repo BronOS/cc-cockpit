@@ -4,6 +4,7 @@ import {
   STILL_LOADING_MS,
   inert,
   orderTypeButtons,
+  startRuns,
   stillLoadingTimer,
   toolbarDividers,
   toolbarLayout,
@@ -51,6 +52,28 @@ describe('toolbarDividers', () => {
   it('nothing but the title: no divider; Discuss alone: one before ✕', () => {
     expect(toolbarDividers(toolbarLayout(undefined, undefined), false)).toEqual({ beforeIcons: false, beforeClose: false })
     expect(toolbarDividers(toolbarLayout(undefined, undefined), true)).toEqual({ beforeIcons: false, beforeClose: true })
+  })
+})
+
+describe('startRuns', () => {
+  const ids = (runs: { button: { id: string } }[][]): string[][] => runs.map((run) => run.map((e) => e.button.id))
+  const start = (id: string, pressed?: boolean): OverlayButtonInfo => ({ id, label: id, slot: 'start', ...(pressed === undefined ? {} : { pressed }) })
+  const typeStart = (id: string, pressed?: boolean): OverlayTypeButtonInfo => ({ ...start(id, pressed), pluginId: 'p.mail', pluginTitle: 'Gmail' })
+
+  it("pairs the opener's pressed toggle with a type button's toggle after it (the issue / mail switch)", () => {
+    const layout = toolbarLayout([start('issue', true)], [typeStart('mail', false)])
+    expect(ids(startRuns(layout.start))).toEqual([['issue', 'mail']])
+  })
+
+  it("pairs two of the opener's own toggles, and keeps plain start buttons apart from them", () => {
+    const layout = toolbarLayout([start('plain'), start('issue', false), start('mail', true), start('after')], undefined)
+    expect(ids(startRuns(layout.start))).toEqual([['plain'], ['issue', 'mail'], ['after']])
+  })
+
+  it('a toggle alone (its other half gone or folded) is a run of its own; plain buttons never join', () => {
+    expect(ids(startRuns(toolbarLayout([start('issue', true)], undefined).start))).toEqual([['issue']])
+    expect(ids(startRuns(toolbarLayout([start('a'), start('b')], [typeStart('c')]).start))).toEqual([['a'], ['b'], ['c']])
+    expect(startRuns([])).toEqual([])
   })
 })
 
