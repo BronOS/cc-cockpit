@@ -6,7 +6,7 @@ import { parseInGroupCommandId, parseTabCommandId } from '../../shared/tab-comma
 import { TOGGLE_FLAG_COMMAND } from '../../shared/tab-flag'
 import { chordFromEvent, splitChord, type KeyEventLike } from '../../shared/keys'
 import type { CommandContext, CommandHandler } from '../commands/keybindings'
-import { GROUP_CAPS, groupOf, isStack, leavesOf, neighbour, type GroupRefusalReason, type PaneEdge, type PlaceIntent } from '../../shared/tab-groups'
+import { GROUP_CAPS, groupOf, isSplitMember, isStack, leavesOf, memberOf, neighbour, type GroupRefusalReason, type PaneEdge, type PlaceIntent } from '../../shared/tab-groups'
 import type { PaneView } from '../state/groups-state'
 import type { TabsAction, TabsState } from '../state/tabs-store'
 import { equalizeSplits, nudgePane } from './pane-layout'
@@ -212,9 +212,14 @@ export function inGroupHandlers(view: CommandsView, ctx: InGroupContext): Record
         ctx.create(what)
         return
       }
-      const g = groupOf(s.groups, target)
-      // A tab group's member is a plain tab here: main takes it out of its group into the new split.
-      if (g && !isStack(g) && leavesOf(g.root).length >= GROUP_CAPS.maxPanes) {
+      // The new tab joins the focused pane's split: a split, a tab group's split member, or a tab
+      // member made a split member in place. In a tab group it counts in the group's tabs as well.
+      const ref = memberOf(s.groups, target)
+      if (ref && isStack(ref.group) && leavesOf(ref.group.root).length >= GROUP_CAPS.maxStack) {
+        ctx.report(refusalText('stack-full'))
+        return
+      }
+      if (ref && isSplitMember(ref.member) && leavesOf(ref.member).length >= GROUP_CAPS.maxPanes) {
         ctx.report(refusalText('full'))
         return
       }
@@ -297,8 +302,8 @@ export function paneCommandHandlers(ctx: PaneCommandContext): Record<string, Com
     'pane.showBesideRight': split('right', ctx.openBeside),
     'pane.showBesideDown': split('down', ctx.openBeside),
     // Ungroup: the focused tab leaves its group or split and, as the menu's Ungroup, stays the view's
-    // selection with its keys (the person's own act on the tab they look at). A tab group's member
-    // counts here although the view draws it as a plain tab.
+    // selection with its keys (the person's own act on the tab they look at). A pane of a tab group's
+    // split member leaves the whole group, a plain tab after its block.
     'pane.moveOut': (run) => {
       const activeId = focused(run)
       if (activeId === null || !groupOf(ctx.state().groups, activeId)) return
@@ -319,17 +324,18 @@ export function paneCommandHandlers(ctx: PaneCommandContext): Record<string, Com
         ctx.report('This view is too small to show these panes side by side; it shows the focused one.')
         return
       }
-      ctx.dispatch({ type: 'zoom', groupId: view.group.id, tabId: view.zoomTab === undefined ? activeId : null })
+      ctx.dispatch({ type: 'zoom', groupId: view.zoomKey ?? view.group.id, tabId: view.zoomTab === undefined ? activeId : null })
     },
     'pane.equalize': () => {
       const group = ctx.view().group
       if (!group) return
       for (const { splitId, sizes } of equalizeSplits(group.root)) done(ctx.resize(group.id, splitId, sizes))
     },
-    // Ungroup All: the split or tab group the view shows.
+    // Ungroup All: the split or tab group the view shows (for a split member's pane, its tab group:
+    // the strip tab's Ungroup all, which makes the member a split of its own).
     'pane.ungroup': () => {
       const view = ctx.view()
-      const group = view.group ?? view.stack
+      const group = view.stack ?? view.group
       if (group) done(ctx.dissolve(group.id))
     }
   }
@@ -364,7 +370,7 @@ export function paneCommandHandlers(ctx: PaneCommandContext): Record<string, Com
         }
         return
       }
-      if (view.zoomTab !== undefined && !view.auto) ctx.dispatch({ type: 'zoom', groupId: view.group.id, tabId: null })
+      if (view.zoomTab !== undefined && !view.auto) ctx.dispatch({ type: 'zoom', groupId: view.zoomKey ?? view.group.id, tabId: null })
       const target = neighbour(view.group.root, at, dir)
       if (target !== undefined) {
         ctx.dispatch({ type: 'selected', tabId: target })

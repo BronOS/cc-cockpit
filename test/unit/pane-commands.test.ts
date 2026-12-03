@@ -513,6 +513,92 @@ describe('New tab in Group (inGroupHandlers, design-split-pages.md §4)', () => 
   })
 })
 
+describe('New tab in Split inside a tab group: the caps count the group’s tabs and the member’s panes', () => {
+  const table: CommandsView = { commands: [{ id: 'tab.inGroup.tab.newShell', title: 'New Shell Tab in Split', source: 'core' }] }
+  const rigWith = (selected: string, groups: TabGroup[], order: string[]) => {
+    const h = harness(selected, [{ type: 'groups', snapshot: { seq: 2, order, groups } } as TabsAction])
+    const created: unknown[] = []
+    const reports: string[] = []
+    const handlers = inGroupHandlers(table, {
+      state: h.state,
+      paneSize: () => ({ w: 800, h: 400 }),
+      fits: () => true,
+      create: (what, beside) => created.push(beside),
+      report: (m) => reports.push(m)
+    })
+    return { handlers, created, reports }
+  }
+  const fill = (p: string, n: number): PaneNode[] => Array.from({ length: n }, (_, i) => leaf(`${p}${i}`))
+
+  it('beside a tab member or a split member’s pane while there is room', () => {
+    const groups: TabGroup[] = [{ id: 'k', kind: 'stack', root: row('r', leaf('b'), row('m', leaf('c'), leaf('d'))) }]
+    for (const t of ['b', 'c']) {
+      const r = rigWith(t, groups, ['a', 'b', 'c', 'd'])
+      r.handlers['tab.inGroup.tab.newShell']!()
+      expect(r.created).toEqual([{ tabId: t, edge: 'right' }])
+      expect(r.reports).toEqual([])
+    }
+  })
+
+  it('refused at 16 tabs in the group, and at 8 panes in the member', () => {
+    const full: TabGroup[] = [{ id: 'k', kind: 'stack', root: row('r', leaf('b'), ...fill('x', 15)) }]
+    const r = rigWith('b', full, ['a', 'b', 'c', 'd'])
+    r.handlers['tab.inGroup.tab.newShell']!()
+    expect(r.created).toEqual([])
+    expect(r.reports).toEqual([refusalText('stack-full')])
+    const wide: TabGroup[] = [{ id: 'k', kind: 'stack', root: row('r', leaf('b'), row('m', leaf('c'), ...fill('y', 7))) }]
+    const w = rigWith('c', wide, ['a', 'b', 'c', 'd'])
+    w.handlers['tab.inGroup.tab.newShell']!()
+    expect(w.reports).toEqual([refusalText('full')])
+    // The group's other member has room of its own: it may still split.
+    const b = rigWith('b', wide, ['a', 'b', 'c', 'd'])
+    b.handlers['tab.inGroup.tab.newShell']!()
+    expect(b.created).toEqual([{ tabId: 'b', edge: 'right' }])
+  })
+})
+
+describe('pane commands on a tab group’s split member: a split of its own inside the group', () => {
+  // a, then tab group k = [b, member m = row[ c | d ]].
+  const KM: TabGroup = { id: 'k', kind: 'stack', root: row('r', leaf('b'), { id: 'm', dir: 'row', children: [leaf('c'), leaf('d')], sizes: [0.7, 0.3] }) }
+  const onMember = (selected: string) => harness(selected, [{ type: 'groups', snapshot: { seq: 2, order: ['a', 'b', 'c', 'd'], groups: [KM] } } as TabsAction])
+
+  it('zoom keys by the member; focus chords move inside it; equalize resizes it in its group', () => {
+    const h = onMember('c')
+    h.handlers['pane.zoom']!()
+    expect(h.state().zoomed).toEqual({ m: 'c' })
+    h.handlers['pane.zoom']!()
+    expect(h.state().zoomed).toEqual({})
+    h.handlers['pane.focusRight']!()
+    expect(h.state().activeId).toBe('d')
+    h.handlers['pane.focusRight']!()
+    expect(h.state().activeId).toBe('d')
+    h.handlers['pane.equalize']!()
+    expect(h.sent).toEqual([['resize', { groupId: 'k', splitId: 'm', sizes: [0.5, 0.5] }]])
+  })
+
+  it('a focus chord unzooms the member first', () => {
+    const h = onMember('c')
+    h.handlers['pane.zoom']!()
+    h.handlers['pane.focusRight']!()
+    expect(h.state().zoomed).toEqual({})
+    expect(h.state().activeId).toBe('d')
+  })
+
+  it('Ungroup takes the pane out of the whole group and keeps it; Ungroup All dissolves the group', async () => {
+    const h = onMember('d')
+    h.handlers['pane.moveOut']!()
+    expect(h.intents).toEqual([['d', 'stay']])
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(h.sent).toEqual([
+      ['remove', 'd'],
+      ['kept', 'd']
+    ])
+    h.handlers['pane.ungroup']!()
+    expect(h.sent.at(-1)).toEqual(['dissolve', 'k'])
+  })
+})
+
 describe('pane commands on a tab group member: a plain tab, except Ungroup', () => {
   // A plain a, then the tab group (stack) k = [b, c, d].
   const K: TabGroup = { id: 'k', kind: 'stack', root: row('r', leaf('b'), leaf('c'), leaf('d')) }
@@ -541,7 +627,7 @@ describe('pane commands on a tab group member: a plain tab, except Ungroup', () 
     expect(splitFits(paneSizeIn([K], 'c', narrow), 'right', cell)).toBe(splitFits({ w: 900, h: 600 }, 'right', cell))
   })
 
-  it('split right / down open beside the member (main takes it out of its group)', () => {
+  it('split right / down open beside the member (main makes it a split member in place)', () => {
     const h = onStack('c')
     h.handlers['pane.splitRight']!()
     h.handlers['pane.showBesideDown']!()
