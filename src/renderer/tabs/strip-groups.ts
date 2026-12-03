@@ -100,8 +100,11 @@ export function stripTabWords(
   group: TabGroup,
   opts: {
     current: string
-    active: boolean
-    zoomTab?: string
+    /**
+     * The group this view draws and the pane it zooms (TabsPane's `zoom`), or undefined: decides which split panes are
+     * on screen. Taken from what the view shows, not from the highlighted tab, which is null while its keys are off.
+     */
+    view: { groupId: string; zoomTab?: string } | undefined
     statusOf: (tabId: string) => TabStatus | undefined
     titleOf: (tabId: string) => string
   }
@@ -109,13 +112,15 @@ export function stripTabWords(
   const stack = isStack(group)
   const members = leavesOf(group.root)
   const label = groupLabel(group, opts.titleOf)
-  const zoomed = !stack && opts.zoomTab !== undefined && members.includes(opts.zoomTab)
+  const onScreen = opts.view?.groupId === group.id
+  const zoomTab = onScreen ? opts.view?.zoomTab : undefined
+  const zoomed = !stack && zoomTab !== undefined && members.includes(zoomTab)
   const hidden = stack
     ? members.filter((t) => t !== opts.current)
-    : !opts.active
+    : !onScreen
       ? members
       : zoomed
-        ? members.filter((t) => t !== opts.zoomTab)
+        ? members.filter((t) => t !== zoomTab)
         : []
   const asking = hidden.filter((t) => opts.statusOf(t) === 'needs-permission')
   const text = stack && members[0] !== undefined && opts.current !== members[0] ? `${label} · ${opts.titleOf(opts.current)}` : label

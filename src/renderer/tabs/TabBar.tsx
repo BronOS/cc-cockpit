@@ -309,7 +309,10 @@ export function TabBar(props: {
 
   // Any click elsewhere or Escape closes whichever menu is open.
   const anyOpen =
-    createOpen || allOpen || menu !== null || renaming !== null || noting !== null || memberList !== null || groupRenaming !== null
+    createOpen || allOpen || menu !== null || renaming !== null || noting !== null ||
+    // A list whose group went is not drawn (listGone below), so it holds nothing open.
+    (memberList !== null && groups.some((g) => g.id === memberList.groupId)) ||
+    groupRenaming !== null
   // A webview panel's native view would paint over the menu (shell-layers.ts).
   useShellLayer(anyOpen)
   useEffect(() => {
@@ -590,14 +593,24 @@ export function TabBar(props: {
   const wordsOf = (run: StripRun, current: string): StripTabWords =>
     stripTabWords(run.group!, {
       current,
-      active: run.tabs.some((t) => t.id === activeId),
-      ...(props.zoom?.groupId === run.group!.id && props.zoom.zoomTab !== undefined ? { zoomTab: props.zoom.zoomTab } : {}),
+      // What this view draws, never the highlighted tab: activeId is null while the view's keys are off, and a split
+      // on screen then would count its panes as hidden.
+      view: props.zoom,
       statusOf,
       titleOf: labelOfId
     })
   const menuGroup = menu?.groupId !== undefined ? groups.find((g) => g.id === menu.groupId) : undefined
   const listGroup = memberList ? groups.find((g) => g.id === memberList.groupId) : undefined
   const listRun = listGroup ? runs.find((r) => r.group === listGroup) : undefined
+  // The list's group went while it was open (Ungroup all, or its last-but-one member closed, elsewhere): the list is no
+  // longer drawn and counts as closed (the stale state goes at the next open or dismiss), and the keys, which went with
+  // it, go back to the strip tab of the tab this view shows.
+  const listGone = memberList !== null && listGroup === undefined
+  useEffect(() => {
+    if (!listGone) return
+    const lost = document.activeElement === null || document.activeElement === document.body
+    if (lost && activeId !== null) document.querySelector<HTMLElement>(`.tab[data-tab-id="${CSS.escape(activeId)}"] [role=tab]`)?.focus()
+  }, [listGone, activeId])
 
   /** Opens Split ▸ or Group ▸ beside the tab menu, level with its opener (flipped left at the window's edge). */
   const openSub = (kind: 'split' | 'group', opener: HTMLElement): void => {
@@ -655,7 +668,6 @@ export function TabBar(props: {
   // The tab menu's items for its tab (tab-menu.ts): Move left / right have somewhere to go by strip entries.
   const menuItemList = menuTab
     ? tabMenuItems(menuTab, groups, controls, {
-        canStack: true,
         canDock: props.onDock !== undefined,
         step: {
           left: stepTarget(runs, stripKeyOf(groups, menuTab.id), -1) !== undefined,
@@ -1536,7 +1548,13 @@ export function TabBar(props: {
                   <PresenceAvatars avatars={avatarsForTab(presence, row.tabId, selfId)} />
                   {row.flag && <FlagSwatch color={row.flag} />}
                   {controls.closeButton && (
-                    <button type="button" className="member-close" tabIndex={-1} aria-label={`Close ${row.label}`} onClick={() => props.onClose(row.tabId)}>
+                    <button type="button" className="member-close" tabIndex={-1} aria-label={`Close ${row.label}`}
+                      onClick={(e) => {
+                        // Its own click only: bubbling to the row would pick (show) the member it is closing.
+                        e.stopPropagation()
+                        props.onClose(row.tabId)
+                      }}
+                    >
                       <CloseGlyph size={11} />
                     </button>
                   )}
