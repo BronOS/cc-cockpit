@@ -236,7 +236,7 @@ describe('desktop view: the group dialog', () => {
     expect(html).not.toContain('ask again')
   })
 
-  it('every member row starts with a mark (a dot, a kind glyph, or a blank of its width), so the names line up', async () => {
+  it('every member row starts with a mark in the same 14px box (a dot, a kind glyph, or nothing), so the names line up', async () => {
     const q = closeGroupQuestion(
       { id: 'g', kind: 'stack', label: 'Lead' },
       [tab({ id: 'c', kind: 'claude', label: 'lead' }), tab({ id: 'n', kind: 'claude', label: 'new' }), tab({ id: 's' }), tab({ id: 'k', kind: 'command' })],
@@ -245,10 +245,21 @@ describe('desktop view: the group dialog', () => {
       (t) => t.id
     )
     const html = await render(q)
-    const rows = [...html.matchAll(/<li data-tab-id="(\w+)">(.*?)<\/li>/g)].map((m) => [m[1], m[2]!])
+    const rows = [...html.matchAll(/<li data-tab-id="(\w+)">(.*?)<\/li>/g)].map((m) => [m[1]!, m[2]!])
     expect(rows.map((r) => r[0])).toEqual(['c', 'n', 's', 'k'])
-    for (const [, row] of rows) expect(row).toMatch(/^<(span|svg)[^>]*class="[^"]*\b(status-dot|tab-kind)\b/)
+    for (const [, row] of rows) expect(row).toMatch(/^<span class="confirm-mark" aria-hidden="true" style="display:inline-flex;width:14px;/)
     expect(rows[0]![1]).toContain('status-dot status-waiting')
+    expect(rows[1]![1]).not.toMatch(/status-dot|tab-kind/)
+    expect(rows[2]![1]).toContain('tab-kind')
+    // Nothing between the list and the buttons (every member idle): the list keeps the gap itself.
+    expect(html).toMatch(/data-testid="close-group-members" style="margin-bottom:16px"/)
+  })
+
+  it('a busy member\'s warning follows the list: the list adds no gap of its own', async () => {
+    const q = closeGroupQuestion({ id: 'g', kind: 'stack', label: 'Lead' }, [tab({ id: 'c', kind: 'claude', label: 'lead' })], () => 'working')
+    const html = await render(q)
+    expect(html).toContain('confirm-warn')
+    expect(html).not.toContain('margin-bottom')
   })
 
   it('a single tab still offers "Don\'t ask again"', async () => {
