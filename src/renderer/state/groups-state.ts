@@ -3,7 +3,7 @@
 // here is this view's own: which group it shows (the group of its selected tab), the last focused
 // pane of each group, a zoomed pane per group, and whether its keys are off (D3).
 import type { TabInfo } from '../../shared/ipc'
-import { contiguousOrder, groupOf, leavesOf, type TabGroup } from '../../shared/tab-groups'
+import { contiguousOrder, groupOf, isStack, leavesOf, stackSuccessor, type TabGroup } from '../../shared/tab-groups'
 import { tookItsSpace } from '../tabs/pane-layout'
 
 /** Per-view split state (never sent to main, never saved: D13 says zoom is never saved). */
@@ -67,6 +67,41 @@ export function keepContiguous(tabs: TabInfo[], groups: readonly TabGroup[]): Ta
   return applyOrder(tabs, order)
 }
 
+/** Whether `tabId` is a member of a tab group (a stack), as opposed to a split's pane or a plain tab. */
+export function inStack(groups: readonly TabGroup[], tabId: string): boolean {
+  const g = groupOf(groups, tabId)
+  return g !== undefined && isStack(g)
+}
+
+/**
+ * Whether a tab dragged below the strip may be dropped on an edge of `under`'s pane. Not over a tab
+ * group's body: a drop there would split a member, which only the person's Split ▸ on that member does
+ * (it leaves its group first). Not for a dragged group or split tab either: those move as a block
+ * along the strip; Group ▸ and Split ▸ are the ways in. Not on itself.
+ */
+export function paneDropAllowed(groups: readonly TabGroup[], dragged: string, under: string): boolean {
+  return dragged !== under && !groupOf(groups, dragged) && !inStack(groups, under)
+}
+
+/**
+ * The member a stack shows after `tabId` (its shown member) closed or left: the shared successor
+ * (next member, else the previous one, else the tab left when the stack dissolved), the one main
+ * picks too, so a browser view's stream and its page agree. When that tab went as well (two members
+ * leaving in one snapshot), the nearest open member after it, else before it, in member order.
+ * `open` says whether a tab is still there (main's order, or the page's tabs).
+ */
+export function stackNext(groups: readonly TabGroup[], tabId: string, open: (id: string) => boolean): string | undefined {
+  const picked = stackSuccessor(groups, tabId)
+  if (picked !== undefined && picked !== tabId && open(picked)) return picked
+  const was = groupOf(groups, tabId)
+  if (!was) return undefined
+  const members = leavesOf(was.root)
+  const at = members.indexOf(tabId)
+  for (let i = at + 1; i < members.length; i++) if (open(members[i]!)) return members[i]
+  for (let i = at - 1; i >= 0; i--) if (open(members[i]!)) return members[i]
+  return undefined
+}
+
 /**
  * Drop per-view entries that no longer apply: a zoom or a remembered focus for a group that is gone
  * or a pane no longer in it.
@@ -105,6 +140,14 @@ export function pruneView(groups: readonly TabGroup[], zoomed: Record<string, st
  * keys on (they were looking at it). `stay`: the person's own placement or Ungroup of this tab;
  * nothing moves. Anything else came from elsewhere: no pane has the keys until a click or a chord
  * (keysOff; D18: no outline either, and no `tabs.selected` is sent meanwhile).
+ *
+ * A tab group (a stack) shows one member, so "the pane that took its space" is the stack's next
+ * member (stackNext), which main also joins for a browser view. The person's own close or move here
+ * shows it with the keys; done elsewhere it is shown keys off, never with the keys: another view's
+ * act must not put this view's typing into another Claude. The shape of the snapshot decides, not
+ * the op that made it (main's join reads the same shape): the stack still there → its next member; the
+ * stack gone (Ungroup all, or the last but one member left) with this tab still open → this tab
+ * stays, as a dissolved split's does.
  */
 export function selectionAfterSnapshot(
   before: readonly TabGroup[],
@@ -119,6 +162,12 @@ export function selectionAfterSnapshot(
   if (!was) return undefined
   const now = after.find((g) => g.id === was.id)
   if (now && leavesOf(now.root).includes(activeId)) return undefined
+  if (isStack(was)) {
+    const open = (id: string): boolean => order.includes(id)
+    if (intent !== 'leave' && !now && open(activeId) && !groupOf(after, activeId)) return ownEdit ? undefined : { activeId, keysOff: true }
+    const next = stackNext(before, activeId, open)
+    return next === undefined ? undefined : { activeId: next, keysOff: intent !== 'leave' }
+  }
   // D24's D18: a view never follows its tab into an arrangement made elsewhere. Still open and plain
   // now (moved out, an Ungroup, the other of two panes moved out): that same tab stays shown. Moved
   // into another group: what is left of the old group, below.
@@ -132,9 +181,18 @@ export function selectionAfterSnapshot(
   return { activeId: next, keysOff: intent !== 'leave' }
 }
 
-/** What this view shows of its selection: the group (none for a plain tab), its zoomed pane, the visible panes. */
+/**
+ * What this view shows of its selection: the split (none for a plain tab or a stack member), its zoomed
+ * pane, the visible panes.
+ */
 export interface PaneView {
+  /** The split the selected tab is a pane of. Never a stack: what tiles panes reads this. */
   group?: TabGroup
+  /**
+   * The tab group (a stack) the selected tab is the shown member of. It draws that one member at the
+   * full area, exactly as a plain tab, so every pane command, size check and drop zone treats it as one.
+   */
+  stack?: TabGroup
   /** The one pane shown of the group, by this view's zoom or by D5's automatic zoom. */
   zoomTab?: string
   /** The automatic zoom (a narrow view), which the person cannot undo by the zoom chord. */
@@ -157,6 +215,9 @@ export function paneView(
   if (activeId === null) return { auto: false, visible: [] }
   const group = groupOf(groups, activeId)
   if (!group) return { auto: false, visible: [activeId] }
+  // A stack shows the selected member alone: what it shows is the view's selection itself (picking a
+  // member from its ▾ list or Ctrl+Tab selects that member), so there is nothing else to choose here.
+  if (isStack(group)) return { stack: group, auto: false, visible: [activeId] }
   const own = zoomed[group.id]
   const auto = own === undefined && autoZoom(group)
   const zoomTab = own ?? (auto ? activeId : undefined)
@@ -172,4 +233,50 @@ export function paneView(
  */
 export function ignoresMainSelect(keysOff: boolean, visible: readonly string[], tabId: string): boolean {
   return keysOff && visible.includes(tabId)
+}
+
+/**
+ * The member each group's strip tab stands for in this view: the selected tab when it is a member (a
+ * stack's shown member, a split's focused pane), else the member this view last showed or focused
+ * there, else the first member it holds. The strip draws that member's marks, its click selects it, and
+ * Cmd/Ctrl+1…9 select it. A group none of whose members is held yet has no entry.
+ */
+export function currentMembers(
+  groups: readonly TabGroup[],
+  activeId: string | null,
+  lastFocus: Readonly<Record<string, string>>,
+  held: (tabId: string) => boolean
+): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const g of groups) {
+    const leaves = leavesOf(g.root)
+    const last = lastFocus[g.id]
+    const pick =
+      activeId !== null && leaves.includes(activeId)
+        ? activeId
+        : last !== undefined && leaves.includes(last) && held(last)
+          ? last
+          : leaves.find(held)
+    if (pick !== undefined) out.set(g.id, pick)
+  }
+  return out
+}
+
+/**
+ * What Cmd/Ctrl+1…9 select: one target per strip tab, in strip order. A group or split counts as one
+ * strip tab and selects the member it stands for (`current`), else its first member here. `runs` is
+ * the strip's runs (a plain tab, or a group's members; a group whose members are briefly not
+ * contiguous gives two runs, which the next snapshot joins).
+ */
+export function stripTargets(
+  runs: ReadonlyArray<{ group?: TabGroup; tabs: ReadonlyArray<{ id: string }> }>,
+  current: ReadonlyMap<string, string>
+): string[] {
+  const out: string[] = []
+  for (const run of runs) {
+    const first = run.tabs[0]
+    if (!first) continue
+    out.push(run.group ? (current.get(run.group.id) ?? first.id) : first.id)
+  }
+  return out
 }

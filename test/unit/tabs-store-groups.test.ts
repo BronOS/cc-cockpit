@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import type { TabInfo } from '../../src/shared/ipc'
-import { applyOrder, ignoresMainSelect, keepContiguous, selectionAfterSnapshot } from '../../src/renderer/state/groups-state'
+import {
+  applyOrder,
+  currentMembers,
+  ignoresMainSelect,
+  keepContiguous,
+  paneView,
+  inStack,
+  paneDropAllowed,
+  selectionAfterSnapshot,
+  stackNext,
+  stripTargets
+} from '../../src/renderer/state/groups-state'
+import { stripRuns } from '../../src/renderer/tabs/strip-groups'
 import { initialTabsState, tabsReducer, type TabsAction, type TabsState } from '../../src/renderer/state/tabs-store'
 import type { GroupsSnapshot, PaneNode, PaneSplit, TabGroup } from '../../src/shared/tab-groups'
 
@@ -300,5 +312,227 @@ describe('tabs store: groups', () => {
     expect(selectionAfterSnapshot(g, [], ['x', 'y'], null, undefined)).toBeUndefined()
     // A two-pane group whose selected tab closed: the one left.
     expect(selectionAfterSnapshot(g, [], ['y'], 'x', undefined)).toEqual({ activeId: 'y', keysOff: true })
+  })
+})
+
+/** Tabs a b c d e loaded, `a` selected; tab group (stack) k = [b, c, d]. */
+const stackBase = (): TabsState =>
+  run([
+    { type: 'loaded', tabs: ['a', 'b', 'c', 'd', 'e'].map(tab) },
+    { type: 'groups', snapshot: snap(1, ['a', 'b', 'c', 'd', 'e'], [{ id: 'k', kind: 'stack', root: row('r', leaf('b'), leaf('c'), leaf('d')) }]) }
+  ])
+const stackOf = (...members: string[]): TabGroup => ({ id: 'k', kind: 'stack', root: row('r', ...members.map(leaf)) })
+
+describe('tabs store: tab groups (stacks)', () => {
+  it('paneView shows the selected member alone, as a plain tab: never as a split group', () => {
+    const s = run([{ type: 'selected', tabId: 'c' }], stackBase())
+    const v = paneView(s.groups, s.activeId, s.zoomed, () => false)
+    expect(v.group).toBeUndefined()
+    expect(v.stack?.id).toBe('k')
+    expect(v.visible).toEqual(['c'])
+    expect(v.zoomTab).toBeUndefined()
+    // A split keeps its tiling.
+    const sp = run([{ type: 'selected', tabId: 'c' }], base())
+    expect(paneView(sp.groups, 'c', {}, () => false)).toMatchObject({ visible: ['b', 'c', 'd'] })
+    expect(paneView(sp.groups, 'c', {}, () => false).stack).toBeUndefined()
+  })
+
+  it('picking another member replaces the shown one, and the view remembers it', () => {
+    const s = run([{ type: 'selected', tabId: 'c' }, { type: 'selected', tabId: 'd' }], stackBase())
+    expect(paneView(s.groups, s.activeId, s.zoomed, () => false).visible).toEqual(['d'])
+    expect(s.lastFocus).toEqual({ k: 'd' })
+  })
+
+  it('a stack is never zoomed', () => {
+    const s = run([{ type: 'selected', tabId: 'c' }], stackBase())
+    expect(run([{ type: 'zoom', groupId: 'k', tabId: 'c' }], s)).toBe(s)
+  })
+
+  it('currentMembers: the selected member, else the one last shown, else the first held', () => {
+    const s = run([{ type: 'selected', tabId: 'c' }], stackBase())
+    const held = (id: string): boolean => s.tabs.some((t) => t.id === id)
+    expect(currentMembers(s.groups, 'c', s.lastFocus, held).get('k')).toBe('c')
+    expect(currentMembers(s.groups, 'a', s.lastFocus, held).get('k')).toBe('c')
+    expect(currentMembers(s.groups, 'a', {}, held).get('k')).toBe('b')
+    expect(currentMembers(s.groups, 'a', {}, (id) => id === 'd').get('k')).toBe('d')
+    expect(currentMembers(s.groups, 'a', {}, () => false).has('k')).toBe(false)
+    // A split: its focused pane while active, else the last focused one.
+    const sp = run([{ type: 'selected', tabId: 'd' }, { type: 'selected', tabId: 'a' }], base())
+    expect(currentMembers(sp.groups, 'a', sp.lastFocus, () => true).get('g')).toBe('d')
+    expect(currentMembers(sp.groups, 'c', sp.lastFocus, () => true).get('g')).toBe('c')
+  })
+
+  it('the view’s own close of the shown member shows the next member, keys on', () => {
+    const s = run([{ type: 'selected', tabId: 'c' }, { type: 'closed', tabId: 'c', own: true }], stackBase())
+    expect(s.activeId).toBe('d')
+    expect(s.keysOff).toBe(false)
+    // The last member: the previous one.
+    const last = run([{ type: 'selected', tabId: 'd' }, { type: 'closed', tabId: 'd', own: true }], stackBase())
+    expect(last.activeId).toBe('c')
+    expect(last.keysOff).toBe(false)
+  })
+
+  it('a close from elsewhere shows the next member with the keys off', () => {
+    const s = run([{ type: 'selected', tabId: 'c' }, { type: 'closed', tabId: 'c' }], stackBase())
+    expect(s.activeId).toBe('d')
+    expect(s.keysOff).toBe(true)
+    // Main's clean-exit close is from elsewhere too.
+    const r = run([{ type: 'selected', tabId: 'c' }, { type: 'removed', tabId: 'c', gen: 1 }], stackBase())
+    expect(r.activeId).toBe('d')
+    expect(r.keysOff).toBe(true)
+  })
+
+  it('an exit the person typed here hands the successor the keys (main names it)', () => {
+    const s = run([{ type: 'selected', tabId: 'c' }, { type: 'removed', tabId: 'c', gen: 1 }, { type: 'exitFocus', tabId: 'd', closed: 'c' }], stackBase())
+    expect(s.activeId).toBe('d')
+    expect(s.keysOff).toBe(false)
+  })
+
+  it('a snapshot without the shown member (closed elsewhere first): the next member, keys off', () => {
+    const s = run(
+      [{ type: 'selected', tabId: 'c' }, { type: 'groups', snapshot: snap(2, ['a', 'b', 'd', 'e'], [stackOf('b', 'd')]) }],
+      stackBase()
+    )
+    expect(s.activeId).toBe('d')
+    expect(s.keysOff).toBe(true)
+  })
+
+  it('another view’s Ungroup of the shown member: the view stays with the group on its next member, keys off', () => {
+    const s = run(
+      [{ type: 'selected', tabId: 'c' }, { type: 'groups', snapshot: snap(2, ['a', 'b', 'd', 'c', 'e'], [stackOf('b', 'd')]) }],
+      stackBase()
+    )
+    expect(s.activeId).toBe('d')
+    expect(s.keysOff).toBe(true)
+  })
+
+  it('the shown member moved into a split elsewhere: the next member, keys off (the view never follows)', () => {
+    const s = run(
+      [
+        { type: 'selected', tabId: 'c' },
+        { type: 'groups', snapshot: snap(2, ['a', 'b', 'd', 'c', 'e'], [stackOf('b', 'd'), { id: 'g2', root: row('s9', leaf('c'), leaf('e')) }]) }
+      ],
+      stackBase()
+    )
+    expect(s.activeId).toBe('d')
+    expect(s.keysOff).toBe(true)
+  })
+
+  it('the stack dissolved elsewhere (Ungroup all): the shown tab stays, keys off', () => {
+    const s = run([{ type: 'selected', tabId: 'c' }, { type: 'groups', snapshot: snap(2, ['a', 'b', 'c', 'd', 'e'], []) }], stackBase())
+    expect(s.activeId).toBe('c')
+    expect(s.keysOff).toBe(true)
+  })
+
+  it('a two-member stack whose other member closes elsewhere: the shown tab stays, now plain', () => {
+    const two = run([
+      { type: 'loaded', tabs: ['a', 'b', 'c'].map(tab) },
+      { type: 'groups', snapshot: snap(1, ['a', 'b', 'c'], [stackOf('b', 'c')]) },
+      { type: 'selected', tabId: 'b' }
+    ])
+    const s = run([{ type: 'closed', tabId: 'c' }, { type: 'groups', snapshot: snap(2, ['a', 'b'], []) }], two)
+    expect(s.activeId).toBe('b')
+    expect(s.keysOff).toBe(false)
+    // The shown one closing elsewhere: the leftover tab, keys off.
+    const t = run([{ type: 'groups', snapshot: snap(2, ['a', 'c'], []) }, { type: 'closed', tabId: 'b' }], two)
+    expect(t.activeId).toBe('c')
+    expect(t.keysOff).toBe(true)
+  })
+
+  it('the person’s own Ungroup (intent stay) keeps the ungrouped tab selected with its keys', () => {
+    const s = run(
+      [
+        { type: 'selected', tabId: 'c' },
+        { type: 'groups', snapshot: snap(2, ['a', 'b', 'd', 'c', 'e'], [stackOf('b', 'd')]), intent: { c: 'stay' } }
+      ],
+      stackBase()
+    )
+    expect(s.activeId).toBe('c')
+    expect(s.keysOff).toBe(false)
+  })
+
+  it('the view’s own move out (intent leave): the next member with the keys', () => {
+    const s = run(
+      [
+        { type: 'selected', tabId: 'c' },
+        { type: 'groups', snapshot: snap(2, ['a', 'b', 'd', 'c', 'e'], [stackOf('b', 'd')]), intent: { c: 'leave' } }
+      ],
+      stackBase()
+    )
+    expect(s.activeId).toBe('d')
+    expect(s.keysOff).toBe(false)
+  })
+
+  it('the view’s own move of the shown member to the Terminal panel: the next member with the keys', () => {
+    const s = run([{ type: 'selected', tabId: 'd' }, { type: 'docked', tabId: 'd', dock: 'panel', own: true }], stackBase())
+    // d was the last member: the previous one, never the plain tab after the stack.
+    expect(s.activeId).toBe('c')
+    expect(s.keysOff).toBe(false)
+    const elsewhere = run([{ type: 'selected', tabId: 'd' }, { type: 'docked', tabId: 'd', dock: 'panel' }], stackBase())
+    expect(elsewhere.activeId).toBe('c')
+    expect(elsewhere.keysOff).toBe(true)
+  })
+
+  it('a stack the view does not show moves its current member to the successor when that one goes', () => {
+    const s = run([{ type: 'selected', tabId: 'c' }, { type: 'selected', tabId: 'a' }, { type: 'closed', tabId: 'c' }], stackBase())
+    expect(s.activeId).toBe('a')
+    expect(s.keysOff).toBe(false)
+    expect(s.lastFocus).toEqual({ k: 'd' })
+    expect(currentMembers(s.groups, s.activeId, s.lastFocus, () => true).get('k')).toBe('d')
+    // Left elsewhere by a snapshot: the same.
+    const t = run(
+      [{ type: 'selected', tabId: 'c' }, { type: 'selected', tabId: 'a' }, { type: 'groups', snapshot: snap(2, ['a', 'b', 'd', 'c', 'e'], [stackOf('b', 'd')]) }],
+      stackBase()
+    )
+    expect(t.lastFocus).toEqual({ k: 'd' })
+  })
+
+  it('a split’s close keeps today’s rule (the pane that took its space)', () => {
+    const s = run([{ type: 'selected', tabId: 'c' }, { type: 'closed', tabId: 'c', own: true }], base())
+    expect(s.activeId).toBe('d')
+    expect(s.keysOff).toBe(false)
+    const b = run([{ type: 'selected', tabId: 'b' }, { type: 'closed', tabId: 'b' }], base())
+    expect(b.keysOff).toBe(true)
+  })
+
+  it('stackNext skips a successor that went in the same snapshot', () => {
+    const groups = [stackOf('b', 'c', 'd', 'e')]
+    expect(stackNext(groups, 'c', () => true)).toBe('d')
+    expect(stackNext(groups, 'c', (id) => id !== 'd')).toBe('e')
+    expect(stackNext(groups, 'c', (id) => id === 'b')).toBe('b')
+    expect(stackNext(groups, 'c', () => false)).toBeUndefined()
+    expect(stackNext(groups, 'a', () => true)).toBeUndefined()
+  })
+})
+
+describe('Cmd/Ctrl+1…9 over strip tabs', () => {
+  it('counts a group or split as one strip tab, selecting the member it stands for', () => {
+    // a, stack k = [b, c, d], e, and a split g2 = [f | h].
+    const groups: TabGroup[] = [stackOf('b', 'c', 'd'), { id: 'g2', root: row('s9', leaf('f'), leaf('h')) }]
+    const tabs = ['a', 'b', 'c', 'd', 'e', 'f', 'h'].map(tab)
+    const runs = stripRuns(tabs, groups)
+    expect(stripTargets(runs, new Map())).toEqual(['a', 'b', 'e', 'f'])
+    expect(stripTargets(runs, new Map([['k', 'd'], ['g2', 'h']]))).toEqual(['a', 'd', 'e', 'h'])
+    // From the page's state: the stack stands for the member last shown here.
+    const s = run([{ type: 'selected', tabId: 'c' }, { type: 'selected', tabId: 'e' }], stackBase())
+    const cur = currentMembers(s.groups, s.activeId, s.lastFocus, () => true)
+    expect(stripTargets(stripRuns(s.tabs, s.groups), cur)).toEqual(['a', 'c', 'e'])
+  })
+
+  it('inStack tells a tab group member from a split pane and a plain tab', () => {
+    const groups: TabGroup[] = [stackOf('b', 'c'), { id: 'g2', root: row('s9', leaf('f'), leaf('h')) }]
+    expect(['b', 'f', 'a'].map((id) => inStack(groups, id))).toEqual([true, false, false])
+  })
+})
+
+describe('pane-mode drops', () => {
+  it('offers no drop zone over a tab group’s body, nor for a dragged group tab', () => {
+    const groups: TabGroup[] = [stackOf('b', 'c'), { id: 'g2', root: row('s9', leaf('f'), leaf('h')) }]
+    expect(paneDropAllowed(groups, 'a', 'f')).toBe(true)
+    expect(paneDropAllowed(groups, 'a', 'b')).toBe(false)
+    expect(paneDropAllowed(groups, 'b', 'f')).toBe(false)
+    expect(paneDropAllowed(groups, 'f', 'a')).toBe(false)
+    expect(paneDropAllowed(groups, 'a', 'a')).toBe(false)
+    expect(paneDropAllowed([], 'a', 'e')).toBe(true)
   })
 })

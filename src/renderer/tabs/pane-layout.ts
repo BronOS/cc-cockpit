@@ -8,6 +8,8 @@ import {
   GROUP_CAPS,
   PANE_MIN_CELLS,
   isLeaf,
+  isStack,
+  stackSuccessor,
   leavesOf,
   rectsOf,
   removeLeaf,
@@ -43,6 +45,18 @@ export function splitFits(paneRect: { w: number; h: number }, edge: PaneEdge, ce
   return holdsCells(half, cell, PANE_MIN_CELLS, true)
 }
 
+/**
+ * The pixel size of `tabId`'s pane in an area of `area` pixels, from the layout (a tab not on screen
+ * has one too): its share of a split, or the whole area for a plain tab and for a tab group's member,
+ * which is drawn alone at the full area. What the size checks of a new split read.
+ */
+export function paneSizeIn(groups: readonly TabGroup[], tabId: string, area: { width: number; height: number }): { w: number; h: number } {
+  const g = groups.find((x) => leavesOf(x.root).includes(tabId))
+  if (!g || isStack(g)) return { w: area.width, h: area.height }
+  const r = rectsOf(g.root).panes.find((p) => p.tab === tabId)
+  return r ? { w: r.w * area.width, h: r.h * area.height } : { w: area.width, h: area.height }
+}
+
 /** Overlap area of two rects (any unit). */
 function overlap(a: PaneRect, b: PaneRect): number {
   const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)
@@ -72,11 +86,13 @@ export function tookItsSpace(before: PaneNode, after: PaneNode | undefined, tabI
 /**
  * Where the focus goes when `tabId` leaves its group, computed from the arrangement the page holds
  * (main's snapshot may come before or after the close): removeLeaf on the page's copy, then the
- * pane that took its space. Undefined for a plain tab.
+ * pane that took its space. A stack's members share one area, so there it is the stack's next member
+ * (the shared successor main picks too). Undefined for a plain tab.
  */
 export function successorInGroup(groups: readonly TabGroup[], order: readonly string[], tabId: string): string | undefined {
   const group = groups.find((g) => leavesOf(g.root).includes(tabId))
   if (!group) return undefined
+  if (isStack(group)) return stackSuccessor(groups, tabId)
   const result = removeLeaf(groups, order, tabId)
   if (!result.ok) return undefined
   const after = result.groups.find((g) => g.id === group.id)

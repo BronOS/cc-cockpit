@@ -4,7 +4,7 @@
 // flag comes the same way: main answers `tabs.flag` / `tabs.toggleFlag` with the flag as stored.
 import type { TabInfo } from '../../shared/ipc'
 import type { TabFlag } from '../../shared/tab-flag'
-import { groupOf, leavesOf, removeLeaf, type GroupsSnapshot } from '../../shared/tab-groups'
+import { groupOf, isStack, leavesOf, removeLeaf, type GroupsSnapshot } from '../../shared/tab-groups'
 import { successorInGroup } from '../tabs/pane-layout'
 import { isDocked } from '../tabs/dock-order'
 import {
@@ -13,6 +13,7 @@ import {
   keepContiguous,
   pruneView,
   selectionAfterSnapshot,
+  stackNext,
   type GroupsViewState
 } from './groups-state'
 
@@ -267,13 +268,33 @@ function settleGroups(before: TabsState, s: TabsState): TabsState {
   }
   if (s.groups !== before.groups) {
     const pruned = pruneView(s.groups, s.zoomed, s.lastFocus)
-    if (pruned.zoomed !== s.zoomed || pruned.lastFocus !== s.lastFocus) next = { ...next, ...pruned }
+    if (pruned.zoomed !== s.zoomed || pruned.lastFocus !== s.lastFocus) next = { ...next, ...pruned, lastFocus: stackFocus(before, s, pruned.lastFocus) }
   }
   if (next.activeId !== null && (next.activeId !== before.activeId || s.groups !== before.groups)) {
     const g = groupOf(next.groups, next.activeId)
     if (g && next.lastFocus[g.id] !== next.activeId) next = { ...next, lastFocus: { ...next.lastFocus, [g.id]: next.activeId } }
   }
   return next
+}
+
+/**
+ * A stack this view does not show lost the member its strip tab stood for (closed or left): the strip
+ * tab then stands for that member's successor, as the view would have shown had it been looking, not
+ * for the first member (its label would jump). Splits only drop the entry, as before.
+ */
+function stackFocus(before: TabsState, s: TabsState, lastFocus: Record<string, string>): Record<string, string> {
+  let out = lastFocus
+  const open = (id: string): boolean => s.tabs.some((t) => t.id === id)
+  for (const [gid, tab] of Object.entries(before.lastFocus)) {
+    if (lastFocus[gid] !== undefined) continue
+    const was = before.groups.find((g) => g.id === gid)
+    const now = s.groups.find((g) => g.id === gid)
+    if (!was || !now || !isStack(was)) continue
+    const members = leavesOf(now.root)
+    const next = stackNext(before.groups, tab, (id) => open(id) && members.includes(id))
+    if (next !== undefined) out = { ...out, [gid]: next }
+  }
+  return out
 }
 
 function step(state: TabsState, action: TabsAction): TabsState {
@@ -413,7 +434,8 @@ function step(state: TabsState, action: TabsAction): TabsState {
     }
     case 'zoom': {
       const g = state.groups.find((x) => x.id === action.groupId)
-      if (!g) return state
+      // A stack shows one member at the full area: there is nothing to zoom.
+      if (!g || isStack(g)) return state
       if (action.tabId === null) return state.zoomed[g.id] === undefined ? state : { ...state, zoomed: omit(state.zoomed, g.id) }
       if (!leavesOf(g.root).includes(action.tabId)) return state
       return { ...state, zoomed: { ...state.zoomed, [g.id]: action.tabId } }
@@ -449,8 +471,13 @@ function step(state: TabsState, action: TabsAction): TabsState {
       if (action.dock === 'panel') {
         if (action.own === true) next = { ...next, panelActiveId: tab.id }
         if (state.activeId === tab.id) {
-          // As a close would (the neighbour that slides in), keys off unless it was this view's own move.
-          next = { ...next, activeId: nearestIn(tabs, state.tabs, tab.id, false), keysOff: action.own !== true, focusRefused: false }
+          // As a close would (the neighbour that slides in; a stack's next member, which the view shows in
+          // its place), keys off unless it was this view's own move.
+          const g = groupOf(state.groups, tab.id)
+          const after =
+            (g && isStack(g) ? stackNext(state.groups, tab.id, (id) => tabs.some((t) => t.id === id && !isDocked(t))) : undefined) ??
+            nearestIn(tabs, state.tabs, tab.id, false)
+          next = { ...next, activeId: after, keysOff: action.own !== true, focusRefused: false }
         }
       } else if (action.own === true) {
         next = { ...next, activeId: tab.id, keysOff: false, focusRefused: false }
