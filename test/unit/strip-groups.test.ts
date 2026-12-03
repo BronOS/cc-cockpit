@@ -178,3 +178,51 @@ describe('entryFlag', () => {
     expect(entryFlag([{ id: 'a' }], 'a')).toBeUndefined()
   })
 })
+
+// A tab group whose second member is a split of two panes: g = [a, (b | c), d].
+const withSplit = (name?: string): TabGroup => ({
+  id: 'g',
+  kind: 'stack',
+  ...(name !== undefined ? { name } : {}),
+  root: {
+    id: 'g-root',
+    dir: 'row',
+    children: [{ tab: 'a' }, { id: 'sm', dir: 'row', children: [{ tab: 'b' }, { tab: 'c' }], sizes: [0.5, 0.5] }, { tab: 'd' }],
+    sizes: [1 / 3, 1 / 3, 1 / 3]
+  }
+})
+
+describe('split members on the strip tab', () => {
+  const firstSplit = (): TabGroup => {
+    const g = withSplit()
+    const root = g.root as Extract<TabGroup['root'], { children: unknown }>
+    return { ...g, root: { ...root, children: [root.children[1]!, root.children[0]!, root.children[2]!] } }
+  }
+  const asks = (ids: string[]) => (id: string): TabStatus | undefined => (ids.includes(id) ? 'needs-permission' : undefined)
+
+  it('a group whose first member is a split reads "A + B"; a shown split member is said "A + B"', () => {
+    expect(groupLabel(firstSplit(), title)).toBe('t-b + t-c')
+    const w = stripTabWords(withSplit(), { current: 'c', view: { groupId: 'g' }, statusOf: noStatus, titleOf: title })
+    expect(w.text).toBe('t-a · t-b + t-c')
+    expect(w.name).toBe('Group t-a · t-b + t-c, 4 tabs')
+  })
+
+  it('▾ n counts members, a split member one', () => {
+    expect(stripTabWords(withSplit(), { current: 'a', view: undefined, statusOf: noStatus, titleOf: title })).toMatchObject({ count: 3, tabs: 4 })
+  })
+
+  it("the ! counts hidden members' tabs, never a pane of the shown split member", () => {
+    const shownSplit = { current: 'b', view: { groupId: 'g' }, titleOf: title }
+    expect(stripTabWords(withSplit(), { ...shownSplit, statusOf: asks(['c']) }).alert).toBe(false)
+    expect(stripTabWords(withSplit(), { ...shownSplit, statusOf: asks(['d']) })).toMatchObject({ alert: true, asks: 't-d needs permission' })
+    // Shown a, the split member's panes are hidden.
+    expect(stripTabWords(withSplit(), { current: 'a', view: { groupId: 'g' }, titleOf: title, statusOf: asks(['c']) }).alert).toBe(true)
+  })
+
+  it("a zoomed shown split member: ⤢ with its hidden panes, and their asks count", () => {
+    const w = stripTabWords(withSplit(), { current: 'b', view: { groupId: 'g', zoomTab: 'b' }, statusOf: asks(['c']), titleOf: title })
+    expect(w).toMatchObject({ zoomText: 'zoomed, 1 hidden', alert: true, asks: 't-c needs permission' })
+    // A zoom on a tab member is no zoom of the group.
+    expect(stripTabWords(withSplit(), { current: 'a', view: { groupId: 'g', zoomTab: 'a' }, statusOf: noStatus, titleOf: title }).zoomText).toBeUndefined()
+  })
+})

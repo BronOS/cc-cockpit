@@ -80,3 +80,54 @@ describe('memberRowName', () => {
     expect(name).toBe('notes.md, working, shown, flagged red, unsaved changes, not seen yet')
   })
 })
+
+// A tab group whose second member is a split of two panes: g = [a, (b | c), d].
+const withSplit = (name?: string): TabGroup => ({
+  id: 'g',
+  kind: 'stack',
+  ...(name !== undefined ? { name } : {}),
+  root: {
+    id: 'g-root',
+    dir: 'row',
+    children: [{ tab: 'a' }, { id: 'sm', dir: 'row', children: [{ tab: 'b' }, { tab: 'c' }], sizes: [0.5, 0.5] }, { tab: 'd' }],
+    sizes: [1 / 3, 1 / 3, 1 / 3]
+  }
+})
+
+describe('a split member row', () => {
+  const tabs: TabInfo[] = ['a', 'b', 'c', 'd'].map((id) => ({ id, kind: 'claude', cwd: '/', gen: 1 }))
+  const named = (id: string, status: SessionDetail['status']) => [id, detail(status, { title: `T${id}` })] as const
+
+  it('one row "B + C" for the split, standing for its first pane, with its most urgent pane\'s status named', () => {
+    const sessions = new Map([named('a', 'waiting'), named('b', 'working'), named('c', 'needs-permission'), named('d', 'waiting')])
+    const rows = memberRows(withSplit(), tabs, 'c', sessions, null)
+    expect(rows.map((r) => r.tabId)).toEqual(['a', 'b', 'd'])
+    expect(rows[1]).toMatchObject({
+      label: 'Tb + Tc',
+      status: 'needs-permission',
+      statusWords: 'needs permission (Tc)',
+      current: true,
+      split: { node: 'sm', panes: ['b', 'c'], lead: 'c' }
+    })
+  })
+
+  it('says the status plainly when every pane has it', () => {
+    const sessions = new Map([named('b', 'waiting'), named('c', 'waiting')])
+    expect(memberRows(withSplit(), tabs, 'a', sessions, null)[1]).toMatchObject({ statusWords: 'waiting for input', current: false })
+  })
+
+  it("shows a pane's marks once, and its name says the pane", () => {
+    const marked = tabs.map((t) => (t.id === 'c' ? { ...t, unseen: true as const, flag: { color: 'red' as const } } : t))
+    const r = memberRows(withSplit(), marked, 'a', new Map([named('b', 'waiting'), named('c', 'waiting')]), null)[1]!
+    expect(r).toMatchObject({ unseen: true, flag: 'red', markPanes: { flag: 'Tc', unseen: 'Tc' } })
+    expect(memberRowName(r, 'shown')).toBe('Tb + Tc, waiting for input, flagged red on Tc, not seen yet on Tc')
+  })
+
+  it('a split keeps one row per pane', () => {
+    const s: TabGroup = { id: 's', root: { id: 's-root', dir: 'row', children: [{ tab: 'a' }, { tab: 'b' }], sizes: [0.5, 0.5] } }
+    expect(memberRows(s, tabs, 'a', new Map(), null).map((r) => [r.tabId, r.split])).toEqual([
+      ['a', undefined],
+      ['b', undefined]
+    ])
+  })
+})

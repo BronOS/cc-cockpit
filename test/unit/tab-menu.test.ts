@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { TabInfo } from '../../src/shared/ipc'
 import type { TabGroup } from '../../src/shared/tab-groups'
 import { tabControls } from '../../src/renderer/guests/tab-access-model'
-import { groupItems, groupTargets, splitTargets, tabMenuItems } from '../../src/renderer/tabs/tab-menu'
+import { groupItems, groupTargets, splitGroupTargets, splitMemberItems, splitMemberOf, splitTargets, tabMenuItems } from '../../src/renderer/tabs/tab-menu'
 
 const row = (id: string, members: string[]): TabGroup['root'] => ({
   id: `${id}-root`,
@@ -84,8 +84,8 @@ describe('splitTargets', () => {
     const tabs = ['p', 'q', 'm1', 'm2', 's1', 's2'].map((id) => tab(id))
     const groups = [stack('g', ['m1', 'm2']), split('s', ['s1', 's2'])]
     expect(splitTargets('p', tabs, groups).map((t) => t.id)).toEqual(['q', 's1', 's2'])
-    // From a tab group member: its own group's mates are left out too.
-    expect(splitTargets('m1', tabs, groups).map((t) => t.id)).toEqual(['p', 'q', 's1', 's2'])
+    // From a tab group member: its sibling tab members too (Split ▸ on a member keeps it in the group).
+    expect(splitTargets('m1', tabs, groups).map((t) => t.id)).toEqual(['p', 'q', 'm2', 's1', 's2'])
   })
 })
 
@@ -103,6 +103,67 @@ describe('groupTargets', () => {
     expect(groupTargets('p', tabs, [stack('g', members)]).join[0]).toMatchObject({ count: 16, full: true })
   })
   it('is empty with no other plain tab and no tab group', () => {
-    expect(groupTargets('p', [tab('p'), tab('s1'), tab('s2')], [split('s', ['s1', 's2'])])).toEqual({ join: [], with: [] })
+    expect(groupTargets('p', [tab('p')], [])).toEqual({ join: [], with: [], splits: [] })
+  })
+})
+
+// A tab group whose second member is a split of two panes: g = [a, (b | c), d].
+const nested = (): TabGroup => ({
+  id: 'g',
+  kind: 'stack',
+  root: {
+    id: 'g-root',
+    dir: 'row',
+    children: [{ tab: 'a' }, { id: 'sm', dir: 'row', children: [{ tab: 'b' }, { tab: 'c' }], sizes: [0.5, 0.5] }, { tab: 'd' }],
+    sizes: [1 / 3, 1 / 3, 1 / 3]
+  }
+})
+
+describe('split members in the menus', () => {
+  it("a plain split's pane gets Ungroup and Group split ▸; a tab group's member, Ungroup alone", () => {
+    const groups = [split('s', ['s1', 's2']), nested()]
+    expect(ids(tabMenuItems(tab('s1'), groups, owner, opts))).toEqual(expect.arrayContaining(['ungroup', 'group-split']))
+    expect(ids(tabMenuItems(tab('b'), groups, owner, opts))).toContain('ungroup')
+    expect(ids(tabMenuItems(tab('b'), groups, owner, opts))).not.toContain('group-split')
+    expect(ids(tabMenuItems(tab('b'), groups, owner, opts))).not.toContain('group')
+  })
+
+  it("a split member row's menu: Split ▸, Equalize, Ungroup split, Close split; a write guest none of the group items", () => {
+    expect(ids(splitMemberItems(owner))).toEqual(['split', 'equalize-member', 'ungroup-split', 'close-split'])
+    const write = ids(splitMemberItems(tabControls('write')))
+    expect(write).not.toContain('equalize-member')
+    expect(write).not.toContain('ungroup-split')
+    expect(write).not.toContain('close-split')
+  })
+
+  it('Split ▸ on a member: sibling tab members, plain tabs, plain split panes and other groups; never its own split member', () => {
+    const tabs = ['a', 'b', 'c', 'd', 'p', 's1', 'x'].map((id) => tab(id))
+    const groups = [nested(), split('s', ['s1']), stack('h', ['x'])]
+    // From a pane of the split member: a and d (sibling tab members), never c (the same member).
+    expect(splitTargets('b', tabs, groups).map((t) => t.id)).toEqual(['a', 'd', 'p', 's1', 'x'])
+    // From a tab member: the other tab member, never a pane of a sibling split member.
+    expect(splitTargets('a', tabs, groups).map((t) => t.id)).toEqual(['d', 'p', 's1', 'x'])
+  })
+
+  it('Group ▸ on a plain tab lists whole splits to make a new group with, full by tab count', () => {
+    const tabs = ['p', 's1', 's2', 'a', 'b', 'c', 'd'].map((id) => tab(id))
+    const t = groupTargets('p', tabs, [split('s', ['s1', 's2']), nested()])
+    expect(t.splits.map((s) => [s.group.id, s.count, s.full])).toEqual([['s', 2, false]])
+    expect(t.join.map((j) => [j.group.id, j.count])).toEqual([['g', 4]])
+  })
+
+  it('Group split ▸ lists tab groups (full when its panes would pass 16 tabs) and plain tabs', () => {
+    const many = Array.from({ length: 15 }, (_, i) => `m${i}`)
+    const tabs = ['s1', 's2', 'p', ...many].map((id) => tab(id))
+    const s = split('s', ['s1', 's2'])
+    const t = splitGroupTargets(s, tabs, [s, stack('big', many)])
+    expect(t.join[0]).toMatchObject({ count: 15, full: true })
+    expect(t.with.map((x) => x.id)).toEqual(['p'])
+  })
+
+  it('splitMemberOf names the split member holding a pane, nothing for a tab member', () => {
+    expect(splitMemberOf([nested()], 'c')?.member.id).toBe('sm')
+    expect(splitMemberOf([nested()], 'a')).toBeUndefined()
+    expect(splitMemberOf([split('s', ['s1', 's2'])], 's1')).toBeUndefined()
   })
 })

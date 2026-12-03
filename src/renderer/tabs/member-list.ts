@@ -3,7 +3,7 @@
 // rows are unit-tested without a DOM; TabBar draws them.
 import type { SessionDetail, TabInfo, TabStatus } from '../../shared/ipc'
 import type { TabKind } from '../../shared/types'
-import { isStack, leavesOf, type TabGroup } from '../../shared/tab-groups'
+import { isSplitMember, isStack, leavesOf, membersOf, memberTab, type PaneNode, type TabGroup } from '../../shared/tab-groups'
 import { FLAG_COLOR_LABEL, type FlagColor } from '../../shared/tab-flag'
 import type { TabToggleCatalog } from '../../shared/tab-toggles'
 import { statusLabel } from '../status/strip-order'
@@ -33,6 +33,13 @@ export interface MemberRow {
   held?: { text: string; words: string }
   /** The plugin switches that are on, in words. */
   toggles?: string
+  /**
+   * A tab group's split member: its node id and panes (reading order). The row stands for the split (`tabId` is its
+   * first pane, the member's representative): its status is its most urgent pane's (`lead`, whose dot the row draws),
+   * its marks are shown once each if any pane has them, and `markPanes` names the pane each mark is on.
+   */
+  split?: { node: string; panes: string[]; lead: string }
+  markPanes?: { flag?: string; dirty?: string; unseen?: string; room?: string }
 }
 
 /**
@@ -68,14 +75,14 @@ export function memberRows(
   sessions: ReadonlyMap<string, SessionDetail>,
   toggles: TabToggleCatalog | null
 ): MemberRow[] {
-  return leavesOf(group.root).flatMap((id) => {
+  const tabRow = (id: string): MemberRow | undefined => {
     const tab = tabs.find((t) => t.id === id)
-    if (!tab) return []
+    if (!tab) return undefined
     const detail = sessions.get(id)
     const room = roomMarker(tab, detail)
     const held = heldBadge(tab, detail)
     const words = markerWords(toggleMarkers(tab, toggles))
-    const row: MemberRow = {
+    return {
       tabId: id,
       kind: tab.kind,
       label: tabLabel(tab, detail?.title, detail?.name),
@@ -91,8 +98,55 @@ export function memberRows(
       ...(held ? { held: { text: held.text, words: held.tooltip.split('\n')[0]! } } : {}),
       ...(words !== undefined ? { toggles: words } : {})
     }
-    return [row]
+  }
+  // A split's rows are its panes; a tab group's, its members (a split member is one row).
+  const members: PaneNode[] = isStack(group) ? membersOf(group) : leavesOf(group.root).map((tab) => ({ tab }))
+  return members.flatMap((member): MemberRow[] => {
+    if (!isSplitMember(member)) {
+      const row = tabRow(memberTab(member))
+      return row ? [row] : []
+    }
+    const panes = leavesOf(member).flatMap((id) => {
+      const row = tabRow(id)
+      return row ? [row] : []
+    })
+    return panes.length > 0 ? [splitRow(member.id, panes)] : []
   })
+}
+
+/** How urgent a status is for a split member's row (lower first); a pane with no status comes last. */
+const URGENCY: Record<TabStatus, number> = { 'needs-permission': 0, working: 1, waiting: 2, starting: 3, idle: 4, ended: 5 }
+
+/** One row for a split member, from its panes' rows (reading order). */
+function splitRow(node: string, panes: readonly MemberRow[]): MemberRow {
+  const lead = [...panes].sort((a, b) => (a.status ? URGENCY[a.status] : 9) - (b.status ? URGENCY[b.status] : 9))[0]!
+  const same = panes.every((p) => p.statusWords === lead.statusWords)
+  const flagged = panes.find((p) => p.flag !== undefined)
+  const dirty = panes.find((p) => p.dirty)
+  const unseen = panes.find((p) => p.unseen)
+  const room = panes.find((p) => p.room !== undefined)
+  const held = panes.find((p) => p.held !== undefined)
+  const markPanes = {
+    ...(flagged ? { flag: flagged.label } : {}),
+    ...(dirty ? { dirty: dirty.label } : {}),
+    ...(unseen ? { unseen: unseen.label } : {}),
+    ...(room ? { room: room.label } : {})
+  }
+  return {
+    tabId: panes[0]!.tabId,
+    kind: lead.kind,
+    label: panes.map((p) => p.label).join(' + '),
+    statusWords: same || panes.length === 1 ? lead.statusWords : `${lead.statusWords} (${lead.label})`,
+    current: panes.some((p) => p.current),
+    dirty: dirty !== undefined,
+    unseen: unseen !== undefined,
+    split: { node, panes: panes.map((p) => p.tabId), lead: lead.tabId },
+    ...(lead.status ? { status: lead.status } : {}),
+    ...(flagged?.flag ? { flag: flagged.flag, ...(flagged.flagNote ? { flagNote: flagged.flagNote } : {}) } : {}),
+    ...(room?.room !== undefined ? { room: room.room } : {}),
+    ...(held?.held ? { held: held.held } : {}),
+    ...(Object.keys(markPanes).length > 0 ? { markPanes } : {})
+  }
 }
 
 /**
@@ -100,14 +154,16 @@ export function memberRows(
  * status words already are "unsaved changes" (memberStatusWords), so the dirty mark adds nothing there.
  */
 export function memberRowName(row: MemberRow, current: string): string {
+  // A split member's mark says which of its panes it is on.
+  const on = (pane: string | undefined): string => (row.split && pane !== undefined ? ` on ${pane}` : '')
   const words = [
     row.label,
     row.statusWords,
     row.current ? current : undefined,
-    row.flag ? `flagged ${FLAG_COLOR_LABEL[row.flag].toLowerCase()}${row.flagNote ? `: ${row.flagNote}` : ''}` : undefined,
-    row.dirty && row.statusWords !== 'unsaved changes' ? 'unsaved changes' : undefined,
-    row.unseen ? 'not seen yet' : undefined,
-    row.room !== undefined ? `room member ${row.room}` : undefined,
+    row.flag ? `flagged ${FLAG_COLOR_LABEL[row.flag].toLowerCase()}${row.flagNote ? `: ${row.flagNote}` : ''}${on(row.markPanes?.flag)}` : undefined,
+    row.dirty && !row.statusWords.startsWith('unsaved changes') ? `unsaved changes${on(row.markPanes?.dirty)}` : undefined,
+    row.unseen ? `not seen yet${on(row.markPanes?.unseen)}` : undefined,
+    row.room !== undefined ? `room member ${row.room}${on(row.markPanes?.room)}` : undefined,
     row.held?.words,
     row.toggles
   ]

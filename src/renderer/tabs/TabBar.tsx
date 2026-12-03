@@ -11,7 +11,7 @@ import { StatusDot } from '../status/StatusDot'
 import { useShellLayer } from '../zones/use-shell-layer'
 import { acquireDrag } from '../zones/shell-layers'
 import { ChevronDownGlyph, CloseGlyph, CommandGlyph, FileGlyph, PageGlyph, PlusGlyph, ShellGlyph } from '../window-icons'
-import { groupOf, isPaneKind, isStack, leavesOf, type PaneEdge, type TabGroup } from '../../shared/tab-groups'
+import { groupOf, isPaneKind, isStack, leavesOf, type PaneEdge, type StackIntent, type TabGroup } from '../../shared/tab-groups'
 import { PANE_MODE_PX } from './pane-layout'
 import {
   entryFlag,
@@ -39,7 +39,21 @@ import { avatarsForTab, presenceLines, selfPersonId } from '../guests/presence-m
 import { guestNameOf, shareItems, tabControls } from '../guests/tab-access-model'
 import { canWidenGuests, useGuests, usePresence, useProjectId } from '../guests/use-guests'
 import { currentWord, memberListHeader, memberRows, memberRowName } from './member-list'
-import { groupItems, groupTargets, splitTargets, STACK_FULL_TEXT, tabMenuItems, type GroupItem, type TabMenuItemId } from './tab-menu'
+import {
+  groupItems,
+  groupTargets,
+  splitGroupTargets,
+  splitMemberItems,
+  splitMemberOf,
+  splitTargets,
+  STACK_FULL_TEXT,
+  tabMenuItems,
+  type GroupItem,
+  type TabMenuItemId
+} from './tab-menu'
+
+/** The submenus beside the tab menu: Split ▸, Group ▸ and Group split ▸. */
+type SubKind = 'split' | 'group' | 'group-split'
 
 /** A strip entry being dragged: where it started, how far it moved, where it would land (strip positions). */
 interface TabDrag {
@@ -256,10 +270,19 @@ export function TabBar(props: {
   /** A group's tab was dragged, or moved by its menu: the block goes to `toIndex` among the other tabs. */
   onMoveGroup: (groupId: string, toIndex: number) => void
   /**
-   * Group ▸ (the owner's): `with` makes a new tab group of the two where `tabId` stood, `into` appends
-   * `tabId` to that tab group. Offered to the owner only (the view's controls), like every group item.
+   * Group ▸ and Group split ▸ (the owner's): a tab or a whole split (`group`) makes a new tab group with a plain tab
+   * (`with`), or joins a tab group (`into`). `show`: the right-clicked tab, which the acting view then shows. Offered to
+   * the owner only (the view's controls), like every group item.
    */
-  onStack: (tabId: string, target: { with: string } | { into: string }) => void
+  onStack: (intent: StackIntent, show: string) => void
+  /** A split member's row › Ungroup split: the whole split leaves the tab group, as its own split. Absent: not offered. */
+  onUngroupSplit?: (groupId: string, memberId: string) => void
+  /** A split member's row ✕ and Close split…: its panes close after the split question. Absent: not offered. */
+  onCloseMember?: (groupId: string, memberId: string) => void
+  /** A split member's row picked: the tab group shows that split at its last focused pane. Absent: its first pane. */
+  onSelectMember?: (groupId: string, memberId: string) => void
+  /** A split member's row › Equalize: that split's panes get even shares. Absent: not offered. */
+  onEqualizeMember?: (groupId: string, memberId: string) => void
   /** Pane mode of a drag: the pointer over the terminal area (null: left it, or cancelled). */
   onPaneDrag: (tabId: string, point: { x: number; y: number } | null) => void
   /** Released in pane mode: place the tab at the previewed edge, if any. */
@@ -294,7 +317,11 @@ export function TabBar(props: {
   // The tab menu. `groupId`: opened on a group's strip tab, so the group's own items follow the
   // member's (the member has no strip tab of its own to right-click).
   // `fromRow`: opened on a ▾ row; the list stays open under it, and Escape or a click outside closes this menu alone.
-  const [menu, setMenu] = useState<{ tabId: string; x: number; y: number; groupId?: string; fromRow?: true } | null>(null)
+  // `member`: opened on a split member's row (its menu, not a tab's: `tabId` is the row's first pane); `anchor`: the
+  // pane its Split ▸ places beside (the member's last focused pane).
+  const [menu, setMenu] = useState<{ tabId: string; x: number; y: number; groupId?: string; fromRow?: true; member?: string; anchor?: string } | null>(
+    null
+  )
   // The Rename entry swaps the context menu for a one-line editor at the same place.
   const [renaming, setRenaming] = useState<{ tabId: string; x: number; y: number; value: string } | null>(null)
   // "Edit note…" swaps it for a one-line note editor the same way.
@@ -302,7 +329,7 @@ export function TabBar(props: {
   // Split ▸ or Group ▸: a submenu beside the tab menu, which stays open.
   // `flipAt`: no room on the right, so the submenu goes left of the menu, whose left edge this is; its own
   // width is known only once drawn (a layout effect places it then, before paint).
-  const [sub, setSub] = useState<{ kind: 'split' | 'group'; x: number; y: number; flipAt?: number } | null>(null)
+  const [sub, setSub] = useState<{ kind: SubKind; x: number; y: number; flipAt?: number } | null>(null)
   // A group's ▾ list (its members, then the group's items), anchored under its strip tab.
   // `active`: the view's active tab when the list opened; a row menu's action that selects a tab outside the group closes it.
   const [memberList, setMemberList] = useState<{ groupId: string; x: number; y: number; byKey: boolean; active: string | null } | null>(null)
@@ -634,16 +661,17 @@ export function TabBar(props: {
    * edge, and the list stays open with the row marked; closing the menu gives the keys back to the row. A read guest
    * has none.
    */
-  const openRowMenu = (tabId: string, rowEl: HTMLElement): void => {
+  const openRowMenu = (tabId: string, rowEl: HTMLElement, split?: { member: string; anchor: string }): void => {
     if (controls.menu.size === 0 || !listGroup) return
+    if (split && splitMemberItems(controls).length === 0) return
     const row = rowEl.getBoundingClientRect()
     const list = (rowEl.closest<HTMLElement>('[data-member-list]') ?? rowEl).getBoundingClientRect()
     setSub(null)
-    setMenu({ tabId, x: list.right - 12, y: row.top, groupId: listGroup.id, fromRow: true })
+    setMenu({ tabId, x: list.right - 12, y: row.top, groupId: listGroup.id, fromRow: true, ...(split ?? {}) })
   }
 
   /** Opens Split ▸ or Group ▸ beside the tab menu, level with its opener (flipped left at the window's edge). */
-  const openSub = (kind: 'split' | 'group', opener: HTMLElement): void => {
+  const openSub = (kind: SubKind, opener: HTMLElement): void => {
     const item = opener.getBoundingClientRect()
     const box = ctxRef.current?.getBoundingClientRect() ?? item
     // A guess for the right-hand check only; a flipped submenu is placed by its drawn width below.
@@ -657,7 +685,7 @@ export function TabBar(props: {
     setSub({ kind: sub.kind, y: sub.y, x: Math.max(0, sub.flipAt - el.offsetWidth + 2) })
   }, [sub])
   /** The submenu opener's keys: Enter, Space or → open it (the menu walks the rest). */
-  const subOpenerKeys = (e: React.KeyboardEvent<HTMLButtonElement>, kind: 'split' | 'group'): void => {
+  const subOpenerKeys = (e: React.KeyboardEvent<HTMLButtonElement>, kind: SubKind): void => {
     if (e.key !== 'ArrowRight' && e.key !== 'Enter' && e.key !== ' ') return
     e.preventDefault()
     e.stopPropagation()
@@ -696,7 +724,15 @@ export function TabBar(props: {
     ))
 
   // The tab menu's items for its tab (tab-menu.ts): Move left / right have somewhere to go by strip entries.
-  const menuItemList = menuTab
+  // A split member's row has its own short menu (tab-menu.ts splitMemberItems), the rest a tab's.
+  const menuItemList = menu?.member !== undefined
+    ? splitMemberItems(controls).filter(
+        (i) =>
+          (i.id !== 'ungroup-split' || props.onUngroupSplit !== undefined) &&
+          (i.id !== 'close-split' || props.onCloseMember !== undefined) &&
+          (i.id !== 'equalize-member' || props.onEqualizeMember !== undefined)
+      )
+    : menuTab
     ? tabMenuItems(menuTab, groups, controls, {
         canDock: props.onDock !== undefined,
         step: {
@@ -707,6 +743,10 @@ export function TabBar(props: {
     : []
   const has = (id: TabMenuItemId): boolean => menuItemList.some((i) => i.id === id)
   const menuDisabled = (id: TabMenuItemId): boolean => menuItemList.find((i) => i.id === id)?.disabled === true
+  // The pane Split ▸ places beside: a split member row's anchor, else the right-clicked tab.
+  const splitAt = menu?.anchor ?? menu?.tabId ?? ''
+  // The split member a row's menu is for, and its panes (Close split… counts them).
+  const menuMember = menu?.member !== undefined ? splitMemberOf(groups, menu.tabId) : undefined
 
   /** A tab's kind mark: a Claude tab's status dot, else its kind's glyph (none yet for a Claude tab with no status). */
   const kindMark = (tab: TabInfo): React.JSX.Element | null => {
@@ -766,7 +806,7 @@ export function TabBar(props: {
           <button
             type="button"
             className="tab-close"
-            aria-label={`Close all of ${words.label} (${words.count} tabs)`}
+            aria-label={`Close all of ${words.label} (${words.tabs} tabs)`}
             onClick={() => props.onCloseGroup(group.id)}
           >
             <CloseGlyph size={12} />
@@ -811,7 +851,7 @@ export function TabBar(props: {
         aria-selected={isActive}
         className="tab-label"
         // The note is the tooltip's first line: the reminder is what the person flagged it for.
-        title={[words ? `${words.text} (${words.count} tabs)` : undefined, flag?.note, where, ...guestLines].filter((l) => l !== undefined && l !== '').join('\n')}
+        title={[words ? `${words.text} (${words.tabs} tabs)` : undefined, flag?.note, where, ...guestLines].filter((l) => l !== undefined && l !== '').join('\n')}
         aria-label={words?.name}
         aria-description={
           [
@@ -1157,7 +1197,7 @@ export function TabBar(props: {
           )}
           {/* Split ▸ (a new tab, or another tab, beside this one; design §1) and Group ▸ (a tab group with another
               plain tab, or into a group) open beside the menu; a member gets Ungroup instead of Group ▸. */}
-          {(has('split') || has('group') || has('ungroup')) && <div role="separator" className="menu-separator" />}
+          {!menu.member && (has('split') || has('group') || has('ungroup') || has('group-split')) && <div role="separator" className="menu-separator" />}
           {has('split') && (
             <button
               type="button"
@@ -1195,6 +1235,42 @@ export function TabBar(props: {
             <button type="button" role="menuitem" onClick={() => props.onMoveOut(menu.tabId)}>
               Ungroup
             </button>
+          )}
+          {/* A plain split's pane: the whole split makes or joins a tab group (it becomes one member there). */}
+          {has('group-split') && (
+            <button
+              type="button"
+              role="menuitem"
+              aria-haspopup="menu"
+              aria-expanded={sub?.kind === 'group-split'}
+              data-sub-opener="group-split"
+              onClick={(e) => {
+                e.stopPropagation()
+                openSub('group-split', e.currentTarget)
+              }}
+              onKeyDown={(e) => subOpenerKeys(e, 'group-split')}
+            >
+              Group split ▸
+            </button>
+          )}
+          {/* A split member's row: the member's own items (its panes' tab menus are on the strip tab while it is shown). */}
+          {has('equalize-member') && menuMember && (
+            <button type="button" role="menuitem" onClick={() => props.onEqualizeMember?.(menuMember.group.id, menuMember.member.id)}>
+              Equalize
+            </button>
+          )}
+          {has('ungroup-split') && menuMember && (
+            <button type="button" role="menuitem" onClick={() => props.onUngroupSplit?.(menuMember.group.id, menuMember.member.id)}>
+              Ungroup split
+            </button>
+          )}
+          {has('close-split') && menuMember && (
+            <>
+              <div role="separator" className="menu-separator" />
+              <button type="button" role="menuitem" onClick={() => props.onCloseMember?.(menuMember.group.id, menuMember.member.id)}>
+                {`Close split… (${leavesOf(menuMember.member).length} tabs)`}
+              </button>
+            </>
           )}
           {/* The Terminal panel (design-terminal-panel.md §1): a shell or command tab moves there, keeping its session. */}
           {has('dock') && (
@@ -1372,8 +1448,8 @@ export function TabBar(props: {
           {/* New tab, then each other tab: it comes to the right of or below the right-clicked tab, which stays. A
               split too small to make is disabled with the reason (D5). */}
           {(() => {
-            const right = props.splitBlocked(menuTab.id, 'right')
-            const down = props.splitBlocked(menuTab.id, 'down')
+            const right = props.splitBlocked(splitAt, 'right')
+            const down = props.splitBlocked(splitAt, 'down')
             return (
               <div className="menu-beside-row">
                 <span className="menu-label" aria-hidden="true">
@@ -1386,7 +1462,7 @@ export function TabBar(props: {
                   title={right ?? 'Right'}
                   aria-description={right}
                   disabled={right !== undefined}
-                  onClick={() => props.onSplit(menuTab.id, 'right')}
+                  onClick={() => props.onSplit(splitAt, 'right')}
                 >
                   →
                 </button>
@@ -1397,14 +1473,14 @@ export function TabBar(props: {
                   title={down ?? 'Below'}
                   aria-description={down}
                   disabled={down !== undefined}
-                  onClick={() => props.onSplit(menuTab.id, 'down')}
+                  onClick={() => props.onSplit(splitAt, 'down')}
                 >
                   ↓
                 </button>
               </div>
             )
           })()}
-          {splitTargets(menuTab.id, tabs, groups).map((t, i) => {
+          {splitTargets(splitAt, tabs, groups).map((t, i) => {
             const label = labelOfId(t.id)
             return (
               <Fragment key={t.id}>
@@ -1418,7 +1494,7 @@ export function TabBar(props: {
                     role="menuitem"
                     aria-label={`${label} to the right`}
                     title="Right"
-                    onClick={() => props.onShowBeside(t.id, menuTab.id, 'right')}
+                    onClick={() => props.onShowBeside(t.id, splitAt, 'right')}
                   >
                     →
                   </button>
@@ -1427,7 +1503,7 @@ export function TabBar(props: {
                     role="menuitem"
                     aria-label={`${label} below`}
                     title="Below"
-                    onClick={() => props.onShowBeside(t.id, menuTab.id, 'down')}
+                    onClick={() => props.onShowBeside(t.id, splitAt, 'down')}
                   >
                     ↓
                   </button>
@@ -1449,7 +1525,7 @@ export function TabBar(props: {
           {(() => {
             const targets = groupTargets(menuTab.id, tabs, groups)
             const onStack = props.onStack
-            if (targets.join.length === 0 && targets.with.length === 0) {
+            if (targets.join.length === 0 && targets.with.length === 0 && targets.splits.length === 0) {
               return (
                 <button type="button" role="menuitem" disabled>
                   No other plain tabs or groups
@@ -1472,7 +1548,96 @@ export function TabBar(props: {
                     disabled={full}
                     title={full ? STACK_FULL_TEXT : undefined}
                     aria-description={full ? STACK_FULL_TEXT : undefined}
-                    onClick={() => onStack(menuTab.id, { into: group.id })}
+                    onClick={() => onStack({ tabId: menuTab.id, into: group.id }, menuTab.id)}
+                  >
+                    <span className="tab-group-glyph" aria-hidden="true">
+                      ❐
+                    </span>
+                    <span className="menu-label">{groupLabel(group, labelOfId)}</span>
+                    <span className="menu-count">{count} tabs</span>
+                  </button>
+                ))}
+                {(targets.with.length > 0 || targets.splits.length > 0) && (
+                  <div className="menu-caption group-caption" aria-hidden="true">
+                    New group with
+                  </div>
+                )}
+                {targets.with.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="menuitem"
+                    className="menu-entry"
+                    onClick={() => onStack({ tabId: menuTab.id, with: t.id }, menuTab.id)}
+                  >
+                    {kindMark(t)}
+                    <span className="menu-label">{labelOfId(t.id)}</span>
+                  </button>
+                ))}
+                {/* A whole split: it becomes the new group's first member, this tab the second. */}
+                {targets.splits.map(({ group, count, full }) => (
+                  <button
+                    key={group.id}
+                    type="button"
+                    role="menuitem"
+                    className="menu-entry"
+                    data-group-split={group.id}
+                    disabled={full}
+                    title={full ? STACK_FULL_TEXT : undefined}
+                    aria-description={full ? STACK_FULL_TEXT : undefined}
+                    onClick={() => onStack({ group: group.id, with: menuTab.id }, menuTab.id)}
+                  >
+                    <span className="tab-group-glyph" aria-hidden="true">
+                      ◫
+                    </span>
+                    <span className="menu-label">{groupLabel(group, labelOfId)}</span>
+                    <span className="menu-count">{count} tabs</span>
+                  </button>
+                ))}
+              </>
+            )
+          })()}
+        </div>
+      )}
+      {menu && menuTab && sub?.kind === 'group-split' && (
+        <div
+          ref={subRef}
+          className={`menu context-menu submenu${menu.fromRow ? ' over-list' : ''}`}
+          role="menu"
+          aria-label="Group split"
+          style={{ left: sub.x, top: sub.y }}
+          onKeyDown={subKeys}
+        >
+          {/* The right-clicked pane's split, whole: into a tab group (one member there, full when its panes would pass
+              the group's tab cap), or a new tab group with a plain tab. */}
+          {(() => {
+            const split = groupOf(groups, menuTab.id)
+            if (!split || isStack(split)) return null
+            const targets = splitGroupTargets(split, tabs, groups)
+            if (targets.join.length === 0 && targets.with.length === 0) {
+              return (
+                <button type="button" role="menuitem" disabled>
+                  No plain tabs or groups
+                </button>
+              )
+            }
+            return (
+              <>
+                {targets.join.length > 0 && (
+                  <div className="menu-caption group-caption" aria-hidden="true">
+                    Add to group
+                  </div>
+                )}
+                {targets.join.map(({ group, count, full }) => (
+                  <button
+                    key={group.id}
+                    type="button"
+                    role="menuitem"
+                    className="menu-entry"
+                    disabled={full}
+                    title={full ? STACK_FULL_TEXT : undefined}
+                    aria-description={full ? STACK_FULL_TEXT : undefined}
+                    onClick={() => props.onStack({ group: split.id, into: group.id }, menuTab.id)}
                   >
                     <span className="tab-group-glyph" aria-hidden="true">
                       ❐
@@ -1487,7 +1652,13 @@ export function TabBar(props: {
                   </div>
                 )}
                 {targets.with.map((t) => (
-                  <button key={t.id} type="button" role="menuitem" className="menu-entry" onClick={() => onStack(menuTab.id, { with: t.id })}>
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="menuitem"
+                    className="menu-entry"
+                    onClick={() => props.onStack({ group: split.id, with: t.id }, menuTab.id)}
+                  >
                     {kindMark(t)}
                     <span className="menu-label">{labelOfId(t.id)}</span>
                   </button>
@@ -1523,38 +1694,62 @@ export function TabBar(props: {
             {rows.map((row) => {
               const tab = tabs.find((t) => t.id === row.tabId)
               if (!tab) return null
-              const pick = (): void => props.onSelect(row.tabId)
+              // A split member's row stands for its split: picking shows it (at its last focused pane, the page's
+              // pick), its menu is the member's own, its ✕ asks the split question.
+              const split = row.split
+              const lead = split ? (tabs.find((t) => t.id === split.lead) ?? tab) : tab
+              const pick = (): void =>
+                split && props.onSelectMember ? props.onSelectMember(listGroup.id, split.node) : props.onSelect(row.tabId)
+              const rowMenuOf = (el: HTMLElement): void =>
+                openRowMenu(
+                  row.tabId,
+                  el,
+                  split ? { member: split.node, anchor: split.panes.includes(current) ? current : row.tabId } : undefined
+                )
+              const closeRow = split
+                ? controls.groupMenu && controls.closeButton && props.onCloseMember
+                  ? (): void => props.onCloseMember?.(listGroup.id, split.node)
+                  : undefined
+                : controls.closeButton
+                  ? (): void => props.onClose(row.tabId)
+                  : undefined
               return (
                 <div
-                  key={row.tabId}
+                  key={split?.node ?? row.tabId}
                   role="menuitem"
                   tabIndex={-1}
                   className={`member-row${row.current ? ' current' : ''}${menu?.fromRow && menu.tabId === row.tabId ? ' menu-open' : ''}`}
                   data-member-row={row.tabId}
+                  data-member-split={split?.node}
                   data-flag={row.flag}
                   aria-current={row.current ? 'true' : undefined}
                   aria-label={memberRowName(row, now)}
                   onClick={pick}
                   onContextMenu={(e) => {
                     e.preventDefault()
-                    openRowMenu(row.tabId, e.currentTarget)
+                    rowMenuOf(e.currentTarget)
                   }}
                   onKeyDown={(e) => {
                     if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
                       e.preventDefault()
-                      openRowMenu(row.tabId, e.currentTarget)
+                      rowMenuOf(e.currentTarget)
                     } else if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault()
                       pick()
                       setMemberList(null)
-                    } else if (e.key === 'Delete' && controls.closeButton) {
+                    } else if (e.key === 'Delete' && closeRow) {
                       e.preventDefault()
                       setMemberList(null)
-                      props.onClose(row.tabId)
+                      closeRow()
                     }
                   }}
                 >
-                  {kindMark(tab)}
+                  {split && (
+                    <span className="tab-group-glyph" aria-hidden="true">
+                      ◫
+                    </span>
+                  )}
+                  {kindMark(lead)}
                   <span className="member-name">{row.label}</span>
                   <span className="member-status">
                     {row.statusWords}
@@ -1574,7 +1769,7 @@ export function TabBar(props: {
                   )}
                   <PresenceAvatars avatars={avatarsForTab(presence, row.tabId, selfId)} />
                   {row.flag && <FlagSwatch color={row.flag} />}
-                  {controls.closeButton && (
+                  {closeRow && (
                     <button type="button" className="member-close" tabIndex={-1} aria-label={`Close ${row.label}`}
                       onClick={(e) => {
                         // Its own click only: bubbling to the row would pick (show) the member it is closing.
@@ -1587,7 +1782,7 @@ export function TabBar(props: {
                         )
                         const caret = e.currentTarget.ownerDocument.querySelector<HTMLElement>(`[data-group-caret="${CSS.escape(listGroup.id)}"]`)
                         ;(near ?? caret)?.focus()
-                        props.onClose(row.tabId)
+                        closeRow()
                       }}
                     >
                       <CloseGlyph size={11} />
@@ -1599,10 +1794,25 @@ export function TabBar(props: {
             {controls.groupMenu && (
               <>
                 <div role="separator" className="menu-separator" />
-                <button type="button" role="menuitem" onClick={() => props.onMoveOut(current)}>
-                  Ungroup {labelOfId(current)}
-                </button>
-                {groupButtons(listGroup, rows.length, at)}
+                {/* The shown member: a tab leaves the group; a split member leaves it whole, as its own split. */}
+                {(() => {
+                  const shownSplit = splitMemberOf(groups, current)
+                  if (shownSplit && props.onUngroupSplit) {
+                    const ungroupSplit = props.onUngroupSplit
+                    return (
+                      <button type="button" role="menuitem" onClick={() => ungroupSplit(shownSplit.group.id, shownSplit.member.id)}>
+                        Ungroup split {leavesOf(shownSplit.member).map(labelOfId).join(' + ')}
+                      </button>
+                    )
+                  }
+                  return (
+                    <button type="button" role="menuitem" onClick={() => props.onMoveOut(current)}>
+                      Ungroup {labelOfId(current)}
+                    </button>
+                  )
+                })()}
+                {/* Close all counts tabs: a split member's panes each. */}
+                {groupButtons(listGroup, leavesOf(listGroup.root).length, at)}
               </>
             )}
           </div>
