@@ -6,7 +6,7 @@ import { parseInGroupCommandId, parseTabCommandId } from '../../shared/tab-comma
 import { TOGGLE_FLAG_COMMAND } from '../../shared/tab-flag'
 import { chordFromEvent, splitChord, type KeyEventLike } from '../../shared/keys'
 import type { CommandContext, CommandHandler } from '../commands/keybindings'
-import { GROUP_CAPS, groupOf, leavesOf, neighbour, type GroupRefusalReason, type PaneEdge, type PlaceIntent } from '../../shared/tab-groups'
+import { GROUP_CAPS, groupOf, isSplitMember, isStack, leavesOf, memberOf, neighbour, type GroupRefusalReason, type PaneEdge, type PlaceIntent, type TabGroup } from '../../shared/tab-groups'
 import type { PaneView } from '../state/groups-state'
 import type { TabsAction, TabsState } from '../state/tabs-store'
 import { equalizeSplits, nudgePane } from './pane-layout'
@@ -25,6 +25,12 @@ export interface PaneCommandContext {
   resize(groupId: string, splitId: string, sizes: number[]): Promise<GroupsReply>
   /** This view's own edit of `tabId` is on the way (selectionAfterSnapshot's intent). */
   intend(tabId: string, intent: 'leave' | 'stay'): void
+  /**
+   * Read before this view's own edit that keeps showing `tabId` (its Ungroup): what to call once the
+   * edit is in, so main hears again that the view shows it (main moved its record of this view to the
+   * group's next member when the member left, as for a change made elsewhere).
+   */
+  keptShown(tabId: string): () => void
   /** Split right / down of `tabId`: the New tab menu at the new pane (D13). */
   openSplit(tabId: string, edge: 'right' | 'down'): void
   /** Show Tab Beside…: a tab picker; the pick goes beside `tabId`. */
@@ -184,6 +190,21 @@ export function inGroupEdge(size: { w: number; h: number }, fits: (edge: 'right'
 export const TOO_SMALL_TO_SPLIT = 'Too small to split: each pane needs at least 20 columns and 5 rows.'
 
 /**
+ * Why a new tab beside `tabId` cannot be placed (Split right / down's New tab menu and chords, New tab in
+ * Split): the new tab joins `tabId`'s split, a tab group's split member, or a tab member made a split
+ * member in place, and in a tab group it counts in the group's tabs as well: 16 tabs a group, 8 panes a
+ * split. Checked before anything opens: main creates the tab first and would leave it a plain tab outside
+ * the group, with no word, when the placing is then refused.
+ */
+export function splitCapRefusal(groups: readonly TabGroup[], tabId: string): GroupRefusalReason | undefined {
+  const ref = memberOf(groups, tabId)
+  if (!ref) return undefined
+  if (isStack(ref.group) && leavesOf(ref.group.root).length >= GROUP_CAPS.maxStack) return 'stack-full'
+  if (isSplitMember(ref.member) && leavesOf(ref.member).length >= GROUP_CAPS.maxPanes) return 'full'
+  return undefined
+}
+
+/**
  * The "… in Group" commands of the table (`tab.inGroup.<base>`, design-split-pages.md §4 "New tab in
  * Group"): open the base's tab beside the focused pane (the frame's tab a chord names, else
  * `activeId`) with no menu. A plain focused tab forms a new group. Refused on the strip's error line,
@@ -206,9 +227,9 @@ export function inGroupHandlers(view: CommandsView, ctx: InGroupContext): Record
         ctx.create(what)
         return
       }
-      const g = groupOf(s.groups, target)
-      if (g && leavesOf(g.root).length >= GROUP_CAPS.maxPanes) {
-        ctx.report(refusalText('full'))
+      const cap = splitCapRefusal(s.groups, target)
+      if (cap) {
+        ctx.report(refusalText(cap))
         return
       }
       const edge = inGroupEdge(ctx.paneSize(target), (e) => ctx.fits(target, e))
@@ -233,17 +254,29 @@ const ARROWS: ReadonlyArray<[string, PaneEdge]> = [
 export function refusalText(reason: GroupRefusalReason): string {
   switch (reason) {
     case 'full':
-      return `A group holds at most ${GROUP_CAPS.maxPanes} panes.`
+      return `A split holds at most ${GROUP_CAPS.maxPanes} panes.`
+    case 'stack-full':
+      return `A group holds at most ${GROUP_CAPS.maxStack} tabs.`
     case 'too-deep':
       return `Panes nest at most ${GROUP_CAPS.maxDepth} splits deep.`
     case 'too-many-groups':
-      return `A project holds at most ${GROUP_CAPS.maxGroups} split groups.`
+      return `A project holds at most ${GROUP_CAPS.maxGroups} groups and splits.`
+    case 'same-tab':
+      return 'A tab cannot be grouped or split with itself.'
+    case 'grouped':
+      return 'That tab is already in a group or a split (Ungroup it first).'
+    case 'not-a-stack':
+      return 'Tabs join a group, not a split (use Split ▸ for a split).'
+    case 'in-stack':
+      return 'That tab is in a group (Ungroup it first).'
     case 'unknown-tab':
     case 'unknown-group':
     case 'unknown-split':
       return 'That tab or group is gone (changed in another view?).'
     case 'not-a-pane':
-      return 'That tab cannot be a pane.'
+      return 'That tab cannot be grouped or split.'
+    case 'docked':
+      return 'A Terminal panel tab cannot be grouped or split.'
     case 'bad-name':
       return 'That name cannot be used (1-60 characters, no control characters).'
     default:
@@ -277,11 +310,20 @@ export function paneCommandHandlers(ctx: PaneCommandContext): Record<string, Com
     'pane.splitDown': split('down', ctx.openSplit),
     'pane.showBesideRight': split('right', ctx.openBeside),
     'pane.showBesideDown': split('down', ctx.openBeside),
+    // Ungroup: the focused tab leaves its group or split and, as the menu's Ungroup, stays the view's
+    // selection with its keys (the person's own act on the tab they look at). A pane of a tab group's
+    // split member leaves the whole group, a plain tab after its block.
     'pane.moveOut': (run) => {
       const activeId = focused(run)
-      if (activeId === null || !ctx.view().group) return
-      ctx.intend(activeId, 'leave')
-      done(ctx.remove(activeId))
+      if (activeId === null || !groupOf(ctx.state().groups, activeId)) return
+      ctx.intend(activeId, 'stay')
+      const resend = ctx.keptShown(activeId)
+      done(
+        ctx.remove(activeId).then((r) => {
+          if (r.ok) resend()
+          return r
+        })
+      )
     },
     'pane.zoom': (run) => {
       const activeId = focused(run)
@@ -291,15 +333,18 @@ export function paneCommandHandlers(ctx: PaneCommandContext): Record<string, Com
         ctx.report('This view is too small to show these panes side by side; it shows the focused one.')
         return
       }
-      ctx.dispatch({ type: 'zoom', groupId: view.group.id, tabId: view.zoomTab === undefined ? activeId : null })
+      ctx.dispatch({ type: 'zoom', groupId: view.zoomKey ?? view.group.id, tabId: view.zoomTab === undefined ? activeId : null })
     },
     'pane.equalize': () => {
       const group = ctx.view().group
       if (!group) return
       for (const { splitId, sizes } of equalizeSplits(group.root)) done(ctx.resize(group.id, splitId, sizes))
     },
+    // Ungroup All: the split or tab group the view shows (for a split member's pane, its tab group:
+    // the strip tab's Ungroup all, which makes the member a split of its own).
     'pane.ungroup': () => {
-      const group = ctx.view().group
+      const view = ctx.view()
+      const group = view.stack ?? view.group
       if (group) done(ctx.dissolve(group.id))
     }
   }
@@ -334,7 +379,7 @@ export function paneCommandHandlers(ctx: PaneCommandContext): Record<string, Com
         }
         return
       }
-      if (view.zoomTab !== undefined && !view.auto) ctx.dispatch({ type: 'zoom', groupId: view.group.id, tabId: null })
+      if (view.zoomTab !== undefined && !view.auto) ctx.dispatch({ type: 'zoom', groupId: view.zoomKey ?? view.group.id, tabId: null })
       const target = neighbour(view.group.root, at, dir)
       if (target !== undefined) {
         ctx.dispatch({ type: 'selected', tabId: target })

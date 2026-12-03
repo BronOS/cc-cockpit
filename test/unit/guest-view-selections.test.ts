@@ -91,6 +91,26 @@ describe('exitFocus with guests', () => {
     expect(out).toEqual([{ viewId: 'web:9', tabId: 't3' }])
   })
 
+  it('a pane of a split member whose other panes the guest cannot see: the first of the other members it sees', () => {
+    sel.guestActed(P, 'web:9', 't4')
+    sel.guestTyped(P, 'web:9', 't1')
+    // t2 (the member's other pane) is hidden: on the guest's page t1 was a tab member, so the group's walk applies.
+    const out = sel.exitFocus(P, 't1', ['t2'], (_viewId, tab) => tab !== 't2' && tab !== 't3', false, ['t3', 't4'])
+    expect(out).toEqual([{ viewId: 'web:9', tabId: 't4' }])
+    // A guest that sees the other pane keeps the split rule; no fallback leaves it keys-off as before.
+    sel.guestTyped(P, 'web:9', 't1')
+    expect(sel.exitFocus(P, 't1', ['t2'], () => true, false, ['t3'])).toEqual([{ viewId: 'web:9', tabId: 't2' }])
+    sel.guestTyped(P, 'web:9', 't1')
+    expect(sel.exitFocus(P, 't1', ['t2'], (_viewId, tab) => tab !== 't2', false)).toEqual([])
+  })
+
+  it('a tab group member (ordered): the first candidate the guest sees, never its most recent one or a hidden one', () => {
+    sel.guestActed(P, 'web:9', 't4')
+    sel.guestTyped(P, 'web:9', 't1')
+    const out = sel.exitFocus(P, 't1', ['t2', 't3', 't4'], (_viewId, tab) => tab !== 't2', true)
+    expect(out).toEqual([{ viewId: 'web:9', tabId: 't3' }])
+  })
+
   it('leaves a guest keys-off when it sees none of the panes, or when there is no guestSees', () => {
     typedAndExited('web:9')
     expect(sel.exitFocus(P, 't1', ['t2', 't3'], () => false)).toEqual([])

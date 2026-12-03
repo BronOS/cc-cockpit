@@ -119,7 +119,7 @@ import { warnLog } from '../warn-log'
 import { mayAskClaudeOffer, type ClaudeOfferCaller } from '../hooks/claude-offer'
 import { OAUTH_PASTE_REFUSED, type OAuthPasteAnswer } from '../../shared/oauth-paste'
 import { isPlainObject } from '../../shared/guards'
-import { isPaneEdge, type GroupsSnapshot, type PlaceIntent } from '../../shared/tab-groups'
+import { isPaneEdge, type GroupsSnapshot, type PlaceIntent, type StackIntent } from '../../shared/tab-groups'
 import { splitGeometryOf, type SplitGeometry } from '../../shared/pane-zoom'
 
 /** The parts of an Electron `IpcMainInvokeEvent` the router reads. */
@@ -2336,7 +2336,10 @@ export function registerGuestHandlers(router: IpcRouter, deps: GuestHandlerDeps)
 export interface GroupHandlerDeps {
   get(projectId: string): GroupsSnapshot
   place(projectId: string, intent: PlaceIntent): GroupsReply
+  stack(projectId: string, intent: StackIntent): GroupsReply
   remove(projectId: string, tabId: string): GroupsReply
+  /** Ungroup split: a tab group's split member, by its node id, out as its own split group. */
+  removeMember(projectId: string, memberId: string): GroupsReply
   dissolve(projectId: string, groupId: string): GroupsReply
   resize(projectId: string, groupId: string, splitId: string, sizes: readonly number[]): GroupsReply
   rename(projectId: string, groupId: string, name: string | null): GroupsReply
@@ -2368,7 +2371,33 @@ export function registerGroupHandlers(router: IpcRouter, groups: GroupHandlerDep
     return groups.place(ctx.projectId, { tabId, at, edge })
   })
 
-  router.handleProject('groups.remove', (ctx, payload) => groups.remove(ctx.projectId, tabIdOf('groups.remove', payload)))
+  // Exactly one of `tabId` (a plain tab) and `group` (a split's group id), and exactly one of `with` (a tab id) and
+  // `into` (a group id), all strings; the ids are looked up by the service.
+  router.handleProject('groups.stack', (ctx, payload) => {
+    const p = fields('groups.stack', payload)
+    const hasTab = p.tabId !== undefined
+    const hasGroup = p.group !== undefined
+    if (hasTab === hasGroup) throw new Error('groups.stack: give exactly one of tabId and group')
+    const what = hasTab ? p.tabId : p.group
+    if (typeof what !== 'string') throw new Error(`groups.stack: ${hasTab ? 'tabId' : 'group'} must be a string`)
+    const hasWith = p.with !== undefined
+    const hasInto = p.into !== undefined
+    if (hasWith === hasInto) throw new Error('groups.stack: give exactly one of with and into')
+    const other = hasWith ? p.with : p.into
+    if (typeof other !== 'string') throw new Error(`groups.stack: ${hasWith ? 'with' : 'into'} must be a string`)
+    if (hasGroup) return groups.stack(ctx.projectId, hasWith ? { group: what, with: other } : { group: what, into: other })
+    return groups.stack(ctx.projectId, hasWith ? { tabId: what, with: other } : { tabId: what, into: other })
+  })
+
+  // Exactly one of `tabId` (a tab out of its group) and `member` (Ungroup split: a split member's node id).
+  router.handleProject('groups.remove', (ctx, payload) => {
+    const p = fields('groups.remove', payload)
+    const hasTab = p.tabId !== undefined
+    if (hasTab === (p.member !== undefined)) throw new Error('groups.remove: give exactly one of tabId and member')
+    if (hasTab) return groups.remove(ctx.projectId, tabIdOf('groups.remove', payload))
+    if (typeof p.member !== 'string') throw new Error('groups.remove: member must be a string')
+    return groups.removeMember(ctx.projectId, p.member)
+  })
 
   router.handleProject('groups.dissolve', (ctx, payload) => groups.dissolve(ctx.projectId, groupIdOf('groups.dissolve', payload)))
 

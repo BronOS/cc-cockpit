@@ -964,6 +964,10 @@ iframe:focus-visible {
   font-weight: 400;
   font-size: var(--cc-text-md);
 }
+/* A ▾ row's tab menu and its submenus overlap the open ▾ list's right edge: above it, though the list is drawn later. */
+.menu.over-list {
+  z-index: 31;
+}
 .menu button {
   display: flex;
   align-items: center;
@@ -1365,6 +1369,16 @@ body.shell-dragging .page-tab-frame {
 .switcher-note {
   flex: none;
   max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--cc-text-xs);
+  color: var(--cc-fg-subtle);
+}
+/* A group member's hint ("❐ in group \"Lead\"", "◫ in split"): quiet, after the label. */
+.switcher-group {
+  flex: none;
+  max-width: 45%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2229,72 +2243,165 @@ body.shell-dragging .page-tab-frame {
   border: 1px solid var(--cc-border);
   border-radius: var(--cc-radius-sm);
 }
-/* A group in the strip: its members bracketed together behind a handle (split mark, name, zoom). */
-.tab-group {
-  position: relative;
-  flex: 0 1 auto;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-  padding-right: 2px;
-  border-radius: var(--cc-radius-md);
-  box-shadow: inset 0 0 0 1px var(--cc-border-strong);
+/* A tab group's or a split's strip tab (TabBar.tsx, design-tab-groups.md §3): ONE tab for all its members,
+   drawn for the member it stands for. Its kind is a shape, ❐ a tab group and ◫ a split, never only a colour
+   (near shades are hard to tell apart). A little wider than a plain tab: it carries the "▾ n" too. */
+.tab[data-group-kind] {
+  max-width: 280px;
 }
-.tab-group.shown {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cc-accent) 70%, transparent);
-}
-.tab-group.dragged {
-  z-index: 1;
-  opacity: 0.85;
-}
-.tab-group .tab {
-  min-width: 96px;
-}
-/* Members sit 2px inside the group's ring, so the active tab's own ring and background never cover
-   it: the group stays one unbroken outline and the active tab shows inside it as it does in the
-   plain strip (Oleg, trying run 001: the active tab cut a gap in the ring). Same 26px overall. */
-.tab-group {
-  padding: 2px;
-}
-.tab-group .tab,
-.tab-group .tab-group-handle {
-  height: 22px;
-}
-.tab-group-handle {
+.tab-group-glyph {
   flex: none;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 7px;
-  font: inherit;
-  white-space: nowrap;
+  color: var(--cc-fg-subtle);
+}
+.tab.active .tab-group-glyph {
   color: var(--cc-fg-muted);
-  background: none;
-  border: 0;
-  border-radius: var(--cc-radius-md);
-  cursor: pointer;
 }
-.tab-group-handle:hover,
-.tab-group.shown .tab-group-handle {
-  color: var(--cc-fg);
-}
-.tab-group-handle:hover {
-  background: color-mix(in srgb, var(--cc-fg) 5%, transparent);
-}
-/* A group's name is the person's text (security review: never in place of a member's label, dot or
-   tint), capped so a long one cannot push the members' tabs, and their dots, out of the strip. */
-.tab-group-name {
-  max-width: 14ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+/* A zoomed split: its other panes are hidden in this view. */
 .tab-group-zoom {
+  flex: none;
+  margin-right: 4px;
   font-size: var(--cc-text-sm);
   color: var(--cc-accent);
 }
-/* Show beside ▸: a tab per row, Right and Below as small buttons after it. */
+/* "▾ n": the button of the member list, a small pill after the label. */
+.tab-caret {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+  margin-right: 4px;
+  padding: 0 6px;
+  font: inherit;
+  font-size: var(--cc-text-xs);
+  font-weight: 600;
+  color: var(--cc-fg);
+  background: color-mix(in srgb, var(--cc-fg) 11%, transparent);
+  border: 0;
+  border-radius: var(--cc-radius-sm);
+  cursor: pointer;
+}
+.tab-caret:hover,
+.tab-caret[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--cc-fg) 20%, transparent);
+}
+/* The alert: a member this view does not show needs permission. A filled box with "!" on the caret: a
+   shape that reads without telling colours apart. */
+.tab-group-alert {
+  padding: 0 4px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 14px;
+  color: var(--cc-bg);
+  background: var(--cc-status-needs-permission, #e5a00d);
+  border-radius: 3px;
+}
+/* The ▾ list: a header, a row per member (mark, name, status in words, its own marks, ✕), then the group's
+   items. Rows are menu items the arrow keys walk; the focused one is tinted, since a row is focused from
+   code (tabindex -1) and gets no focus ring. */
+.member-list {
+  min-width: 280px;
+  max-width: min(460px, calc(100vw - 16px));
+  max-height: 70vh;
+  overflow-y: auto;
+}
+/* The ▾ list's header, the member menu's group header and Group ▸'s section labels: upper case, as the mock-up. */
+.member-list-header,
+.group-caption {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+/* The row whose own tab menu is open beside the list (the list stays open under it). */
+.member-row.menu-open {
+  background: var(--cc-bg-hover, rgba(255, 255, 255, 0.08));
+  box-shadow: inset 2px 0 0 var(--cc-accent);
+}
+.member-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 0 4px 0 9px;
+  border-radius: var(--cc-radius-md);
+  cursor: pointer;
+}
+.member-row:hover,
+.member-row:focus {
+  background: var(--cc-accent-soft);
+  outline: none;
+}
+.member-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.member-row.current .member-name {
+  font-weight: 700;
+}
+.member-status {
+  flex: none;
+  font-size: var(--cc-text-xs);
+  color: var(--cc-fg-subtle);
+  white-space: nowrap;
+}
+.member-held {
+  flex: none;
+  padding: 0 5px;
+  font-size: var(--cc-text-xs);
+  line-height: 15px;
+  color: var(--cc-accent);
+  border: 1px solid color-mix(in srgb, var(--cc-accent) 55%, transparent);
+  border-radius: 999px;
+}
+.menu .member-close {
+  flex: none;
+  justify-content: center;
+  width: 20px;
+  min-height: 20px;
+  height: 20px;
+  padding: 0;
+  color: var(--cc-fg-subtle);
+  opacity: 0.55;
+}
+/* A tab group's split member in the ▾ list: its "◫ Split" heading, then its panes' rows indented under it, so the
+   shape says which rows belong to the split (not a shade). */
+/* The heading of the shown split is bold, as a shown tab member's row is: weight, not only the word or a shade. */
+.member-row.member-split-heading.current-split .member-name {
+  font-weight: 700;
+}
+.member-row.member-pane {
+  padding-left: 27px;
+}
+/* The ✕'s place on a row that has none: same width, so every row's flag sits in one column. */
+.menu .member-close-slot {
+  flex: none;
+  width: 20px;
+}
+.member-row:hover .member-close,
+.member-row:focus .member-close {
+  opacity: 1;
+}
+.menu .member-close:hover {
+  color: var(--cc-fg);
+  background: color-mix(in srgb, var(--cc-fg) 9%, transparent);
+}
+/* A count after a label (Group ▸'s "n tabs", the overflow list's groups). */
+.menu .menu-count {
+  flex: none;
+  font-size: var(--cc-text-xs);
+  color: var(--cc-fg-subtle);
+}
+/* The overflow list: a group's members under it, indented. */
+.menu .all-tabs-member {
+  padding-left: 27px;
+}
+/* Split ▸ and Group ▸: beside the tab menu, which stays open. */
+.submenu {
+  min-width: 240px;
+}
+/* Split ▸: a tab per row (New tab first), Right and Below as small buttons after it. */
 .menu-beside-row {
   display: flex;
   align-items: center;
@@ -2318,6 +2425,21 @@ body.shell-dragging .page-tab-frame {
 .confirm-list {
   margin: 8px 0 0;
   padding-left: 18px;
+}
+/* A group close's member list: a status dot leads each row, so no bullet (the mock-up has none). */
+.confirm-list:has(.confirm-state) {
+  list-style: none;
+  padding-left: 4px;
+}
+/* Each member's state in words, quiet after its name. */
+.confirm-state {
+  font-size: 11px;
+  color: var(--cc-fg-subtle);
+}
+/* A group close's sentence about busy members and unsaved pages: in the needs-permission colour, and it
+   opens with ▲, so it reads as a warning by shape too. */
+.confirm-warn {
+  color: var(--cc-status-needs-permission, #e5a00d);
 }
 
 /* Splitters: a hairline with a grip mark in the middle. The element is the 1px line; its ::before

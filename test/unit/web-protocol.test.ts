@@ -29,6 +29,8 @@ import type { TerminalSource } from '../../src/main/web/view-terminals'
 import type { MirrorView } from '../../src/main/terminals/mirror'
 import { MAX_REJOINS, VIEW_HIGH_WATER, VIEW_LOW_WATER } from '../../src/main/terminals/desktop-flow'
 import { WebGateway, type WsModule } from '../../src/main/web/gateway'
+import { TabGroups } from '../../src/main/tabs/tab-groups'
+import { membersOf, type PaneSplit } from '../../src/shared/tab-groups'
 import {
   CLOSE,
   decodeJson,
@@ -259,6 +261,7 @@ function setup(
     pagePaths?: (deviceId: string) => WebPagePaths
     server?: boolean
     joinOrder?: (projectId: string, tabId: string) => string[]
+    mainOrder?: (projectId: string) => string[]
     guests?: ConnectionGuests
   } = {}
 ) {
@@ -298,6 +301,7 @@ function setup(
     ...(over.pagePaths ? { pagePaths: over.pagePaths } : {}),
     ...(over.server !== undefined ? { server: over.server } : {}),
     ...(over.joinOrder ? { joinOrder: over.joinOrder } : {}),
+    ...(over.mainOrder ? { mainOrder: over.mainOrder } : {}),
     ...(over.guests ? { guests: over.guests } : {}),
     log: (m) => logs.push(m),
     helloTimeoutMs: 50
@@ -614,6 +618,55 @@ describe('split groups in a browser view', () => {
     expect(m.joined()).toEqual(['b', 'a', 'c', 'x'])
   })
 
+  it('a split member of a tab group (the real TabGroups): every pane of it joins, a closed pane goes to the pane that took its space, Ungroup split to the next member', async () => {
+    const m = groupMirror()
+    let order = ['a', 'b', 'c', 'x', 'y']
+    // The connections, made after the service whose groupsChanged reaches them.
+    const hold: { conns?: WebConnections } = {}
+    const tg = new TabGroups({
+      order: (p) => (p === 'p1' ? [...order] : []),
+      setOrder: (_p, ids) => {
+        order = [...ids]
+      },
+      kindOf: (p, t) => (p === 'p1' && order.includes(t) ? 'claude' : undefined),
+      publish: () => {},
+      changed: () => {},
+      groupsChanged: (p, change) => hold.conns?.groupsChanged(p, change),
+      log: () => {}
+    })
+    const made = setup({
+      mirror: m.mirror,
+      hasTab: (projectId, tabId) => projectId === 'p1' && order.includes(tabId),
+      joinOrder: (projectId, tabId) => tg.joinOrder(projectId, tabId),
+      mainOrder: (projectId) => (projectId === 'p1' ? [...order] : [])
+    })
+    hold.conns = made.conns
+    tg.stack('p1', { tabId: 'a', with: 'b' })
+    tg.stack('p1', { tabId: 'c', into: tg.groupsOf('p1')[0]!.id })
+    expect(tg.place('p1', { tabId: 'x', at: 'b', edge: 'right' }).ok).toBe(true)
+    expect(tg.place('p1', { tabId: 'y', at: 'x', edge: 'down' }).ok).toBe(true)
+    made.connect('p1')
+    // A pane of the split member: the view joins every pane of that member, never the group's other members.
+    made.conns.select('web:1', 'y')
+    for (const t of ['y', 'b', 'x']) {
+      m.snapshot(t)
+      await later()
+    }
+    expect(m.joined()).toEqual(['y', 'b', 'x'])
+    // y closes (paneCloseOf read before the close, as index.ts does): the view goes to x, which took its space.
+    const pane = tg.paneCloseOf('y')
+    tg.tabClosed('y')
+    order = order.filter((t) => t !== 'y')
+    made.conns.tabClosed('y', { pane })
+    await later()
+    expect(made.conns.follows('p1')['web:1']!.selected).toBe('x')
+    // Ungroup split: the member leaves as its own split; the view showing x goes to the next member, c.
+    const member = membersOf(tg.groupsOf('p1')[0]!).find((n) => !('tab' in n)) as PaneSplit
+    expect(tg.removeMember('p1', member.id).ok).toBe(true)
+    await later()
+    expect(made.conns.follows('p1')['web:1']!.selected).toBe('c')
+  })
+
   it("a Terminal panel tab joins beside the main area's tab and leaves its selection and group queue alone (§13.7)", async () => {
     const m = groupMirror()
     const groups = new Map<string, string[]>([['a', ['a', 'b']], ['b', ['b', 'a']]])
@@ -636,6 +689,102 @@ describe('split groups in a browser view', () => {
     conns.groupsChanged('p1')
     await later()
     expect(m.joined()).toEqual(['b', 'a', 'd', 'c'])
+  })
+
+  it('a selected tab closed with no successor: the view joins the neighbour its page shows (right, else left); a split pane is left to the page', async () => {
+    const m = groupMirror()
+    const open = new Set(['a', 'b', 'c', 'd'])
+    // The main area's order; a Terminal panel tab is never in it.
+    let order = ['a', 'b', 'c', 'd']
+    const { connect, conns } = setup({
+      mirror: m.mirror,
+      hasTab: (projectId, tabId) => projectId === 'p1' && open.has(tabId),
+      joinOrder: (_projectId, tabId) => [tabId],
+      mainOrder: (projectId) => (projectId === 'p1' ? [...order] : [])
+    })
+    connect('p1')
+    connect('p1')
+    conns.select('web:1', 'b')
+    conns.select('web:2', 'a')
+    m.snapshot('b')
+    m.snapshot('a')
+    await later()
+    // b closes (lifecycle `closed` runs while b is still in the order): the view on it joins c; the other is untouched.
+    conns.tabClosed('b')
+    open.delete('b')
+    order = ['a', 'c', 'd']
+    await later()
+    expect(conns.follows('p1')['web:1']!.selected).toBe('c')
+    expect(conns.follows('p1')['web:2']!.selected).toBe('a')
+    expect(m.joined()).toEqual(['b', 'a', 'c'])
+    // The last tab: the one to its left. A neighbour already gone is walked past.
+    conns.select('web:1', 'd')
+    open.delete('c')
+    conns.tabClosed('d')
+    await later()
+    expect(conns.follows('p1')['web:1']!.selected).toBe('a')
+    // A split's pane: the page shows the pane that took its space (TabGroups.paneCloseOf), not a plain neighbour.
+    open.add('c')
+    order = ['a', 'c']
+    conns.select('web:2', 'c')
+    conns.tabClosed('c', { pane: () => ({ pane: true, next: 'a' }) })
+    await later()
+    expect(conns.follows('p1')['web:2']!.selected).toBe('a')
+    // A pane whose replacement is not known (or gone) stays; no plain neighbour either.
+    conns.select('web:2', 'c')
+    conns.tabClosed('c', { pane: () => ({ pane: true }) })
+    await later()
+    expect(conns.follows('p1')['web:2']!.selected).toBe('c')
+    // The window closing (closeProject's `gone`): nobody moves.
+    conns.select('web:2', 'a')
+    conns.tabClosed('a', { gone: true })
+    await later()
+    expect(conns.follows('p1')['web:2']!.selected).toBe('a')
+    // A view a stack successor already moved is not on the closed tab: nothing more happens to it.
+    conns.select('web:1', 'a')
+    conns.groupsChanged('p1', () => new Map([['a', ['c']]]))
+    conns.tabClosed('a')
+    await later()
+    expect(conns.follows('p1')['web:1']!.selected).toBe('c')
+  })
+
+  it('a tab group member that left elsewhere: the view joins the successor main names, and only when it had that member selected', async () => {
+    const m = groupMirror()
+    const shown = new Set(['a', 'b', 'c', 'x'])
+    const { connect, conns } = setup({
+      mirror: m.mirror,
+      hasTab: (projectId, tabId) => projectId === 'p1' && shown.has(tabId),
+      // A tab group's member follows alone (TabGroups.joinOrder).
+      joinOrder: (_projectId, tabId) => [tabId]
+    })
+    connect('p1')
+    connect('p1')
+    conns.select('web:1', 'a')
+    conns.select('web:2', 'x')
+    m.snapshot('a')
+    m.snapshot('x')
+    await later()
+    expect(conns.follows('p1')).toEqual({
+      'web:1': { remote: true, selected: 'a', followed: ['a'] },
+      'web:2': { remote: true, selected: 'x', followed: ['x'] }
+    })
+    // a was closed elsewhere: the view that showed a joins b; the one showing x is untouched; another project's names nothing.
+    conns.groupsChanged('p2', () => new Map([['x', ['c']]]))
+    conns.groupsChanged('p1', () => new Map([['a', ['b', 'c']]]))
+    await later()
+    expect(m.joined()).toEqual(['a', 'x', 'b'])
+    expect(conns.follows('p1')['web:1']!.selected).toBe('b')
+    expect(conns.follows('p1')['web:2']!.selected).toBe('x')
+    // A candidate gone meanwhile is walked past: the next one (a, already followed) is the selection.
+    shown.delete('c')
+    conns.groupsChanged('p1', () => new Map([['b', ['c', 'a']]]))
+    await later()
+    expect(conns.follows('p1')['web:1']!.selected).toBe('a')
+    // None left: the view stays on what it had.
+    conns.groupsChanged('p1', () => new Map([['a', ['c']]]))
+    await later()
+    expect(m.joined()).toEqual(['a', 'x', 'b'])
+    expect(conns.follows('p1')['web:1']!.selected).toBe('a')
   })
 })
 
@@ -680,6 +829,107 @@ describe('guest views', () => {
     })
     return { ...ctx, changes, setAccess: (f: () => GuestAccess) => (access = f) }
   }
+
+  it('a guest walks only the tab group members it may see: one hidden from it is skipped, as its page does', async () => {
+    const joins: string[] = []
+    const visible = new Set(['p1-t1', 'p1-t3'])
+    const guests: ConnectionGuests = {
+      access: (who) =>
+        who === 'owner' ? { kind: 'owner' } : { kind: 'guest', id: 'g1', name: 'Bob', role: 'read', projectId: 'p1', scope: [...visible] },
+      context: (viewId, a) =>
+        guestContext(
+          {
+            guests: { tabVisible: (_g, t) => visible.has(t), pluginVisible: () => false },
+            overlayVisible: () => false,
+            personOf: () => undefined,
+            tabOrder: () => ['p1-t1', 'p1-t2', 'p1-t3'],
+            ownerName: () => 'Alice'
+          },
+          viewId,
+          a
+        ),
+      viewsChanged: () => {}
+    }
+    const { connect, conns } = setup({
+      guests,
+      hasTab: (projectId) => projectId === 'p1',
+      joinOrder: (_projectId, tabId) => [tabId],
+      mirror: {
+        join: (tabId) => {
+          joins.push(tabId)
+          return () => {}
+        }
+      },
+      snapshot: (() => ({
+        tabs: [{ id: 'p1-t1' } as never, { id: 'p1-t2' } as never, { id: 'p1-t3' } as never],
+        layout: { layout: defaultLayout(), panels: [] },
+        overlays: [],
+        closeAsks: [],
+        linkAsks: []
+      })) as never
+    })
+    const ws = connect('p1', GUEST)
+    expect(ws.frames('ready')).toHaveLength(1)
+    conns.select('web:1', 'p1-t1')
+    expect(joins).toEqual(['p1-t1'])
+    // p1-t1 left its group elsewhere; the change is worked out over what this guest sees (its page's projection).
+    const asked: Array<boolean | undefined> = []
+    conns.groupsChanged('p1', (visible) => {
+      asked.push(visible?.('p1-t2'))
+      return new Map([['p1-t1', ['p1-t2', 'p1-t3']]])
+    })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(asked).toEqual([false])
+    expect(joins).toEqual(['p1-t1', 'p1-t3'])
+    expect(conns.follows('p1')['web:1']!.selected).toBe('p1-t3')
+  })
+
+  it('a guest whose selected tab closed with no successor joins the nearest neighbour it may see', () => {
+    const joins: string[] = []
+    const visible = new Set(['p1-t1', 'p1-t3'])
+    const guests: ConnectionGuests = {
+      access: (who) =>
+        who === 'owner' ? { kind: 'owner' } : { kind: 'guest', id: 'g1', name: 'Bob', role: 'read', projectId: 'p1', scope: [...visible] },
+      context: (viewId, a) =>
+        guestContext(
+          {
+            guests: { tabVisible: (_g, t) => visible.has(t), pluginVisible: () => false },
+            overlayVisible: () => false,
+            personOf: () => undefined,
+            tabOrder: () => ['p1-t1', 'p1-t2', 'p1-t3'],
+            ownerName: () => 'Alice'
+          },
+          viewId,
+          a
+        ),
+      viewsChanged: () => {}
+    }
+    const { connect, conns } = setup({
+      guests,
+      hasTab: (projectId) => projectId === 'p1',
+      joinOrder: (_projectId, tabId) => [tabId],
+      mainOrder: () => ['p1-t1', 'p1-t2', 'p1-t3'],
+      mirror: {
+        join: (tabId) => {
+          joins.push(tabId)
+          return () => {}
+        }
+      },
+      snapshot: (() => ({
+        tabs: [{ id: 'p1-t1' } as never, { id: 'p1-t2' } as never, { id: 'p1-t3' } as never],
+        layout: { layout: defaultLayout(), panels: [] },
+        overlays: [],
+        closeAsks: [],
+        linkAsks: []
+      })) as never
+    })
+    connect('p1', GUEST)
+    conns.select('web:1', 'p1-t1')
+    // p1-t2 is its right neighbour, but this guest is not shown it: its page shows p1-t3.
+    conns.tabClosed('p1-t1')
+    expect(joins).toEqual(['p1-t1', 'p1-t3'])
+    expect(conns.follows('p1')['web:1']!.selected).toBe('p1-t3')
+  })
 
   it("binds a guest to its own project: ready is filtered and names the guest; the view's who is the guest", () => {
     const g = guestSetup()

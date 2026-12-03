@@ -23,7 +23,7 @@ import type { FlagPatch, TabFlag } from './tab-flag'
 import type { DeliverHeldAnswer, TabRoom, TabRoomRef } from './tab-room'
 import type { TabToggleCatalog, TabToggleOn } from './tab-toggles'
 import type { RoomRemoveAsk, RoomView } from './room-view'
-import type { GroupRefusalReason, GroupsSnapshot, PaneEdge, PlaceIntent } from './tab-groups'
+import type { GroupRefusalReason, GroupsSnapshot, PaneEdge, PlaceIntent, StackIntent } from './tab-groups'
 import type { DiscussTarget } from './discuss'
 import type { AskPickState, NotesSnapshot, NoteWriteResult } from './overlay-envelope'
 import type { DownloadAccept, DownloadAnswer, DownloadFailed, DownloadOffer, DownloadSettled, DownloadStart } from './downloads'
@@ -1940,8 +1940,17 @@ export interface IpcInvokeMap {
    * groups); `at` plain makes a new group of the two.
    */
   'groups.place': { req: PlaceIntent; res: GroupsReply }
-  /** Move a tab out of its group: a plain tab right after the block (the group may dissolve). */
-  'groups.remove': { req: { tabId: string }; res: GroupsReply }
+  /**
+   * The person's Group ▸: `{ tabId, with }` makes a new tab group (stack) of two plain tabs, where `tabId` stood;
+   * `{ tabId, into }` appends a plain tab to the stack whose group id is `into`. Refused (nothing changes) for a tab
+   * already in a group or split, a split as `into`, a full stack.
+   */
+  'groups.stack': { req: StackIntent; res: GroupsReply }
+  /**
+   * Move a tab out of its group: a plain tab right after the block (the group may dissolve). `member` instead (Ungroup
+   * split): a tab group's split member, by its node id, leaves as its own split group right after the block.
+   */
+  'groups.remove': { req: { tabId: string } | { member: string }; res: GroupsReply }
   /** Ungroup: the members become plain tabs where they are; nothing closes. */
   'groups.dissolve': { req: { groupId: string }; res: GroupsReply }
   /** A divider drag's result, sent once on release: one share per child of split `splitId`. Shared by every view (D1). */
@@ -2643,6 +2652,7 @@ export const INVOKE_CHANNELS = [
   'tabs.panelSelected',
   'groups.get',
   'groups.place',
+  'groups.stack',
   'groups.remove',
   'groups.dissolve',
   'groups.resize',
@@ -3159,6 +3169,8 @@ export const REMOTE_CLASS: Readonly<Record<InvokeChannel | EventChannel, RemoteC
   // web-access browser may rearrange groups).
   'groups.get': 'yes',
   'groups.place': 'yes',
+  // The person's arrangement, like every groups.* write: a browser view may group tabs as the desktop can.
+  'groups.stack': 'yes',
   'groups.remove': 'yes',
   'groups.dissolve': 'yes',
   'groups.resize': 'yes',

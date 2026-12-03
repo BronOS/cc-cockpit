@@ -51,9 +51,10 @@ function setup() {
     lifecycle: { closed: (id) => groups.tabClosed(id) },
     onTabsChanged: (p) => groups.sync(p),
     exitClosed: (projectId, tabId) => {
-      const panes = groups.departedPanes(tabId)
-      if (!panes) return
-      for (const to of selections.exitFocus(projectId, tabId, panes)) sent.push({ ...to, closed: tabId })
+      // As index.ts: a tab group member's candidates are taken in order.
+      const departed = groups.departure(tabId)
+      if (!departed) return
+      for (const to of selections.exitFocus(projectId, tabId, departed.panes, undefined, departed.ordered)) sent.push({ ...to, closed: tabId })
     },
     emit: () => {},
     log: () => {}
@@ -121,6 +122,35 @@ describe('exit focus: the person ended the pane in this view', () => {
     t.type(DESKTOP, b, '\x04')
     t.exit(b)
     expect(t.sent).toEqual([{ viewId: DESKTOP, tabId: a, closed: b }])
+  })
+
+  it('a tab group member: the member the group shows next (its successor), never the view’s most recently used', () => {
+    const t = setup()
+    const [a, b, c, d] = [t.shell(), t.shell(), t.shell(), t.shell()]
+    t.groups.stack(P, { tabId: a, with: b })
+    const gid = t.groups.groupsOf(P)[0]!.id
+    t.groups.stack(P, { tabId: c, into: gid })
+    t.groups.stack(P, { tabId: d, into: gid })
+    // Used a last before b, but the group shows c once b goes: the keys go where the view now looks.
+    t.select(DESKTOP, a)
+    t.select(DESKTOP, b)
+    t.type(DESKTOP, b, '\x04')
+    t.exit(b)
+    expect(t.sent).toEqual([{ viewId: DESKTOP, tabId: c, closed: b }])
+    // The last member: the previous one.
+    t.select(DESKTOP, d)
+    t.type(DESKTOP, d, 'exit\r')
+    t.exit(d)
+    expect(t.sent.at(-1)).toEqual({ viewId: DESKTOP, tabId: c, closed: d })
+  })
+
+  it('a tab group member nobody typed into: keys-off, as a split pane’s', () => {
+    const t = setup()
+    const [a, b] = [t.shell(), t.shell()]
+    t.groups.stack(P, { tabId: a, with: b })
+    t.select(DESKTOP, b)
+    t.exit(b)
+    expect(t.sent).toEqual([])
   })
 })
 

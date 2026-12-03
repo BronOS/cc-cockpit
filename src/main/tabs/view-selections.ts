@@ -141,7 +141,9 @@ export class ViewSelections {
     projectId: string,
     closedTabId: string,
     panes: readonly string[],
-    guestSees?: (viewId: ViewId, tabId: string) => boolean
+    guestSees?: (viewId: ViewId, tabId: string) => boolean,
+    ordered = false,
+    fallback?: readonly string[]
   ): Array<{ viewId: ViewId; tabId: string }> {
     const out: Array<{ viewId: ViewId; tabId: string }> = []
     if (panes.length === 0) return out
@@ -152,9 +154,18 @@ export class ViewSelections {
       if (typed?.tabId !== closedTabId || now - typed.at > EXIT_FOCUS_TYPED_MS || now < typed.at) continue
       // A guest's view is handed only a pane it sees (design-guests §7): never a hidden member's id. With no
       // way to ask (`guestSees` absent) it is left keys-off, as every other view of the close is.
-      const own = sel.guest === true ? (guestSees ? panes.filter((t) => guestSees(viewId, t)) : []) : panes
+      let own = sel.guest === true ? (guestSees ? panes.filter((t) => guestSees(viewId, t)) : []) : panes
+      let first = ordered
+      // A pane of a tab group's split member whose other panes this guest cannot see: on its page the member is a tab,
+      // so the group's rule applies there: the first of the other members' panes it sees (`fallback`, the page's walk).
+      if (own.length === 0 && sel.guest === true && guestSees && fallback) {
+        own = fallback.filter((t) => guestSees(viewId, t))
+        first = true
+      }
       if (own.length === 0) continue
-      const tabId = (this.recent.get(viewId) ?? []).find((t) => own.includes(t)) ?? own[0]!
+      // `ordered` (a tab group's member): the first it may see, the member its page now shows (the page's walk over what
+      // it sees); a split's: the view's most recently used pane.
+      const tabId = first ? own[0]! : ((this.recent.get(viewId) ?? []).find((t) => own.includes(t)) ?? own[0]!)
       out.push({ viewId, tabId })
     }
     return out

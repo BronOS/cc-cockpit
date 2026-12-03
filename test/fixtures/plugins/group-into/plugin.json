@@ -1,0 +1,35 @@
+{
+  "id": "test.groupinto",
+  "name": "Group into",
+  "version": "1.0.0",
+  "api": 1,
+  "main": "host.js",
+  "contributes": {
+    "commands": [
+      {
+        "id": "open-shell",
+        "title": "Group into: open a shell into the anchor’s tab group, focus: true"
+      },
+      {
+        "id": "open-command",
+        "title": "Group into: open a command tab into the anchor’s tab group"
+      },
+      {
+        "id": "open-many",
+        "title": "Group into: open shells into the anchor’s tab group back to back"
+      },
+      {
+        "id": "open-with-beside",
+        "title": "Group into: into and beside together (refused)"
+      },
+      {
+        "id": "open-unknown",
+        "title": "Group into: into a tab id that does not exist"
+      },
+      {
+        "id": "open-beside-member",
+        "title": "Group into: beside the anchor, which is a tab group member"
+      }
+    ]
+  }
+}

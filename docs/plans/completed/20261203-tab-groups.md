@@ -117,19 +117,19 @@ External review: auto
 - Modify: `src/shared/tab-groups.ts`
 - Modify: `test/unit/tab-groups.test.ts`
 
-- [ ] add `kind?: 'stack'` to `TabGroup`, `maxStack: 16` to `GroupCaps`/`GROUP_CAPS` (kept by `sanitizeCaps`), and an
+- [x] add `kind?: 'stack'` to `TabGroup`, `maxStack: 16` to `GroupCaps`/`GROUP_CAPS` (kept by `sanitizeCaps`), and an
       `isStack(group)` helper
-- [ ] `canonGroup`: keep `kind` only when `'stack'`; for a stack flatten to one `row` of leaves in reading order, cap at
+- [x] `canonGroup`: keep `kind` only when `'stack'`; for a stack flatten to one `row` of leaves in reading order, cap at
       `maxStack`, even the sizes; `normalizeWith` passes `maxStack` as a stack's leaf limit and `maxPanes` for a split
-- [ ] `projectGroups` and `rename` keep `kind`; a stack a guest sees with one member left is dropped as for a split
-- [ ] pure helpers for main: `stackWith(groups, tabId, other)` and `stackJoin(groups, tabId, groupId)` returning the new
+- [x] `projectGroups` and `rename` keep `kind`; a stack a guest sees with one member left is dropped as for a split
+- [x] pure helpers for main: `stackWith(groups, tabId, other)` and `stackJoin(groups, tabId, groupId)` returning the new
       groups or a refusal; new `GroupRefusalReason`s `grouped`, `not-a-stack`, `full`, `in-stack`; `removeLeaf` on a
       stack keeps it flat and dissolves at one member
-- [ ] tests: `kind` round-trips through `canonGroup`, `normalizeGroups` and `restoreGroups`; absent and unknown `kind`
+- [x] tests: `kind` round-trips through `canonGroup`, `normalizeGroups` and `restoreGroups`; absent and unknown `kind`
       read as split; a nested stack flattens; 9, 16 and 17 members (17 clamps to 16, 9-16 survive normalize and
       restore); `projectGroups` keeps `kind`; `stackWith`/`stackJoin` success, member order and every refusal; closing
       down to one member dissolves
-- [ ] run tests - must pass before next task
+- [x] run tests - must pass before next task
 
 ### Task 2: Main: `groups.stack`, place, createBeside, resize and joinOrder for stacks [model: opus]
 
@@ -140,19 +140,19 @@ External review: auto
 - Modify: the router's `groups.*` handlers and `refusalText`
 - Modify: `test/unit/tab-groups-service.test.ts`, `test/unit/view-terminals-groups.test.ts`, `test/unit/ipc-router.test.ts`
 
-- [ ] `TabGroups.stack(projectId, intent)`: ids looked up in the project (unknown and foreign one refusal), pane kind and
+- [x] `TabGroups.stack(projectId, intent)`: ids looked up in the project (unknown and foreign one refusal), pane kind and
       docked checks, one snapshot, the order rewritten through `contiguousOrder` like `place`
-- [ ] the person's `place` and `createBeside` with a stack member take it out of its stack in the same `atomic` step;
+- [x] the person's `place` and `createBeside` with a stack member take it out of its stack in the same `atomic` step;
       with `plugin` they refuse `in-stack`; `resize` refuses a stack
-- [ ] geometry checks and their bookkeeping (`panesFit`, `moved`, `placeIn`, `Seen`) skip stacks and clear an
+- [x] geometry checks and their bookkeeping (`panesFit`, `moved`, `placeIn`, `Seen`) skip stacks and clear an
       ex-member's entry; `joinOrder` returns `[tabId]` for a stack member
-- [ ] channel `groups.stack` in `ipc.ts` with `REMOTE_CLASS` `yes` and `GUEST_CLASS` `no` (typecheck enforces the rows),
+- [x] channel `groups.stack` in `ipc.ts` with `REMOTE_CLASS` `yes` and `GUEST_CLASS` `no` (typecheck enforces the rows),
       its router handler and wiring like `groups.place`
-- [ ] tests: `stack` with and into, member order, every refusal (unknown, foreign project, docked, already grouped, into
+- [x] tests: `stack` with and into, member order, every refusal (unknown, foreign project, docked, already grouped, into
       a split, full); a 12-member stack survives `sync`; the person's `place`/`createBeside` out of a stack vs a plugin's
       `in-stack`; `resize` of a stack refused; `joinOrder` for a stack; a guest's and the router's `groups.stack`;
       restore round-trips a stack
-- [ ] run tests - must pass before next task
+- [x] run tests - must pass before next task
 
 ### Task 3: Renderer state and pane code: what a stack shows [model: opus]
 
@@ -162,19 +162,19 @@ External review: auto
 - Modify: `src/renderer/tabs/tab-switcher.ts`, `src/renderer/tabs/TabSwitcher.tsx`, `src/renderer/tabs/panel-keys.ts`
 - Modify: `test/unit/tabs-store-groups.test.ts`, `test/unit/tab-switcher.test.ts`, `test/unit/pane-commands.test.ts`
 
-- [ ] `paneView` for a stack: no `group`, a separate `stack` field, `visible: [shown]` (the active tab when a member,
+- [x] `paneView` for a stack: no `group`, a separate `stack` field, `visible: [shown]` (the active tab when a member,
       else `lastFocus`, else the first); so SplitArea draws it full-size with no header and `pane.zoom`, `pane.equalize`,
       `pane.focus*` and `tab.inGroup.*` treat it as a plain tab
-- [ ] the shown member closing or leaving: its successor is selected and reported (`tabs.selected`) like a plain tab's,
+- [x] the shown member closing or leaving: its successor is selected and reported (`tabs.selected`) like a plain tab's,
       not keys-off as a split's, so a browser view joins it; the `selected` reducer's unzoom skips stacks
-- [ ] `pickTab`/`takeOnSelect` size only the shown member; `splitFits`/`paneSize` treat a stack member as plain; pane-mode
+- [x] `pickTab`/`takeOnSelect` size only the shown member; `splitFits`/`paneSize` treat a stack member as plain; pane-mode
       drag offers no drop zones over a stack's body
-- [ ] Ctrl+Tab entries carry a group hint (`❐ in group "<name>"`, `◫ in split`); Cmd/Ctrl+1…9 index strip entries (a
+- [x] Ctrl+Tab entries carry a group hint (`❐ in group "<name>"`, `◫ in split`); Cmd/Ctrl+1…9 index strip entries (a
       group or split is one, selecting its `lastFocus` member)
-- [ ] tests: `paneView` for a stack (active member, `lastFocus`, after a member closes); the successor selected and not
+- [x] tests: `paneView` for a stack (active member, `lastFocus`, after a member closes); the successor selected and not
       keys-off; pane commands on a stack member act as on a plain tab; switcher hints; Cmd+N over strip entries; a
       split's behaviour unchanged
-- [ ] run tests - must pass before next task
+- [x] run tests - must pass before next task
 
 ### Task 4: Strip model and drawing: one tab per group or split [model: opus]
 
@@ -183,16 +183,16 @@ External review: auto
 - Modify: `src/renderer/tabs/TabBar.tsx` (and its stylesheet)
 - Create or modify: `test/unit/strip-groups.test.ts`, `test/unit/tab-drag.test.ts`
 
-- [ ] `stripRuns` gives one entry per group; `stripTabWords` (replacing `handleWords`) builds glyph, label, count, the
+- [x] `stripRuns` gives one entry per group; `stripTabWords` (replacing `handleWords`) builds glyph, label, count, the
       alert mark (waiting / needs-permission only) and accessible description for both kinds
-- [ ] a pure `orderIndexOf(stripIndex, entries)` (beside `fullIndexOf`) maps a strip drop position to the tab-order index
+- [x] a pure `orderIndexOf(stripIndex, entries)` (beside `fullIndexOf`) maps a strip drop position to the tab-order index
       `tabs.reorder` takes; `dropIndex`, `dropMarker`, `from` and `onMoveGroup`'s `first` use it
-- [ ] TabBar draws a group or split as one tab element carrying the current member's `data-tab-id` and its marks (as
+- [x] TabBar draws a group or split as one tab element carrying the current member's `data-tab-id` and its marks (as
       Technical Details): ❐/◫ glyph, status dot, label, `▾ n` button with `!`, ✕; the bracketed segment, the handle and
       `leftSegment`'s drag-out go
-- [ ] tests: `stripRuns` and `stripTabWords` for stacks and splits (label with ` · shown`, the ` + ` join, alert rules
+- [x] tests: `stripRuns` and `stripTabWords` for stacks and splits (label with ` · shown`, the ` + ` join, alert rules
       and words); `orderIndexOf` with groups before, after and between plain tabs (the `[G(a,b,c), X, Y, Z]` case)
-- [ ] run tests - must pass before next task
+- [x] run tests - must pass before next task
 
 ### Task 5: Strip: the ▾ list, block drag and overflow [model: opus]
 
@@ -200,15 +200,15 @@ External review: auto
 - Modify: `src/renderer/tabs/TabBar.tsx`, `src/renderer/tabs/TabsPane.tsx`, `src/renderer/tabs/tab-overflow.ts`
 - Modify: unit tests for any pure part (create `test/unit/member-list.test.ts` for the rows' model)
 
-- [ ] the ▾ list: header, one row per member (status mark, name, status in words, its marks: flag, dirty, unseen, held
+- [x] the ▾ list: header, one row per member (status mark, name, status in words, its marks: flag, dirty, unseen, held
       room badge; `· shown` / `· focused`; a ✕ closing that member with the usual one-tab confirm), then the group items
       (wired in Task 6)
-- [ ] dragging a group or split tab moves the block (`tabs.reorder` with `block`, through `orderIndexOf`); no pane-mode
+- [x] dragging a group or split tab moves the block (`tabs.reorder` with `block`, through `orderIndexOf`); no pane-mode
       drag for it
-- [ ] the overflow "all tabs" list shows strip entries with members indented; reveal of a hidden member reveals its
+- [x] the overflow "all tabs" list shows strip entries with members indented; reveal of a hidden member reveals its
       group's tab
-- [ ] tests: the rows' model (marks, current member, statuses); overflow entries with members indented; block drag index
-- [ ] run tests - must pass before next task
+- [x] tests: the rows' model (marks, current member, statuses); overflow entries with members indented; block drag index
+- [x] run tests - must pass before next task
 
 ### Task 6: Menus: Group ▸, Ungroup, group items and Split ▸ [model: opus]
 
@@ -216,17 +216,17 @@ External review: auto
 - Modify: `src/renderer/tabs/TabBar.tsx`, `src/renderer/tabs/TabsPane.tsx`
 - Create: `test/unit/tab-menu.test.ts` (a pure items builder the menu renders from)
 
-- [ ] right-click on a group or split tab opens the shown or focused member's own tab menu (Ungroup in place of
+- [x] right-click on a group or split tab opens the shown or focused member's own tab menu (Ungroup in place of
       Group ▸), followed by a Group section: Rename group…, Equalize (split), Ungroup all, Close all (n tabs)…
-- [ ] Group ▸ on a plain pane-kind tab: "Add to group" lists stacks, "New group with" lists other plain tabs; calls
+- [x] Group ▸ on a plain pane-kind tab: "Add to group" lists stacks, "New group with" lists other plain tabs; calls
       `groups.stack`. Not shown to guests
-- [ ] Ungroup on a member calls `groups.remove` (replaces "Move out of group"); Ungroup all calls `groups.dissolve`
-- [ ] one Split ▸ submenu: New tab → right / below, then each other tab (stack members left out) → right / below;
+- [x] Ungroup on a member calls `groups.remove` (replaces "Move out of group"); Ungroup all calls `groups.dissolve`
+- [x] one Split ▸ submenu: New tab → right / below, then each other tab (stack members left out) → right / below;
       replaces Split right, Split down and Show beside ▸ (their chords and palette commands stay; on a stack member they
       take it out of its group, Task 2)
-- [ ] tests: the items for a plain tab, a stack member, a split member, a read and a write guest; Split ▸'s list leaves
+- [x] tests: the items for a plain tab, a stack member, a split member, a read and a write guest; Split ▸'s list leaves
       stack members out
-- [ ] run tests - must pass before next task
+- [x] run tests - must pass before next task
 
 ### Task 7: Close confirm for a whole group [model: sonnet]
 
@@ -235,13 +235,13 @@ External review: auto
 - Modify: `src/renderer/tabs/TabsPane.tsx` (`closeGroup`, :862-866 and :875, where "ask only when running" lives)
 - Modify: `test/unit/close-confirm.test.ts`
 
-- [ ] a group or split close always asks, with no "don't ask again": title `Close the group "<name>" and its n tabs?` /
+- [x] a group or split close always asks, with no "don't ask again": title `Close the group "<name>" and its n tabs?` /
       `Close the split and its n tabs?`, every member with its status, a warning naming busy members, button
       `Close n tabs`; unsaved page members still ask as today
-- [ ] the strip tab's ✕ and Close all both go through it (`closeGroup`)
-- [ ] tests: wording for both kinds, the busy warning, no "don't ask again", an unsaved page member,
+- [x] the strip tab's ✕ and Close all both go through it (`closeGroup`)
+- [x] tests: wording for both kinds, the busy warning, no "don't ask again", an unsaved page member,
       `groupCloseTargets` unchanged
-- [ ] run tests - must pass before next task
+- [x] run tests - must pass before next task
 
 ### Task 8: Plugins: `into` on `ctx.sessions.open*` and `ctx.rooms.open` [model: opus]
 
@@ -254,17 +254,17 @@ External review: auto
 - Modify: `test/unit/host-api.test.ts`, `test/unit/tab-groups-service.test.ts`, `test/unit/no-plugin-group-edits.test.ts`,
   the host ctx tests for `besideOf`
 
-- [ ] `OpenBeside.into?: string` with its doc comment (G9 wording); `besideOf` (renamed if useful) validates and forwards
+- [x] `OpenBeside.into?: string` with its doc comment (G9 wording); `besideOf` (renamed if useful) validates and forwards
       `into`, refusing `into` with `beside` or `side` before the open budget
-- [ ] `openClaude`, `roomsOpen` and every `placement` caller carry `into`; `placement` checks the anchor as for `beside`
-- [ ] `TabGroups.createInto(..., { plugin: true })`: anchor plain → new stack; in a stack → appended; in a split, full
+- [x] `openClaude`, `roomsOpen` and every `placement` caller carry `into`; `placement` checks the anchor as for `beside`
+- [x] `TabGroups.createInto(..., { plugin: true })`: anchor plain → new stack; in a stack → appended; in a split, full
       or gone → `placed: false`; a placed `into` selects nothing in any view, `focus: true` included
-- [ ] `beside` with a stack member as anchor → `placed: false`
-- [ ] guide text for `into` (drift tests), `cp src/sdk/types.ts examples/plugin/sdk/types.ts`, `npm run build:example`
-- [ ] tests: `besideOf` with `into`; placement checks; every `placed: false` case; `focus: true` with `into` selects
+- [x] `beside` with a stack member as anchor → `placed: false`
+- [x] guide text for `into` (drift tests), `cp src/sdk/types.ts examples/plugin/sdk/types.ts`, `npm run build:example`
+- [x] tests: `besideOf` with `into`; placement checks; every `placed: false` case; `focus: true` with `into` selects
       nothing; `rooms.open` with `into`; `no-plugin-group-edits`: `stack` added to `FORBIDDEN` (:26) and `createInto`
       pinned to `{ plugin: true }` (:53-55)
-- [ ] run tests - must pass before next task
+- [x] run tests - must pass before next task
 
 ### Task 9: e2e: tab groups, and the existing specs on the new strip [model: sonnet]
 
@@ -274,31 +274,31 @@ External review: auto
 - Modify: the split and editor-split specs, `split-restore`, `split-resize`, `qa-guest-control`, `reviewer-annotate`,
   `web-upload`, `web-access-plugins`, `qa-terminal-panel` where they use the segment, handle or old menu items
 
-- [ ] update the helpers, SELECTORS.md and the specs above to the one-tab strip, the ▾ list and Split ▸
-- [ ] new spec: Group ▸ makes a group (the strip loses a tab); ▾ and Ctrl+Tab switch the shown member; Ungroup puts it
+- [x] update the helpers, SELECTORS.md and the specs above to the one-tab strip, the ▾ list and Split ▸
+- [x] new spec: Group ▸ makes a group (the strip loses a tab); ▾ and Ctrl+Tab switch the shown member; Ungroup puts it
       right after; Close all asks once and closes every member; a split is one strip tab whose ▾ moves focus; the `!`
       for a hidden member needing permission; dragging a plain tab between two others past a group lands where dropped
-- [ ] a browser view (`openBrowser`) joins only a stack's shown member, and joins the successor when the shown member
+- [x] a browser view (`openBrowser`) joins only a stack's shown member, and joins the successor when the shown member
       closes; a plugin's `into` opens hidden and unfocused, `focus: true` included
-- [ ] run `npm run test:e2e` for these specs - must pass before next task
+- [x] run `npm run test:e2e` for these specs - must pass before next task
 
 ### Task 10: Verify acceptance criteria [model: sonnet]
-- [ ] check every decision G1-G14 against the running dev app
-- [ ] screenshots of the strip, the ▾ list, the menus and the close dialog compared side by side with
+- [x] check every decision G1-G14 against the running dev app
+- [x] screenshots of the strip, the ▾ list, the menus and the close dialog compared side by side with
       `docs/mockups/tab-groups/index.html`; each difference is either a design §9 departure or fixed
-- [ ] edge cases: a group of one after closes, restore with stacks, a guest seeing one member of a stack, 16 members
-- [ ] run full test suite: `npm test`, `npm run test:plugins`, `npm run typecheck`, `npm run lint`
-- [ ] run e2e tests: `npm run test:e2e`
-- [ ] coverage of the new code with `npm run test:coverage`
+- [x] edge cases: a group of one after closes, restore with stacks, a guest seeing one member of a stack, 16 members
+- [x] run full test suite: `npm test`, `npm run test:plugins`, `npm run typecheck`, `npm run lint`
+- [x] run e2e tests: `npm run test:e2e`
+- [x] coverage of the new code with `npm run test:coverage`
 
 ### Task 11: [Final] Update documentation [model: sonnet]
-- [ ] `docs/features.md`: the Split view section (one strip tab, ▾, Split ▸, Ungroup), a new Tab groups entry, the
+- [x] `docs/features.md`: the Split view section (one strip tab, ▾, Split ▸, Ungroup), a new Tab groups entry, the
       plugin `into` option
-- [ ] `docs/design.md` §3 "Split groups": point at `design-tab-groups.md` for the strip and stacks; mark the design doc
+- [x] `docs/design.md` §3 "Split groups": point at `design-tab-groups.md` for the strip and stacks; mark the design doc
       "implemented" with an as-built note for what moved (the review's changes: no auto-name, the successor rule, no
       drop zones over a stack)
-- [ ] CLAUDE.md state line for tab groups; delete `docs/backlog/one-tab-groups.md` (superseded)
-- [ ] move this plan to `docs/plans/completed/`
+- [x] CLAUDE.md state line for tab groups; delete `docs/backlog/one-tab-groups.md` (superseded)
+- [x] move this plan to `docs/plans/completed/`
 
 ## Post-Completion
 *Items requiring manual intervention or external systems - no checkboxes, informational only*

@@ -735,15 +735,33 @@ export type SendResult = { readonly delivered: true } | { readonly queued: true;
  * pane would get under 20x5 cells (a page anchor's size is not known to the app, so a small page pane
  * is split anyway). `focus: true` shows the anchor's group in
  * the window the call came from; the new pane is never focused (it must not catch the person's keys).
- * An older app ignores both and answers without `placed`.
+ * An older app ignores both and answers without `placed`. A tab group's member is no anchor for `beside`
+ * (`placed: false`): a plugin never takes a tab out of its group.
+ *
+ * `into` (instead of `beside` and `side`, never with them): the new tab joins the tab group of that tab of this
+ * window (one strip tab showing one member at a time), as its last member, or makes a new group of the two when
+ * that tab is plain. It is never shown or focused, `focus: true` included: every view keeps showing what it showed,
+ * and the person switches to it from the group's list or with Ctrl+Tab. The open still succeeds as an ordinary tab
+ * (`placed: false`, and `focus: true` then selects it as usual) when that tab closed meanwhile, is in a split or in
+ * the Terminal panel, or its group already has 16 members. An unknown id and a tab of another window reject before
+ * the open counts against the 5 a minute, as for `beside`. An older app ignores `into` and answers without
+ * `placed`, which tells the two apart (fall back to `beside` there if the tabs belong together).
+ *
+ * `groupName` (only with `into`): the name the tab group gets when this open makes it, from a plain anchor (a
+ * team's name for its lead and members). It never renames a group that exists, and an open left plain ignores it; the
+ * person can rename the group later. Trimmed, 1-60 characters, the rule of the person's Rename group… (and of tab
+ * names): no control characters, bidi marks or overrides, line or paragraph separators, zero-width space, word joiner, invisible operators or byte order mark (other format characters, such as the joiners in emoji, are allowed). A bad name, or one without
+ * `into`, rejects before the open counts. An older app ignores it.
  */
 export interface OpenBeside {
   beside?: string
   side?: 'right' | 'down'
+  into?: string
+  groupName?: string
 }
 
 /**
- * What an open answers: `placed` is set only when `beside` was given (and the app knows it). `env`: the
+ * What an open answers: `placed` is set only when `beside` or `into` was given (and the app knows it). `env`: the
  * names of the variables the tab was started with, set only when `ctx.sessions.open` / `ctx.rooms.open`
  * was given an `env` and applied it; an older app ignores `env` and answers without it.
  */

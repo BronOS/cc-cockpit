@@ -540,7 +540,30 @@ Not in server mode: the sink is not wired and `ctx.serverMode` tells the plugin 
 side by side as a *group*: a tree of panes (`shared/tab-groups.ts`: N-ary, same-direction splits
 flattened, sizes as shares with a 10% minimum, a group always ≥ 2 panes; caps 8 panes, depth 4, 32
 groups per project). Every pane is still its own tab with its dot, status, flag and session rules; a
-plain tab has no group, and a project without groups behaves as before.
+plain tab has no group, and a project without groups behaves as before. A group is one of two kinds
+(`TabGroup.kind`; design and decisions in `design-tab-groups.md`): a *split* (no `kind`, the panes side by side,
+everything below) or a *tab group* (`kind: 'stack'`, one member shown at a time).
+- *Tab groups (stacks).* Its root is one row of members with equal shares: a tab, or a *split member* (a pane subtree
+  drawn with the split rules when shown, canonicalised as a split from its own root; `membersOf`, `memberOf`;
+  design-tab-groups.md §12). Cap `GROUP_CAPS.maxStack` 16 tabs (each pane counts one), 8 panes per split member, each
+  kind normalized with its own cap; both kinds count toward the 32. An absent or unknown
+  `kind` reads as a split, so records saved before need no migration, and an older app reads a stack as a split clamped
+  at 8. A tab is in one group of either kind at most. `groups.stack` (`with`: a new tab group of the two where
+  `tabId` stood; `into`: appended to that group; `group` instead of `tabId`: a whole split as one member) makes and
+  joins them (`stackWith`, `stackJoin`, `stackSplit`); `groups.remove { member }` takes a split member out as its own
+  split right after the block (`removeMember`), and Ungroup all keeps split members as splits. The person's split or
+  placement naming a member as anchor keeps it in the group (a tab member becomes a split member in place; a pane of a
+  split member places inside it), and a plugin's is refused (`in-stack`). `resize` refuses a stack's own row only. Which member a view shows is per view and is its
+  selected tab, like a split's focused pane. When the shown member leaves its stack the view shows
+  `stackSuccessor` (next member, else previous, else the tab a dissolve left; a split member is named by its first open
+  pane, and a pane leaving a split member that stays follows the split rule inside it), decided by the snapshot's shape alone,
+  in the page (`selectionAfterSnapshot`) and in main (`successorsOf` in `TabGroups`, handed to `groupsChanged`) alike:
+  the stack still there, or the tab gone (closed, or moved to the Terminal panel), gives the successor; the stack gone
+  with the tab still open in the main area keeps the tab. A member closed or docked meanwhile is walked past, and so is
+  one the view may not see (a guest's).
+  The view's own close, Ungroup or move to the Terminal panel shows it with the keys; anything done elsewhere shows it
+  keys off. A member's exit typed in the view (the exception under *Focus*) hands the keys to that successor alone
+  (`departedPanes`), never to the view's most recently used member.
 - *Every kind is a pane.* `isPaneKind` (`shared/tab-groups.ts`: `claude`, `shell`, `command`, `page`) is the one rule.
   `not-a-pane` stays in `TabGroups` for the next kind that is not one, and a loaded group naming such a tab loses
   that leaf. A page pane draws a header and an empty body; its frame lives in the fixed layer outside the React
@@ -555,7 +578,7 @@ plain tab has no group, and a project without groups behaves as before.
   (`tabs.selected`, unchanged); zoom is per view and never saved; divider sizes are shared by every
   view (D1).
 - *Channels.* Edits are small intents naming ids, never a whole tree: `groups.place` (drag to an edge,
-  Show beside, move between groups), `groups.remove`, `groups.dissolve`, `groups.resize` (once, on
+  Split ▸ with another tab, move between groups), `groups.stack` (Group ▸), `groups.remove` (Ungroup), `groups.dissolve`, `groups.resize` (once, on
   drag release), `groups.rename`, `groups.get`; `tabs.create` with `beside` creates and places in one
   step (a refused placement leaves the tab plain); `tabs.reorder` with `block` moves a whole group,
   and a member's plain reorder is a no-op only at its own position or strictly between two of its
@@ -578,7 +601,14 @@ plain tab has no group, and a project without groups behaves as before.
   (`ViewTerminals.selectGroup`, the list from main's groups): the selected one first, the others one
   at a time, each after the previous snapshot went out and the socket drained below 1 MiB; a group
   gaining a member joins it for every view showing that group. A reselect (every `groups.changed`
-  re-runs it) replaces the queue but never forgets a join whose snapshot is still out (D23 R4).
+  re-runs it) replaces the queue but never forgets a join whose snapshot is still out (D23 R4). A tab group's tab member
+  joins alone (`joinOrder` is `[tabId]`), a pane of a split member with that member's panes: a view streams only the
+  member it shows. When that member leaves its stack
+  elsewhere, main joins the successor for that view from its own record of the view's selection (`WebConnection`
+  walks the candidates `groupsChanged` carries and takes the first that view may see), so stream and page agree with
+  no message from the page. A view whose selected tab closes with no such successor (a plain tab, or the last tab of a
+  group closed by Close all) joins the tab its page slides in: the nearest main-area tab to the right, else the left,
+  among those it may see (`WebConnection.terminalClosed`); a split's pane is left to the page.
 - *Plugins.* `ctx.sessions.open` / `openShell` / `openCommand` take `beside` (a tab of the host's own
   window, looked up in host-api before the open budget is spent; unknown and foreign are one error) and
   `side` (`right` or `down`); only the new tab is placed (`TabGroups.createBeside` with `plugin` and
@@ -611,7 +641,13 @@ plain tab has no group, and a project without groups behaves as before.
   only with no size in the group is nothing checked. Never from a tab outside the group: it may be hidden,
   and a hidden tab keeps its size after the window is resized. The person's own splits
   keep halving the pane they split: they act on that one pane and must not undo the sizes they dragged
-  the siblings to, while a plugin cannot drag at all, so its stack would otherwise only shrink. No other plugin path reaches groups: host-api has no place,
+  the siblings to, while a plugin cannot drag at all, so its stack would otherwise only shrink. The same three opens
+  and `ctx.rooms.open` take `into` instead (never with `beside` or `side`; the anchor checked the same way, before the
+  open budget): `TabGroups.createInto` with `plugin` appends the new tab to the anchor's tab group, or makes a tab group
+  of a plain anchor and the new tab, and opens it plain (`placed: false`) when the anchor is gone, in a split, docked
+  in the Terminal panel or its group full. A placed `into` is never shown or selected in any view, `focus: true`
+  included (`pluginFocus` returns nothing for it); `beside` naming a stack member opens plain. No other plugin path
+  reaches groups: host-api has no place, stack,
   remove, resize, reorder, dissolve or rename, and neither it nor the plugin host imports the groups
   or names a `groups.*` channel (`no-plugin-group-edits.test.ts`). `SessionInfo` has no group (D11),
   and there is no `ccc` command.
@@ -639,11 +675,18 @@ plain tab has no group, and a project without groups behaves as before.
   out, zoom, resize, move) do nothing, and a `tabs.select` from main naming a pane the view shows is
   ignored (main's view of the selection is stale then). A pane hidden by zoom never takes the keys
   or the size.
-- *Strip.* A group is a bracketed segment of its members with a handle; every member keeps its own
-  tab with its dot, tint, flag and label, zoomed or not, so a member that needs permission or waits
-  for input always shows in the strip (the handle's description also names every asking member in
-  words). The group's name (`checkSessionName`: no control or bidi characters) is shown only as text
-  in the handle, capped in width, never in place of a member's label, dot or tint.
+- *Strip.* A group or split is one strip tab (`stripRuns` gives one entry per group; `renderer/tabs/strip-groups.ts`
+  `stripTabWords`) standing for its current member (the shown one of a tab group, the focused pane of a split): its
+  `data-tab-id`, its marks (a split's tab has no status dot), its kind mark (❐, ◫), its label (`groupLabel`: the name,
+  else a stack's first member's title or a split's titles joined) and a ▾ n member list (`member-list.ts`) with every
+  member's own marks, a ✕ per member, Ungroup and the group items (Rename, Equalize for a split, Ungroup all, Close
+  all). The ▾ carries a `!` while a member this view does not show needs permission (a stack's hidden members, a
+  split's members while it is not the active strip tab, a zoomed split's hidden panes; waiting does not count), named in
+  words in its description. The group's name (`checkSessionName`: no control or bidi characters) is shown only as
+  text, capped in width, never in place of a member's label, dot or tint. Closing a group's tab asks once, always,
+  listing every member (`close-confirm.ts`). Cmd+N count strip entries; the tab switcher lists every member with a
+  hint. The tab menu's Split ▸ (a new tab, or another tab outside a stack, right of or below this one) and Group ▸ (a
+  plain tab) or Ungroup (a member) are `tab-menu.ts`'s.
 - *A plugin's pane is never focused (D4).* A tab a plugin placed beside another is never sent a
   `tabs.select`, so a plugin cannot move the person's keystrokes into a pane they did not pick (a
   Claude tab waiting for input, a command it chose). With `focus: true`, main selects the anchor

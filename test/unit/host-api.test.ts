@@ -45,7 +45,7 @@ import {
 import { TabGroups } from '../../src/main/tabs/tab-groups'
 import type { PluginPlacement } from '../../src/main/plugins/host-api'
 import { createReplySink } from '../../src/main/sessions/reply-sink'
-import { leavesOf } from '../../src/shared/tab-groups'
+import { leavesOf, membersOf } from '../../src/shared/tab-groups'
 import { newEntry } from '../../src/main/sessions/status-reducer'
 import { RATE_LIMITS_EVENT_INTERVAL_MS, RateLimitsStore } from '../../src/main/sessions/rate-limits-store'
 import { MAX_TEXT_CHARS, PASTE_END, PASTE_START } from '../../src/main/sessions/send-gate'
@@ -2987,11 +2987,14 @@ describe('beside (split groups, D4 D6 D7)', () => {
       (create: (projectId: string, options: Record<string, unknown>) => TabInfo) =>
       async (projectId: string, options: object, windowId: number, focus?: boolean, place?: PluginPlacement) => {
         places.push(place)
-        const beside = place === undefined ? undefined : { tabId: place.beside, edge: place.side }
-        const { tab, placed } = groups.createBeside(projectId, beside, () => create(projectId, options as Record<string, unknown>), {
-          plugin: true,
-          pluginId: place?.pluginId
-        })
+        const make = (): TabInfo => create(projectId, options as Record<string, unknown>)
+        const { tab, placed } =
+          place !== undefined && 'into' in place
+            ? groups.createInto(projectId, place.into, make, { plugin: true, pluginId: place.pluginId, groupName: place.groupName })
+            : groups.createBeside(projectId, place === undefined ? undefined : { tabId: place.beside, edge: place.side }, make, {
+                plugin: true,
+                pluginId: place?.pluginId
+              })
         announced.push({ projectId, tab, windowId, ...(focus ? { focus } : {}) })
         return { ...tab, placed }
       }
@@ -3017,7 +3020,7 @@ describe('beside (split groups, D4 D6 D7)', () => {
     }
     expect(down.placed).toBe(true)
     expect(members(A)).toEqual([[anchor.id, right.tabId, down.tabId]])
-    expect(places.map((p) => p && { beside: p.beside, side: p.side })).toEqual([
+    expect(places.map((p) => p && 'beside' in p && { beside: p.beside, side: p.side })).toEqual([
       { beside: anchor.id, side: 'right' },
       { beside: right.tabId, side: 'down' }
     ])
@@ -3128,9 +3131,148 @@ describe('beside (split groups, D4 D6 D7)', () => {
     const anchor = tabs.create(A, { kind: 'shell' })
     await api.handlers['sessions.openShell']!({ pluginId: 'a.one', beside: anchor.id, focus: true }, { view: 'web:1' })
     await api.handlers['sessions.openShell']!({ pluginId: 'a.one', beside: anchor.id, focus: true }, { view: 'web:2' })
-    expect(places.map((p) => p?.view)).toEqual(['web:1', undefined])
+    expect(places.map((p) => (p && 'view' in p ? p.view : undefined))).toEqual(['web:1', undefined])
     expect(announced.slice(-2).map((a) => a.focus)).toEqual([true, true])
   })
+
+  describe('into (tab groups)', () => {
+    const stacks = (projectId: string): Array<{ kind?: string; members: string[] }> =>
+      groups.groupsOf(projectId).map((g) => ({ ...(g.kind ? { kind: g.kind } : {}), members: leavesOf(g.root) }))
+
+    it('a plain anchor becomes a tab group of the two; the next open appends; every open answers placed', async () => {
+      const open = hostA()
+      const lead = tabs.create(A, { kind: 'claude' })
+      const one = (await open('sessions.open', { pluginId: 'a.one', into: lead.id })) as { tabId: string; placed?: boolean }
+      expect(one).toEqual({ tabId: expect.any(String), placed: true })
+      expect(stacks(A)).toEqual([{ kind: 'stack', members: [lead.id, one.tabId] }])
+      // Any member names the group: the new tab is appended, never placed beside its anchor.
+      const two = (await open('sessions.openShell', { pluginId: 'a.one', into: one.tabId })) as { tabId: string; placed?: boolean }
+      const three = (await open('sessions.openCommand', { pluginId: 'a.one', argv: ['glow'], into: lead.id })) as { tabId: string; placed?: boolean }
+      expect([two.placed, three.placed]).toEqual([true, true])
+      expect(stacks(A)).toEqual([{ kind: 'stack', members: [lead.id, one.tabId, two.tabId, three.tabId] }])
+      expect(places).toEqual([
+        { into: lead.id, pluginId: 'a.one' },
+        { into: one.tabId, pluginId: 'a.one' },
+        { into: lead.id, pluginId: 'a.one' }
+      ])
+    })
+
+    it('into a pane of a split member appends a tab member to its tab group; beside that pane opens plain', async () => {
+      const open = hostA()
+      const lead = tabs.create(A, { kind: 'claude' })
+      const pane = tabs.create(A, { kind: 'shell' })
+      const one = (await open('sessions.open', { pluginId: 'a.one', into: lead.id })) as { tabId: string; placed?: boolean }
+      // The person splits the lead inside its group: lead and pane are one split member.
+      expect(groups.place(A, { tabId: pane.id, at: lead.id, edge: 'right' }).ok).toBe(true)
+      const two = (await open('sessions.openShell', { pluginId: 'a.one', into: pane.id })) as { tabId: string; placed?: boolean }
+      expect(two.placed).toBe(true)
+      expect(membersOf(groups.groupsOf(A)[0]!).map(leavesOf)).toEqual([[lead.id, pane.id], [one.tabId], [two.tabId]])
+      expect(((await open('sessions.openShell', { pluginId: 'a.one', beside: pane.id })) as { placed?: boolean }).placed).toBe(false)
+      expect(membersOf(groups.groupsOf(A)[0]!)).toHaveLength(3)
+    })
+
+    it('opens a plain tab (placed: false) when the anchor is in a split or its group is full; beside a group member too', async () => {
+      deps.limits = () => ({ ...DEFAULT_PLUGIN_LIMITS, opensPerMinute: 60 })
+      const open = hostA()
+      const left = tabs.create(A, { kind: 'shell' })
+      forced.set(left.id, { cols: 200, rows: 50 })
+      const right = (await open('sessions.openShell', { pluginId: 'a.one', beside: left.id })) as { tabId: string; placed?: boolean }
+      expect(right.placed).toBe(true)
+      const inSplit = (await open('sessions.openShell', { pluginId: 'a.one', into: left.id })) as { tabId: string; placed?: boolean }
+      expect(inSplit.placed).toBe(false)
+      expect(stacks(A)).toEqual([{ members: [left.id, right.tabId] }])
+
+      const lead = tabs.create(A, { kind: 'claude' })
+      const opened: string[] = []
+      for (let i = 0; i < 15; i++) {
+        const r = (await open('sessions.openShell', { pluginId: 'a.one', into: lead.id })) as { tabId: string; placed?: boolean }
+        expect(r.placed).toBe(true)
+        opened.push(r.tabId)
+      }
+      expect(((await open('sessions.openShell', { pluginId: 'a.one', into: lead.id })) as { placed?: boolean }).placed).toBe(false)
+      expect(stacks(A)[1]).toEqual({ kind: 'stack', members: [lead.id, ...opened] })
+      // A plugin never takes a tab out of its group: `beside` a member opens plain.
+      expect(((await open('sessions.openShell', { pluginId: 'a.one', beside: opened[0] })) as { placed?: boolean }).placed).toBe(false)
+      expect(stacks(A)[1]!.members).toHaveLength(16)
+    })
+
+    it('refuses into with beside or side, a bad shape, and an unknown or foreign anchor, before the budget', async () => {
+      const open = hostA()
+      const anchor = tabs.create(A, { kind: 'shell' })
+      const foreign = tabs.create(B, { kind: 'shell' })
+      await expect(open('sessions.open', { pluginId: 'a.one', into: anchor.id, beside: anchor.id })).rejects.toThrow('into cannot go with beside or side')
+      await expect(open('sessions.openShell', { pluginId: 'a.one', into: anchor.id, side: 'down' })).rejects.toThrow('into cannot go with beside or side')
+      await expect(open('sessions.openCommand', { pluginId: 'a.one', argv: ['x'], into: 5 })).rejects.toThrow('into must be a tab id')
+      await expect(open('sessions.open', { pluginId: 'a.one', into: '' })).rejects.toThrow('into must be a tab id')
+      const errors: string[] = []
+      for (let i = 0; i < MAX_OPENS_PER_WINDOW; i++) {
+        for (const into of [foreign.id, 'no-such-tab']) {
+          await open('sessions.open', { pluginId: 'a.one', into }).catch((err: Error) => errors.push(err.message))
+        }
+      }
+      expect(new Set(errors)).toEqual(new Set(['sessions.open: into: no such tab in this window']))
+      expect(tabs.list(A)).toHaveLength(1)
+      // The whole budget is still there.
+      for (let i = 0; i < MAX_OPENS_PER_WINDOW; i++) await open('sessions.openShell', { pluginId: 'a.one', into: anchor.id })
+      await expect(open('sessions.openShell', { pluginId: 'a.one', into: anchor.id })).rejects.toThrow(`more than ${MAX_OPENS_PER_WINDOW} tabs`)
+    })
+
+    it('groupName names the tab group the open makes (trimmed), never one that exists; a plain open ignores it', async () => {
+      const open = hostA()
+      const lead = tabs.create(A, { kind: 'claude' })
+      const one = (await open('sessions.open', { pluginId: 'a.one', into: lead.id, groupName: '  Build it  ' })) as { tabId: string; placed?: boolean }
+      expect(one.placed).toBe(true)
+      expect(places.at(-1)).toEqual({ into: lead.id, pluginId: 'a.one', groupName: 'Build it' })
+      expect(groups.groupsOf(A).map((g) => g.name)).toEqual(['Build it'])
+      await open('sessions.openShell', { pluginId: 'a.one', into: one.tabId, groupName: 'Other' })
+      await open('sessions.openCommand', { pluginId: 'a.one', argv: ['glow'], into: lead.id, groupName: 'Other' })
+      expect(groups.groupsOf(A).map((g) => [g.name, leavesOf(g.root).length])).toEqual([['Build it', 4]])
+      // Not placed (the anchor is in a split): a plain tab, no group named.
+      const left = tabs.create(A, { kind: 'shell' })
+      forced.set(left.id, { cols: 200, rows: 50 })
+      expect(((await open('sessions.openShell', { pluginId: 'a.one', beside: left.id })) as { placed?: boolean }).placed).toBe(true)
+      const plain = (await open('sessions.openShell', { pluginId: 'a.one', into: left.id, groupName: 'Nope' })) as { placed?: boolean }
+      expect(plain.placed).toBe(false)
+      expect(groups.groupsOf(A).map((g) => g.name)).toEqual(['Build it', undefined])
+    })
+
+    it('refuses a bad groupName, and groupName without into, before the budget', async () => {
+      const open = hostA()
+      const anchor = tabs.create(A, { kind: 'shell' })
+      const bad: Array<[Record<string, unknown>, string]> = [
+        [{ into: anchor.id, groupName: 5 }, 'sessions.openShell: groupName must be a string'],
+        [{ into: anchor.id, groupName: null }, 'sessions.openShell: groupName must be a string'],
+        [{ into: anchor.id, groupName: '   ' }, 'sessions.openShell: groupName: name must not be empty'],
+        [{ into: anchor.id, groupName: 'x'.repeat(61) }, 'sessions.openShell: groupName: name is longer than 60 characters'],
+        [{ into: anchor.id, groupName: 'a' + String.fromCharCode(0x202e) + 'b' }, 'sessions.openShell: groupName: name may not contain control'],
+        [{ groupName: 'Team' }, 'sessions.openShell: groupName needs into'],
+        [{ beside: anchor.id, groupName: 'Team' }, 'sessions.openShell: groupName needs into']
+      ]
+      for (let i = 0; i < MAX_OPENS_PER_WINDOW; i++) {
+        for (const [o, message] of bad) await expect(open('sessions.openShell', { pluginId: 'a.one', ...o })).rejects.toThrow(message)
+      }
+      expect(tabs.list(A)).toHaveLength(1)
+      expect(groups.groupsOf(A)).toEqual([])
+      // The whole budget is still there; 60 characters is the cap, kept.
+      const ok = (await open('sessions.openShell', { pluginId: 'a.one', into: anchor.id, groupName: 'x'.repeat(60) })) as { placed?: boolean }
+      expect(ok.placed).toBe(true)
+      expect(groups.groupsOf(A)[0]!.name).toBe('x'.repeat(60))
+    })
+
+    it('a placed into carries no view; focus is passed through for the caller to drop (pluginFocus)', async () => {
+      deps.viewWindow = (view) => ({ 'web:1': WIN_A })[view]
+      const api = new HostApi(deps, scopeA(), () => {})
+      apis.push(api)
+      const anchor = tabs.create(A, { kind: 'shell' })
+      await api.handlers['sessions.openShell']!({ pluginId: 'a.one', into: anchor.id, focus: true }, { view: 'web:1' })
+      expect(places).toEqual([{ into: anchor.id, pluginId: 'a.one' }])
+      // The focus flag still reaches main: an `into` that stays plain is selected as any unplaced open.
+      expect(announced.at(-1)!.focus).toBe(true)
+      expect(groups.pluginFocus(A, { tabId: 'x', placed: true, into: true }, 'web:1', () => anchor.id)).toBeUndefined()
+      expect(groups.pluginFocus(A, { tabId: 'x', placed: false, into: true }, 'web:1', () => anchor.id)).toEqual({ to: 'window', tabId: 'x' })
+    })
+  })
+
   describe('rooms.open beside', () => {
     let rooms: RoomService
     beforeEach(() => {
@@ -3180,7 +3322,7 @@ describe('beside (split groups, D4 D6 D7)', () => {
       expect(r).toEqual({ tabId: expect.any(String), placed: true })
       expect(members(A)).toEqual([[anchor.id, r.tabId]])
       expect(groups.groupsOf(A)[0]!.root.dir).toBe('column')
-      expect(places.map((p) => p && { beside: p.beside, side: p.side })).toEqual([{ beside: anchor.id, side: 'down' }])
+      expect(places.map((p) => p && 'beside' in p && { beside: p.beside, side: p.side })).toEqual([{ beside: anchor.id, side: 'down' }])
       // `focus` is never read for a room tab.
       expect(announced.at(-1)).not.toHaveProperty('focus')
       expect(tabs.roomOf(A, r.tabId)).toEqual(expect.objectContaining({ id, name: 'bob' }))
@@ -3225,6 +3367,35 @@ describe('beside (split groups, D4 D6 D7)', () => {
       )
       expect(tabs.list(B)).toHaveLength(1)
       expect(groups.groupsOf(B)).toEqual([])
+    })
+
+    it('opens a member into the coordinator’s tab group, never focused, and answers placed', async () => {
+      const open = hostA()
+      const id = await newRoom(open)
+      const lead = tabs.create(A, { kind: 'claude' })
+      const bob = (await open('rooms.open', { pluginId: 'a.one', id, name: 'bob', into: lead.id, focus: true })) as { tabId: string; placed?: boolean }
+      const carol = (await open('rooms.open', { pluginId: 'a.one', id, name: 'carol', into: lead.id })) as { tabId: string; placed?: boolean }
+      expect([bob.placed, carol.placed]).toEqual([true, true])
+      expect(groups.groupsOf(A).map((g) => [g.kind, leavesOf(g.root)])).toEqual([['stack', [lead.id, bob.tabId, carol.tabId]]])
+      expect(announced.at(-2)).not.toHaveProperty('focus')
+      expect(tabs.roomOf(A, bob.tabId)).toEqual(expect.objectContaining({ id, name: 'bob' }))
+      await expect(open('rooms.open', { pluginId: 'a.one', id, name: 'dan', into: lead.id, beside: lead.id })).rejects.toThrow(
+        'rooms.open: into cannot go with beside or side'
+      )
+    })
+
+    it('names the team’s tab group with groupName when the first member makes it; later members leave the name', async () => {
+      const open = hostA()
+      const id = await newRoom(open)
+      const lead = tabs.create(A, { kind: 'claude' })
+      await open('rooms.open', { pluginId: 'a.one', id, name: 'bob', into: lead.id, groupName: 'Build it' })
+      await open('rooms.open', { pluginId: 'a.one', id, name: 'carol', into: lead.id, groupName: 'Renamed' })
+      expect(groups.groupsOf(A).map((g) => [g.name, leavesOf(g.root).length])).toEqual([['Build it', 3]])
+      // Checked before the tab opens: no member joins on a refusal.
+      await expect(open('rooms.open', { pluginId: 'a.one', id, name: 'dan', into: lead.id, groupName: '' })).rejects.toThrow(
+        'rooms.open: groupName: name must not be empty'
+      )
+      expect(tabs.list(A)).toHaveLength(3)
     })
   })
 })

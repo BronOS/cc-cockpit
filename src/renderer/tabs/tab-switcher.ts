@@ -8,6 +8,7 @@
 // two tabs never flashes it.
 import { splitChord } from '../../shared/keys'
 import type { TabInfo } from '../../shared/ipc'
+import { groupOf, isStack, type TabGroup } from '../../shared/tab-groups'
 
 /** How long the chord must be held before the overlay shows; a release sooner just switches. */
 export const SHOW_DELAY_MS = 150
@@ -103,4 +104,15 @@ export function openSwitcher(
   if (order.length < 2) return null
   const stuck = sticky || mods.length === 0
   return { order, index: step(0, order.length, dir), shown: stuck, sticky: stuck, mods }
+}
+
+/**
+ * The quiet hint beside a switcher entry that is a member of a tab group or a split: every member is
+ * its own entry, and the hint says where picking it lands (shown in its group, or its pane focused in
+ * the split). `labelOf` is the group's label as the strip shows it. Undefined for a plain tab.
+ */
+export function switcherHint(groups: readonly TabGroup[], tabId: string, labelOf: (group: TabGroup) => string): string | undefined {
+  const g = groupOf(groups, tabId)
+  if (!g) return undefined
+  return isStack(g) ? `❐ in group "${labelOf(g)}"` : '◫ in split'
 }

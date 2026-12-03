@@ -36,6 +36,7 @@ import { MAX_VIEWS_PER_DEVICE_WINDOW, MAX_WEBVIEW_FRAME_BYTES, type WebPagePaths
 import type { ProjectContext, WebCaller } from '../ipc/router'
 import { webCaller } from '../ipc/router'
 import type { ViewSink } from '../views/view-registry'
+import type { GroupsChange, PaneClose } from '../tabs/tab-groups'
 import { remoteIndicator, type WebAccessIndicator } from '../../shared/web-access'
 import type { AccessActor } from './access-log'
 import type { WebDevice } from './devices'
@@ -121,6 +122,12 @@ export interface WebConnectionDeps {
    * its split group, from main's own groups, never from the page. Absent: the tab alone.
    */
   joinOrder?(projectId: string, tabId: string): string[]
+  /**
+   * The project's main-area tab order now (TabManager's order without the Terminal panel's tabs). Read when a view's
+   * selected tab closes, while the closing tab is still in it, to pick the neighbour the view's page shows instead.
+   * Absent: main keeps the closed tab as the view's selection until the page reports another.
+   */
+  mainOrder?(projectId: string): string[]
   /**
    * Where the device's browser loads plugin files and inline overlays (PluginPages.paths). Absent:
    * none (every plugin frame and image stays empty).
@@ -354,10 +361,25 @@ export class WebConnections {
 
   /**
    * A project's split groups changed (TabGroups): every view of it whose selected tab is in a group
-   * joins the members it does not follow yet (a pane added in another view shows here too).
+   * joins the members it does not follow yet (a pane added in another view shows here too). A view whose
+   * selected tab left a tab group (`successors`: closed, ungrouped, moved out, from wherever) joins the member
+   * the group shows instead, as its page does.
    */
-  groupsChanged(projectId: string): void {
-    for (const conn of this.open.values()) conn.groupsChanged(projectId)
+  groupsChanged(projectId: string, change?: GroupsChange): void {
+    for (const conn of this.open.values()) conn.groupsChanged(projectId, change)
+  }
+
+  /**
+   * Test hook (`viewFollows`): each bound browser view of the project, what it selected last and the terminals it
+   * streams now. Never read outside the e2e hooks.
+   */
+  follows(projectId: string): Record<string, { remote: true; selected: string | null; followed: string[] }> {
+    const out: Record<string, { remote: true; selected: string | null; followed: string[] }> = {}
+    for (const [viewId, conn] of this.open) {
+      const f = conn.follows(projectId)
+      if (f) out[viewId] = f
+    }
+    return out
   }
 
   /**
@@ -368,9 +390,14 @@ export class WebConnections {
     for (const conn of this.open.values()) conn.terminalStarted(tabId)
   }
 
-  /** A tab is gone (TabManager's lifecycle `closed`): views stop waiting for its start. */
-  tabClosed(tabId: string): void {
-    for (const conn of this.open.values()) conn.terminalClosed(tabId)
+  /**
+   * A tab is gone (TabManager's lifecycle `closed`, after TabGroups' own close, so a stack successor has already moved
+   * the views that showed it): views stop waiting for its start, and a view still on it moves to what its page shows:
+   * a split's pane that took its space (`pane`, TabGroups.paneCloseOf, read before the close), else the neighbour.
+   * `gone`: the project's window is closing (TabManager.closeProject), every tab goes, so nobody moves.
+   */
+  tabClosed(tabId: string, opts: { pane?: PaneClose; gone?: boolean } = {}): void {
+    for (const conn of this.open.values()) conn.terminalClosed(tabId, opts)
   }
 
   /**
@@ -729,10 +756,26 @@ export class WebConnection {
     this.terminals?.select(tabId)
   }
 
-  /** The project's groups changed: join what the selected tab's group gained (WebConnections.groupsChanged). */
-  groupsChanged(projectId: string): void {
+  /**
+   * The project's groups changed: join what the selected tab's group gained (WebConnections.groupsChanged). When the
+   * selected tab left a tab group, the view's page now shows another member: the first of the group's candidates
+   * (TabGroups' successorsOf, in the page's next-then-previous walk), worked out over the arrangement THIS view's page
+   * gets (a guest's: `projectGroups`, where a stack left with one member it sees is a plain tab that stays shown) and
+   * still a tab. That one is joined and becomes the selection, from main's own record of what this view selected: no
+   * `tabs.selected` from the page is needed. No such member changes nothing.
+   */
+  groupsChanged(projectId: string, change?: GroupsChange): void {
     if (this.closed || this.caller?.context.projectId !== projectId || this.selected === undefined) return
-    this.terminalSelect(this.selected)
+    const next = change?.(this.sees())
+      .get(this.selected)
+      ?.find((t) => this.deps.hasTab(projectId, t) && this.canSee(t))
+    this.terminalSelect(next ?? this.selected)
+  }
+
+  /** What this view selected and streams, when it is a bound view of `projectId` (WebConnections.follows). */
+  follows(projectId: string): { remote: true; selected: string | null; followed: string[] } | undefined {
+    if (this.closed || this.caller?.context.projectId !== projectId) return undefined
+    return { remote: true, selected: this.selected ?? null, followed: this.terminals?.following() ?? [] }
   }
 
   /** The tab's process started (WebConnections.tabStarted). */
@@ -740,9 +783,39 @@ export class WebConnection {
     if (!this.closed) this.terminals?.started(tabId)
   }
 
-  /** The tab is gone (WebConnections.tabClosed). */
-  terminalClosed(tabId: string): void {
-    if (!this.closed) this.terminals?.closed(tabId)
+  /**
+   * The tab is gone (WebConnections.tabClosed). When it was this view's selection and nothing moved the view meanwhile
+   * (no stack successor this view may see), the view's page shows the tab that slides into its place: the nearest
+   * main-area tab to its right, else to its left (tabs-store's close, then its docked-tab settle), among the tabs this
+   * page holds (a guest's: the ones it may see). Main joins that one from its own record, as it does for a successor:
+   * a page left keys off by a close elsewhere reports no `tabs.selected`, and a view kept on the closed tab would
+   * stream nothing (a blank pane). A plain tab closed while the keys are on gets the same pick, and the page's later
+   * report of it changes nothing. A split's pane in this view's arrangement goes to the pane that took its space, as
+   * its page's close picks (already joined; the selection moves so a later close elsewhere does not leave the view on
+   * a dead tab). Not when the window is closing (`gone`): its tabs all go, one by one, and nothing should be joined.
+   */
+  terminalClosed(tabId: string, opts: { pane?: PaneClose; gone?: boolean } = {}): void {
+    if (this.closed) return
+    const projectId = this.caller?.context.projectId
+    if (opts.gone !== true && projectId !== undefined && this.selected === tabId) {
+      const pane = opts.pane?.(this.sees())
+      const usable = (t: string): boolean => this.deps.hasTab(projectId, t) && this.canSee(t)
+      let next: string | undefined
+      if (pane?.pane === true) next = pane.next !== undefined && usable(pane.next) ? pane.next : undefined
+      else {
+        const order = this.deps.mainOrder?.(projectId) ?? []
+        const at = order.indexOf(tabId)
+        const walk = at < 0 ? [] : [...order.slice(at + 1), ...order.slice(0, at).reverse()]
+        next = walk.find(usable)
+      }
+      if (next !== undefined) this.terminalSelect(next)
+    }
+    this.terminals?.closed(tabId)
+  }
+
+  /** What this view may see, for a judgement over its page's arrangement: undefined for the owner (everything). */
+  private sees(): ((tabId: string) => boolean) | undefined {
+    return this.guestCtx() === undefined ? undefined : (t) => this.canSee(t)
   }
 
   /**

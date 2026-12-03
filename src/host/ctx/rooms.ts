@@ -96,7 +96,7 @@ export function createRoomsApi(deps: RoomsApiDeps): Rooms {
         // sessions.open's env allowlist (SESSION_ENV) for the fast error naming the variable; main checks again.
         const env = checkSessionEnv(o.env)
         if (!env.ok) throw new TypeError(`${w}: ${env.reason}`)
-        // Only the documented options go to main (no focus): the tab opens unselected, a split pane when `beside`.
+        // Only the documented options go to main (no focus): the tab opens unselected, a split pane when `beside`, in a tab group when `into`.
         return ask<OpenedTab>(w, {
           id: text(id, w, 'id'),
           ...defined({

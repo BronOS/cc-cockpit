@@ -331,8 +331,8 @@ describe('New tab in Group commands (design-split-pages.md §4)', () => {
   it('derives New Claude / Shell Tab in Group on the base chord plus Alt, with rows of their own', () => {
     const mac = new CommandRegistry('darwin', () => ({}))
     const linux = new CommandRegistry('linux', () => ({}))
-    expect(find(mac.view('p'), NC)).toEqual({ id: NC, title: 'New Claude Tab in Group', key: 'alt+meta+t', source: 'core' })
-    expect(find(mac.view('p'), NS)).toMatchObject({ title: 'New Shell Tab in Group', key: 'alt+shift+meta+t' })
+    expect(find(mac.view('p'), NC)).toEqual({ id: NC, title: 'New Claude Tab in Split', key: 'alt+meta+t', source: 'core' })
+    expect(find(mac.view('p'), NS)).toMatchObject({ title: 'New Shell Tab in Split', key: 'alt+shift+meta+t' })
     expect(keyOf(linux, NC)).toBe('ctrl+alt+t')
     expect(keyOf(linux, NS)).toBe('ctrl+alt+shift+t')
     const row = mac.bindings('p').find((r) => r.id === NC)

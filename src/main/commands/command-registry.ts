@@ -49,7 +49,7 @@ const ARROWS = [
 const PANE_COMMANDS: readonly CommandDef[] = [
   core('pane.splitRight', 'Split Right', 'Cmd+Shift+D'),
   core('pane.splitDown', 'Split Down', 'Cmd+Alt+Shift+D'),
-  core('pane.moveOut', 'Move Pane Out of Group', 'Cmd+Shift+X'),
+  core('pane.moveOut', 'Ungroup', 'Cmd+Shift+X'),
   core('pane.zoom', 'Zoom Pane', 'Cmd+Shift+Enter'),
   ...ARROWS.map(([name, key]) => core(`pane.focus${name}`, `Focus Pane ${name === 'Up' ? 'Above' : name === 'Down' ? 'Below' : name}`, `Cmd+Alt+${key}`)),
   ...ARROWS.map(([name, key]) => core(`pane.resize${name}`, `Resize Pane ${name}`, `Cmd+Alt+Shift+${key}`)),
@@ -57,7 +57,7 @@ const PANE_COMMANDS: readonly CommandDef[] = [
   unbound('pane.showBesideRight', 'Show Tab Beside (Right)…'),
   unbound('pane.showBesideDown', 'Show Tab Beside (Below)…'),
   unbound('pane.equalize', 'Equalize Panes'),
-  unbound('pane.ungroup', 'Ungroup Panes')
+  unbound('pane.ungroup', 'Ungroup All')
 ]
 
 const tabSelect: CommandDef[] =Array.from({ length: 9 }, (_, i) => core(`tab.select.${i + 1}`, `Select Tab ${i + 1}`, `Cmd+${i + 1}`))
@@ -106,15 +106,16 @@ export function tabCommandDefs(entries: TabCommandEntries): CommandDef[] {
 }
 
 /**
- * The "… in Group" commands (design-split-pages.md §4 "New tab in Group"): one per core new-tab
+ * The "… in Split" commands (design-split-pages.md §4 "New tab in Group", titled "in Split" since a tab
+ * group became its own kind: they still make a split beside the focused pane): one per core new-tab
  * command and per menu entry that opens a tab (an overlay is never a pane, so an overlay entry gets
  * none). No `key` here: the default is derived at resolve time from the base's resolved chord
  * (CommandRegistry.resolve), so a rebound base moves it.
  */
 export function inGroupDefs(entries: TabCommandEntries): Array<CommandDef & { base: string }> {
   const titles: Record<(typeof IN_GROUP_CORE_BASES)[number], string> = {
-    'tab.newClaude': 'New Claude Tab in Group',
-    'tab.newShell': 'New Shell Tab in Group'
+    'tab.newClaude': 'New Claude Tab in Split',
+    'tab.newShell': 'New Shell Tab in Split'
   }
   const out: Array<CommandDef & { base: string }> = IN_GROUP_CORE_BASES.map((base) => ({
     id: inGroupCommandId(base),
@@ -126,7 +127,7 @@ export function inGroupDefs(entries: TabCommandEntries): Array<CommandDef & { ba
     for (const e of entries[level]) {
       if (e.open === 'overlay') continue
       const base = tabCommandId(level, e.id)
-      out.push({ id: inGroupCommandId(base), title: `${tabCommandTitle(e.label, e.open)} in Group`, source: 'tabCommand', base })
+      out.push({ id: inGroupCommandId(base), title: `${tabCommandTitle(e.label, e.open)} in Split`, source: 'tabCommand', base })
     }
   }
   return out

@@ -16,6 +16,8 @@ import {
   domFocusInTerminal,
   focusedPanes,
   groupFor,
+  groupTab,
+  openMembers,
   groupOfShells,
   groupsOf,
   invoke,
@@ -28,10 +30,12 @@ import {
   place,
   recordGroupEvents,
   roomyDesktop,
+  showTab,
   tabsOf,
   typeInPane,
   visiblePanes,
-  waitPaneText
+  waitPaneText,
+  zoomMark
 } from './split-fixtures'
 import { enableWebAccess, openBrowser, openProjectInBrowser, type WebBrowser } from './web-fixtures'
 
@@ -62,11 +66,12 @@ test('a split made on the desktop shows in the browser, and one made in the brow
     await expect(visiblePanes(web)).toHaveCount(2)
     await waitPaneText(paneShowing(web, 'pa-2'), 'pa-2')
     await waitPaneText(paneShowing(web, 'pb-2'), 'pb-2')
-    // The strip: the group is a bracketed segment, role=group with a label, both members inside it.
-    const segment = web.getByRole('group').filter({ has: web.getByRole('tab') })
-    await expect(segment).toHaveCount(1)
-    await expect(segment.getByRole('tab')).toHaveCount(2)
-    await expect(segment).toHaveAttribute('aria-label', /.+/)
+    // The strip: the split is one tab, named for its kind and members, and its ▾ lists both.
+    await expect(web.getByRole('tab')).toHaveCount(1)
+    await expect(groupTab(web)).toHaveAttribute('data-group-kind', 'split')
+    await expect(groupTab(web).getByRole('tab')).toHaveAttribute('aria-label', /^Split .+, 2 tabs$/)
+    await expect((await openMembers(web, (await groupsOf(web)).groups[0]!.id)).locator('[data-member-row]')).toHaveCount(2)
+    await web.keyboard.press('Escape')
 
     // Browser -> desktop: a new pane made from the browser's own UI, "split down" (D10 chord, the New
     // tab menu at the new pane, Shell): create and place in one step (D15), the desktop never sees the
@@ -198,7 +203,7 @@ test('D3: a browser moves the desktop\'s pane out of its group; the desktop\'s k
     await page.waitForTimeout(700)
     // Read every tab from the browser (its own selection, no key typed there).
     for (const tab of await tabsOf(web)) {
-      await web.getByRole('tab').nth((await tabsOf(web)).findIndex((t) => t.id === tab.id)).click()
+      await showTab(web, tab.id)
       await expect(visiblePanes(web).first()).toBeVisible()
       for (const pane of await visiblePanes(web).all()) expect(await paneText(pane)).not.toContain('leak-15')
     }
@@ -251,14 +256,17 @@ test('a member of an unselected group asking for permission shows in the strip, 
     await page.getByRole('tab').last().click() // ... then leave the group
     await expect(visiblePanes(page)).toHaveCount(1)
 
-    const dot = page.locator('.tab .status-dot[title*="needs permission"]')
-    await expect(dot).toHaveCount(1, { timeout: 10_000 })
-    // It sits in the group's segment, not on the plain tab, while that group is not shown.
-    await expect(page.getByRole('group').filter({ has: dot })).toHaveCount(1)
+    // The split is not the active strip tab, so its members are hidden: the `!` on its ▾, never on the plain tab.
+    const alert = (view: typeof page) => groupTab(view).locator('[data-group-alert]')
+    await expect(alert(page)).toHaveCount(1, { timeout: 10_000 })
+    await expect(page.locator('.tab [data-group-alert]')).toHaveCount(1)
+    await expect(groupTab(page).locator('[data-group-caret]')).toHaveAttribute('aria-description', /permission/)
     // The browser (selected on the plain shell too) sees it the same way.
     await web.getByRole('tab').last().click()
-    await expect(web.locator('.tab .status-dot[title*="needs permission"]')).toHaveCount(1)
-    await expect(web.getByRole('group').filter({ has: web.locator('.tab .status-dot[title*="needs permission"]') })).toHaveCount(1)
+    await expect(alert(web)).toHaveCount(1)
+    // Showing the split: the asking pane is in view, so the alert goes.
+    await page.getByRole('tab').first().click()
+    await expect(alert(page)).toHaveCount(0)
   } finally {
     await browser.close()
   }
@@ -276,11 +284,13 @@ test('zoom is per view: the desktop zooms one pane, the browser still shows both
 
     await page.keyboard.press(`${MOD}+Shift+Enter`)
     await expect(visiblePanes(page)).toHaveCount(1)
-    await expect(page.getByText(/zoomed \(1 hidden\)/)).toBeVisible()
-    // The zoomed pane is the focused one; the hidden member is still in the segment with its dot.
+    await expect(zoomMark(page)).toHaveAttribute('title', 'zoomed, 1 hidden')
+    await expect(groupTab(page).getByRole('tab')).toHaveAttribute('aria-label', /, 2 tabs, zoomed$/)
+    // The zoomed pane is the focused one; the hidden member is still on the split's ▾ list.
     await expect(paneShowing(page, 'pb-2')).toBeVisible()
-    const segment = page.getByRole('group').filter({ has: page.getByRole('tab') })
-    await expect(segment.getByRole('tab')).toHaveCount(2)
+    await expect((await openMembers(page, (await groupsOf(page)).groups[0]!.id)).locator('[data-member-row]')).toHaveCount(2)
+    await page.keyboard.press('Escape')
+    await paneShowing(page, 'pb-2').locator('.xterm').click()
     // Zoom sends nothing to other views and the shared model is untouched.
     await expect(visiblePanes(web)).toHaveCount(2)
     expect((await groupsOf(page)).groups).toHaveLength(1)
@@ -288,13 +298,13 @@ test('zoom is per view: the desktop zooms one pane, the browser still shows both
     // Zooming again brings the pane back; selecting a hidden member also unzooms (design §1 "Zoom").
     await page.keyboard.press(`${MOD}+Shift+Enter`)
     await expect(visiblePanes(page)).toHaveCount(2)
-    await expect(page.getByText(/zoomed \(/)).toHaveCount(0)
+    await expect(zoomMark(page)).toHaveCount(0)
   } finally {
     await browser.close()
   }
 })
 
-test('ungroup from the handle menu: members become plain tabs and nothing closes, in both views', async ({ cockpit }) => {
+test('Ungroup all: members become plain tabs and nothing closes, in both views', async ({ cockpit }) => {
   test.setTimeout(120_000)
   const { page } = cockpit
   const [a, b] = await groupOfShells(cockpit, ['pa', 'pb'])
@@ -305,7 +315,8 @@ test('ungroup from the handle menu: members become plain tabs and nothing closes
     await expect.poll(async () => (await groupsOf(page)).groups).toEqual([])
     expect((await tabsOf(page)).map((t) => t.id)).toEqual([a, b])
     await expect(visiblePanes(page)).toHaveCount(1)
-    await expect(page.getByRole('group').filter({ has: page.getByRole('tab') })).toHaveCount(0)
+    await expect(groupTab(page)).toHaveCount(0)
+    await expect(page.getByRole('tab')).toHaveCount(2)
     await expect.poll(async () => (await groupsOf(web)).groups).toEqual([])
   } finally {
     await browser.close()
@@ -457,9 +468,10 @@ test('D5: a browser view too narrow for its panes shows the group zoomed on the 
     await expect(splitArea(web)).toHaveAttribute('data-zoom', 'auto')
     await expect(visiblePanes(web)).toHaveCount(1)
     await expect(paneOf(web, b)).toBeVisible() // the focused pane stays
-    await expect(web.getByText(/zoomed \(1 hidden\)/)).toBeVisible()
-    // The member hidden by zoom keeps its tab in the segment.
-    await expect(web.getByRole('group').filter({ has: web.getByRole('tab') }).getByRole('tab')).toHaveCount(2)
+    await expect(zoomMark(web)).toHaveAttribute('title', 'zoomed, 1 hidden')
+    // The member hidden by zoom is still on the split's ▾ list.
+    await expect((await openMembers(web, (await groupsOf(web)).groups[0]!.id)).locator('[data-member-row]')).toHaveCount(2)
+    await web.keyboard.press('Escape')
     // Per view: the desktop still shows both panes and is not auto-zoomed.
     await expect(visiblePanes(page)).toHaveCount(2)
     await expect(splitArea(page)).not.toHaveAttribute('data-zoom', 'auto')
@@ -529,16 +541,24 @@ test('a group name is plain text and never stands in for a member\'s status or l
   const { browser, web } = await joinBrowser(cockpit)
   try {
     const group = (await groupsOf(page)).groups[0]!
-    const before = await page.getByRole('tab').allInnerTexts()
+    const rowsOf = async (view: typeof page): Promise<string[]> => {
+      const rows = await (await openMembers(view, group.id)).locator('[data-member-row]').allInnerTexts()
+      await view.keyboard.press('Escape')
+      return rows
+    }
+    // Per view: each marks its own focused pane.
+    const before = new Map([
+      [page, await rowsOf(page)],
+      [web, await rowsOf(web)]
+    ])
     const name = 'needs you · question'
     expect((await invoke<{ ok: boolean }>(web, 'groups.rename', { groupId: group.id, name })).ok).toBe(true)
     for (const view of [page, web]) {
-      const segment = view.getByRole('group').filter({ has: view.getByRole('tab') })
-      await expect(segment).toHaveAttribute('aria-label', new RegExp(`Group ${name}, 2 tabs`))
-      // Not a status: no member has a "needs you" dot, and the tab labels are unchanged.
-      await expect(view.locator('.tab .status-dot[title*="needs permission"]')).toHaveCount(0)
+      await expect(groupTab(view).getByRole('tab')).toHaveAttribute('aria-label', `Split ${name}, 2 tabs`)
+      // Not a status: no alert and no member asking, and the members' own labels are unchanged.
+      await expect(view.locator('[data-group-alert]')).toHaveCount(0)
+      expect(await rowsOf(view)).toEqual(before.get(view))
     }
-    expect(await page.getByRole('tab').allInnerTexts()).toEqual(before)
     // Names follow the tab name rule: control and bidi characters are refused, nothing changes.
     for (const bad of ['line\nbreak', 'rtl\u202eevil']) {
       const reply = await invoke<{ ok: boolean; reason?: string }>(web, 'groups.rename', { groupId: group.id, name: bad })

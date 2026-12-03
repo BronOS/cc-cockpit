@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import type { Frame, Page } from '@playwright/test'
 import type { HostStatus } from '../../src/main/plugins/host-manager'
 import { expect, launchCockpit, test, type Cockpit } from './fixtures'
-import { domFocusInTerminal, focusedPanes, groupFor, invoke, leaves, paneOf, paneText, place, roomyDesktop, tabsOf, visiblePanes, waitPaneText } from './split-fixtures'
+import { domFocusInTerminal, focusedPanes, groupFor, invoke, leaves, paneOf, paneText, place, roomyDesktop, showTab, tabsOf, visiblePanes, waitPaneText } from './split-fixtures'
 
 async function pluginActive(c: Cockpit, id: string): Promise<void> {
   await expect
@@ -853,7 +853,7 @@ test('a file dragged from the strip to the right edge of the Claude pane lands b
   }
 })
 
-test('two files side by side by Show beside: distinct boxes, a divider drag moves both, and the group is back after a relaunch', async () => {
+test('two files side by side by Split ▸: distinct boxes, a divider drag moves both, and the group is back after a relaunch', async () => {
   test.setTimeout(150_000)
   const first = await launchCockpit({ env: { CC_COCKPIT_NO_BUNDLED: '' } })
   const { root } = first.cockpit
@@ -866,9 +866,10 @@ test('two files side by side by Show beside: distinct boxes, a divider drag move
     await pluginActive(c, 'cockpit.editor')
     await openFile(c, 'a.txt')
     await openFile(c, 'b.txt')
-    await page.getByRole('tab', { name: /b\.txt/ }).click({ button: 'right' })
-    await page.getByRole('menuitem', { name: 'Show beside ▸' }).click()
-    await page.getByRole('menuitem', { name: 'Right of a.txt' }).click()
+    // Split ▸ on a.txt brings b.txt to its right; a.txt stays where it is.
+    await page.getByRole('tab', { name: /a\.txt/ }).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Split ▸', exact: true }).click()
+    await page.getByRole('menu', { name: 'Split' }).getByRole('menuitem', { name: 'b.txt to the right' }).click()
     await expect(visiblePanes(page)).toHaveCount(2)
     await expect(frameEl(page, 'a.txt')).toBeVisible()
     await expect(frameEl(page, 'b.txt')).toBeVisible()
@@ -922,9 +923,12 @@ test('menus over a file pane: the New tab menu of a split is on top of the frame
     await expect(visiblePanes(page)).toHaveCount(2)
     await pageIn(page, 'notes.txt')
 
-    // Split down of the file pane: the New tab menu is placed over the file's frame and takes the click.
-    await page.getByRole('tab', { name: /notes\.txt/ }).click({ button: 'right' })
-    await page.getByRole('menuitem', { name: 'Split down' }).click()
+    // Split ▸ New tab below of the file pane: the New tab menu is placed over the file's frame and takes the click.
+    // The split's strip tab stands for its focused pane, so the file pane is focused first (its ▾ row).
+    await showTab(page, file)
+    await page.locator(`.tab[data-tab-id="${file}"] [role=tab]`).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Split ▸', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'New tab below' }).click()
     const menu = page.getByRole('menu').last()
     await expect(menu).toBeVisible()
     const m = (await menu.boundingBox())!
@@ -943,9 +947,9 @@ test('menus over a file pane: the New tab menu of a split is on top of the frame
   }
 })
 
-// New tab in Group (design-split-pages.md §4, plan Task 6): the chord plus Alt of New Claude Tab,
+// New tab in Split (design-split-pages.md §4, plan Task 6): the chord plus Alt of New Claude Tab,
 // typed in a file frame, opens Claude beside that file with no menu, on the side the pane is longer.
-test('New Claude Tab in Group (Cmd+Alt+T) typed in a wide file pane opens Claude to its right, focused', async () => {
+test('New Claude Tab in Split (Cmd+Alt+T) typed in a wide file pane opens Claude to its right, focused', async () => {
   test.setTimeout(90_000)
   const { cockpit: c, close } = await launchCockpit({ env: { CC_COCKPIT_NO_BUNDLED: '' } })
   try {
@@ -1012,15 +1016,15 @@ test('Close all with a dirty file: the dialog names it even with the setting off
     await expect.poll(async () => (await c.hook<Array<{ id: string; dirty?: boolean }>>('tabs', projectDir)).find((t) => t.id === a)?.dirty).toBe(true)
 
     const closeAll = async (): Promise<void> => {
-      await page.locator('[data-group-handle]').first().click({ button: 'right' })
-      await page.getByRole('menuitem', { name: 'Close all' }).click()
+      await page.locator('.tab[data-group-id] [role=tab]').first().click({ button: 'right' })
+      await page.getByRole('menuitem', { name: /^Close all \(2 tabs\)/ }).click()
     }
     await closeAll()
     const dialog = page.getByRole('alertdialog')
     await expect(dialog).toBeVisible()
     await expect(dialog).toContainText('a.txt')
     await expect(dialog).toContainText('unsaved changes')
-    await expect(dialog.getByRole('button', { name: 'Discard and Close all', exact: true })).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'Discard and close 2 tabs', exact: true })).toBeVisible()
     await expect(dialog.getByText("Don't ask again")).toHaveCount(0)
     await dialog.getByRole('button', { name: 'Cancel' }).click()
     await expect(dialog).toHaveCount(0)
@@ -1030,7 +1034,7 @@ test('Close all with a dirty file: the dialog names it even with the setting off
 
     await closeAll()
     await expect(dialog).toBeVisible()
-    await dialog.getByRole('button', { name: 'Discard and Close all', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Discard and close 2 tabs', exact: true }).click()
     await expect.poll(async () => (await tabsOf(page)).filter((t) => t.id === a || t.id === b).length).toBe(0)
     expect(readFileSync(join(projectDir, 'a.txt'), 'utf8')).not.toContain('Q')
   } finally {

@@ -73,7 +73,7 @@ behind it are in [design.md](design.md).
   on, the tab shows a small marker that pulses while the plugin works on it; click the marker to tell the plugin (stop
   reading, say). A greyed switch says why it cannot work yet (what is missing). A new tab starts with all off, unless you
   ticked "Turn on in new tabs" under a switch (in any Claude tab's menu): then each Claude tab you open yourself from the
-  desktop window (the + button, the new-tab menu, a shortcut, Split right / down) starts with that switch on. That choice
+  desktop window (the + button, the new-tab menu, a shortcut, Split ▸) starts with that switch on. That choice
   is yours, kept by the cockpit for every project until you untick it or uninstall the plugin; ticking it does not change
   the tab whose menu you used, and it is skipped while the switch is greyed. Tabs a plugin or Claude opens (a team's, say),
   Ask's Continue in a tab, a guest's, a browser view's and the tab a window opens with start with all off. A switch
@@ -414,7 +414,7 @@ behind it are in [design.md](design.md).
   is the first. Such a tab holds unsaved text, so its page stays loaded while you switch (the 6 most recent; a tab
   without unsaved text that left them loads afresh when selected), survives a plugin restart and a browser reconnect,
   and closing a tab with unsaved text asks (see closing a tab above). A plugin has at most 64 page tabs per project.
-  A page tab can be a split pane (Split view), for example a file beside Claude; alone it fills the whole tab area.
+  A page tab can be a split pane or a tab group member (Tab groups and split view), for example a file beside Claude; alone it fills the whole tab area.
   Unsaved text is counted per view: a browser that has the project open can make the desktop's close ask about a tab
   until that browser disconnects. Plugins can also run long-running
   child processes with `ctx.processes` (argv only, 16 per plugin, killed with the plugin).
@@ -534,62 +534,104 @@ room join <invite>`); you never build one, but you see and steer it. A tab is in
   Remove asks for approval in every open view (first answer wins, 5 minutes, then nothing is removed); Reveal folder is
   desktop only.
 
-## Split view
+## Tab groups and split view
 
-Several tabs side by side in one window, like tmux panes, while each stays its own tab
-(dot, status, flag, ×, Claude session). A **split group** is a set of tabs drawn together; a
-project can have several, and a tab is in at most one. Groups, their layout and their names come
-back after a restart, like the tabs. Terminal tabs (Claude, Shell, command) and page tabs (an editor
-file tab, any plugin's page) are panes: a file can sit beside Claude, and Split right / down, Show
-beside and a drag into the area work on a page tab as on a terminal. A page pane's body is the
-plugin's page, drawn over the pane (a thin header above it has the name, the marks and "Opened by Editor (cockpit.editor)", the plugin
-that opened it, which the page cannot draw); its text, cursor
-and unsaved changes stay while you move, resize or ungroup the panes. The page frames of a group's
-panes stay loaded together; more than 6 shown at once is allowed, and the rest keep the 6 most recent rule.
+Two ways to keep tabs together, each one tab in the strip, while every member stays its own tab (dot, status, flag,
+Claude session):
+
+- A **tab group** (❐) shows **one member at a time** in the whole tab area. Pick which from its **▾ n** list or with
+  Ctrl+Tab; the others keep running. For a Claude tab with its helpers (a Team lead and its members, say): ten tabs
+  side by side would be unreadable. A member can itself be a split (see below). At most 16 tabs, a split member's panes
+  counting one each.
+- A **split** (◫) shows its members **side by side**, like tmux panes, with dividers. At most 8 panes.
+
+A tab is plain, in one group or in one split (which may itself be a member of a tab group), never two at once. A project can have several of each (32 in all);
+they, their layout and their names come back after a restart, like the tabs. Terminal tabs (Claude, Shell, command)
+and page tabs (an editor file tab, any plugin's page) can be members: a file can sit beside Claude. Overlays and
+plugin panels cannot.
+
+**In the strip** a group or split is one tab: its kind mark (❐ or ◫), its label (the name you gave it, else a tab
+group's first member's title, a split's members' titles joined by " + "; a tab group adds " · <shown member>" when that
+is not its first), **▾ n** (the members) and a ✕. It carries the shown (tab group) or focused (split) member's own marks
+as a plain tab does: flag, room, toggles, a tab group's status dot (a split's tab has none: it stands for several
+tabs). The other members' marks are on their rows in the ▾ list. A **!** on the ▾ says that a member you are not
+looking at **needs permission** (a tab group's hidden members, a split's members while you are on another tab, a
+zoomed split's hidden panes); waiting for input does not raise it. A zoomed split shows ⤢. Cmd+1…9 count strip
+tabs, so a group or split is one.
+
+The **▾ list** has a row per member (its mark, title, status, flag, with a ✕ that closes that member); the current one
+is bold on a highlighted background. A split inside a tab group is a **◫ Split** heading with a row per pane under it:
+the heading shows the split (right-click: Split ▸, Equalize, Ungroup split, Close split…; its ✕ closes the split), a
+pane row shows the split with that pane focused, and right-clicking any row gives that tab's own menu while the list
+stays open. A click on a row shows that member (a tab group) or moves the keyboard to its pane (a split). Below the rows: **Ungroup** (the current member), **Rename group…** / **Rename split…**, **Equalize**
+(a split), **Ungroup all** (every member becomes a plain tab where it is; nothing closes) and **Close all (n tabs)…**.
+Right-clicking the group's tab gives the current member's own menu followed by the same group items. The ✕ on a group's
+tab and Close all close **every member**, after one question that lists them and what still runs (unsaved files
+separately, then the button says "Discard and close n tabs"); it always asks and has no "Don't ask again". The tab
+switcher (Ctrl+Tab) lists every member as its own entry, with a hint (❐ in group "Lead", ◫ in split); picking one
+shows it in its group or focuses its pane.
 
 How to make one:
 
-- **Split right / Split down** (tab menu, the palette, or Cmd+Shift+D / Cmd+Alt+Shift+D): opens the
-  New tab menu where the new pane will be (Claude, Shell, your tab commands; overlay entries are not
-  panes), starting on the last choice used for a split in this project, else Shell. Escape or a
-  click elsewhere makes nothing.
-- **Drag a tab** from the strip down into the terminal area: about 24px below the strip the drag
-  switches to pane mode; each pane has four edge zones and a preview says where it goes ("Right of
-  npm dev"). Escape, or a drop in the middle of a pane or outside the area, cancels.
-- **Show beside ▸** in a tab's menu: that tab goes right of, or below, the tab you pick. The palette's
-  Show Tab Beside (Right)… / (Below)… does it the other way round: the tab you pick comes beside the
-  pane you are in, and the keyboard stays where it was.
+- **Group ▸** in a plain tab's menu: **New group with** another plain tab or a split (a tab group of the two where this
+  tab stood), or **Add to group** for an existing tab group (a full one is greyed). A split's pane menu has **Group
+  split ▸**, which brings the whole split into a tab group as one member (its name, if you gave it one, is dropped). A
+  member's menu has **Ungroup** instead: the tab becomes a plain tab right after its old group or split (a pane of a
+  split inside a tab group leaves the whole group).
+- **Split ▸** in a tab's menu: **New tab** to the right or below (the New tab menu opens where the new pane will be:
+  Claude, Shell, your tab commands, starting on the last choice used for a split in this project, else Shell; Escape or
+  a click elsewhere makes nothing), or any other tab outside a tab group to the right or below: that tab comes beside
+  the one you right-clicked, which stays where it is. Split ▸ on a tab group's member keeps it in the group: the member
+  becomes a split there (a ◫ Split heading in the ▾ list), and Split ▸ on a pane of such a split places inside it.
+  Also Cmd+Shift+D / Cmd+Alt+Shift+D and the palette.
+- **Drag a tab** from the strip down into the terminal area: about 24px below the strip the drag switches to pane
+  mode; each pane has four edge zones and a preview says where it goes ("Right of npm dev"). Escape, or a drop in the
+  middle of a pane or outside the area, cancels. A tab group's member is not a drop target (Group ▸ is the way in).
+- **Drag a pane by its header bar** to another pane's edge in the same split (a plain split, or a split inside a tab
+  group) to rearrange it, with the same preview. A click on the header only focuses that pane; Escape or a drop outside
+  the zones cancels; the keyboard stays with the pane that had it. Guests cannot.
+- The palette's Show Tab Beside (Right)… / (Below)…: the tab you pick comes beside the pane you are in, and the
+  keyboard stays where it was.
 
-In the strip a group is one bracketed segment: a handle (a split mark, and the group's name if it
-has one) and its member tabs, each with everything a tab has. Clicking a member shows its group with
-that pane focused; clicking the handle shows the group where you last were in it. The handle's menu
-(right-click, or Shift+F10 on it) has Rename, Equalize, Ungroup (the tabs stay, as plain tabs) and
-Close all (one question listing what still runs). Dragging the handle moves the group along the
-strip; dragging a member out of its segment makes it a plain tab there; there is no reordering
-inside a segment (move panes with a drag into the area, or Move Pane). Every member keeps its dot and
-waiting / needs-permission tint in the strip, also while its group is not shown or a zoom hides it.
+In the strip a group or split moves as one tab (drag it, or Move left / right); a plain tab dragged past it lands where
+you drop it, never inside it.
 
-Working in a group:
+Which member a tab group shows, and which pane of a split has the keyboard, is per window and per browser view. When
+the member you look at goes because of something you did here (its ✕, Cmd+W, Ungroup, moving it to the Terminal
+panel, ending it with your own keys), the group shows its next member (else the previous one) with the keyboard. When
+it goes because of anything else (another view, a plugin, a process ending on its own), that next member is shown with
+the keyboard off, until you click or use a chord: another screen's act never puts your typing into another Claude. When
+a tab group ends elsewhere (Ungroup all, or its last but one member left) the tab you look at stays shown. A browser
+view streams only the member a tab group shows (a split: every pane).
+
+**A split inside a tab group** shows as one member: its ▾ row reads "◫ A + B" with its panes' marks, and picking it
+shows the split with the pane you last used there. That row's menu has Split ▸, Equalize, **Ungroup split** (the whole
+split leaves as its own split, right after the group) and Close split… (n tabs). Inside it the split works as any
+split: dividers, zoom, the keyboard in one pane; when one of its panes closes, the pane that took its space is shown.
+Ungroup all keeps it a split; Close all closes every tab. Members are not reordered inside a group, and nothing moves
+from one group to another.
+
+Working in a split:
 
 - Exactly one pane has the keyboard: the one you clicked or moved to, outlined while more than one
   pane shows. Each pane has a thin header with its name, its status (in words when it waits for you)
-  and "Opened by <plugin name> (<id>)" for a tab a plugin opened. Each window and each browser view has its own
-  focused pane.
-- When the pane you type in goes away because of something you did here (its ×, Cmd+W, Move Pane Out
-  of Group), the pane that took its space gets the keyboard. When you end it with your own keys
-  (Ctrl+D or `exit` in a shell, within about a second and a half of your last key in that window or
-  browser), the pane you used last in the group gets the keyboard (the group's first pane if you used
-  none, the remaining tab when the group ends). When it goes because of anything else
+  and "Opened by <plugin name> (<id>)" for a tab a plugin opened. A page pane's body is the plugin's page, drawn over the
+  pane; its text, cursor and unsaved changes stay while you move, resize or ungroup the panes. The page frames of a
+  split's panes stay loaded together; more than 6 shown at once is allowed, and the rest keep the 6 most recent rule.
+- When the pane you type in goes away because of something you did here (its ×, Cmd+W, Ungroup), the pane that took its
+  space gets the keyboard. When you end it with your own keys (Ctrl+D or `exit` in a shell, within about a second and a
+  half of your last key in that window or browser), the pane you used last in the split gets the keyboard (the split's
+  first pane if you used none, the remaining tab when the split ends). When it goes because of anything else
   (another view, a plugin, a process ending on its own), no pane has the keyboard until you click one or use a pane chord:
   nothing you type meanwhile reaches a terminal you did not pick, and the chords that act on the
   focused pane (Close Tab, the flag, split, move, resize, zoom) do nothing until then. A view never
   follows its tab into an arrangement made elsewhere: a pane you type in that another view moves
-  out of its group, or whose group is ungrouped there, stays shown on its own; one moved into
-  another group leaves you on what is left of the old group. When you ungroup here, or move the
+  out of its split, or whose split is ungrouped there, stays shown on its own; one moved into
+  another split leaves you on what is left of the old one. When you ungroup here, or move the
   other of two panes out, the pane you type in stays shown and keeps the keyboard.
 - Dividers drag (the panes are drawn scaled while you drag; the terminals take their new size once,
   on release), move with the arrow keys when focused, and a double-click makes that split even.
-  Divider sizes are the group's, the same in every view. A pane never gets smaller than 20 columns by
+  Divider sizes are the split's, the same in every view. A pane never gets smaller than 20 columns by
   5 rows (a split that would go below is disabled in the menu with the reason) or a tenth of its split.
 - A page pane takes the keyboard only when you click into it or use a pane chord, never when it
   loads. Which pane has the keyboard is decided by the cockpit's own page, not by the plugin's page:
@@ -599,30 +641,28 @@ Working in a group:
   not use the SDK and focuses itself can steal the keys from another pane; with the keys off, a click
   in a page pane needs one more click to take them. Firefox and Safari may give the cockpit no
   focus signal for a click into a frame, so there a page pane takes the keys from its header or a chord.
-- **Close all** on a group's handle also asks when a page member has unsaved changes, listing those
-  files separately; the button then says "Discard and Close all" and there is no "Don't ask again".
 - **Ask Claude** from a page pane beside a Claude pane preselects that Claude pane (the one you used
-  last in the group, else the first); a Claude tab that never ran a prompt is skipped. Outside a
-  group it still preselects New session.
-- A view too small for a group (under about 40x6 per pane even with even splits, say a phone) shows
-  only the focused pane, automatically; the handle then says "zoomed (n hidden)". A plugin's pane
-  (a Team member, say) that would make a group zoom like that opens as a plain tab instead.
+  last in the split, else the first); a Claude tab that never ran a prompt is skipped. Outside a
+  split it still preselects New session.
+- A view too small for a split (under about 40x6 per pane even with even splits, say a phone) shows
+  only the focused pane, automatically, with ⤢ on the split's tab. A plugin's pane that would make a split zoom like
+  that opens as a plain tab instead.
 
 | Command | macOS | Linux |
 |---|---|---|
 | Split Right | ⌘⇧D | Ctrl+Shift+D |
 | Split Down | ⌥⇧⌘D | Ctrl+Alt+Shift+D |
-| New Claude Tab in Group | ⌥⌘T | Ctrl+Alt+T |
-| New Shell Tab in Group | ⌥⇧⌘T | Ctrl+Alt+Shift+T |
-| New tab: <label> in Group (each of your tab commands with a key) | none until you give one | none until you give one |
-| Move Pane Out of Group | ⌘⇧X | Ctrl+Shift+X |
+| New Claude Tab in Split | ⌥⌘T | Ctrl+Alt+T |
+| New Shell Tab in Split | ⌥⇧⌘T | Ctrl+Alt+Shift+T |
+| New tab: <label> in Split (each of your tab commands with a key) | none until you give one | none until you give one |
+| Ungroup (the focused pane or shown member) | ⌘⇧X | Ctrl+Shift+X |
 | Focus Pane Left / Right / Above / Below | ⌥⌘ + arrow | Ctrl+Alt + arrow |
 | Resize Pane (moves the focused pane's divider) | ⌥⇧⌘ + arrow | Ctrl+Alt+Shift + arrow |
 | Zoom Pane (again: back) | ⌘⇧Enter | Ctrl+Shift+Enter |
-| Move Pane Left / Right / Up / Down, Show Tab Beside…, Equalize Panes, Ungroup Panes | palette | palette |
+| Move Pane Left / Right / Up / Down, Show Tab Beside…, Equalize Panes, Ungroup All | palette | palette |
 
-The "in Group" commands open the new tab beside the focused pane with no menu (to its right when the
-pane is wider than tall as drawn, else below), or as a new group beside a plain tab. Their default is
+The "in Split" commands open the new tab beside the focused pane with no menu (to its right when the
+pane is wider than tall as drawn, else below), or as a new split beside a plain tab. Their default is
 the new-tab chord plus Alt, so they have none when that chord is taken. On GNOME and Ubuntu desktops
 Ctrl+Alt+T opens a terminal: rebind it in Settings > Keybindings. In a browser they have no chord by
 default (New Claude Tab keeps Ctrl+Alt+T and New Shell Tab Ctrl+Alt+Shift+T there, see Web access);
@@ -634,19 +674,26 @@ Chrome keeps ⌥⌘← / ⌥⌘→ (its tab switch), so Focus Pane Left / Right 
 Linux, older GNOME and KDE setups bind Ctrl+Alt+arrows to workspaces (Omarchy's Hyprland does not):
 rebind Focus Pane there.
 
-Selecting a group sizes every pane it shows to this screen (as selecting a tab does); a pane a zoom
-hides does not take part. A plugin can open a tab beside another (`beside` on `ctx.sessions.open`,
-see `ccc guide`); such a pane never takes the keyboard. A plugin's panes stack evenly: one it opens below
-a pane that is already in a column (or right of one in a row) joins that column, and every pane there gets
-an equal share, so a Team room's members down the right side stay the same height. Your own Split right /
-down halves the pane you split and leaves the others at the sizes you gave them. A plugin fills a group
-only up to `panesPerGroup` panes (4 by default; see Plugin limits) and never makes a pane smaller than
-20x5 cells: past either, its tab opens as an ordinary tab instead.
+Selecting a split sizes every pane it shows to this screen (as selecting a tab does); a pane a zoom
+hides does not take part.
 
-Limits: at most 8 panes per group, splits 4 deep, 32 groups per project. Terminal tabs and page tabs
-are panes (not overlays or plugin panels). A plugin can open only terminal tabs beside another tab;
-a page tab can be the anchor. Groups come back after a restart; a tab that failed to restore (and is
-tried again next time) comes back without its group.
+**Plugins.** A plugin can open a new tab into a tab group (`into` on `ctx.sessions.open`, `openShell`, `openCommand`
+and `ctx.rooms.open`, see `ccc guide`): appended as the group's last member, or with a plain tab a new group of the
+two; it is never shown or selected, so it never takes your screen or your keys. Or beside another tab (`beside`), as a
+split pane that never takes the keyboard. A plugin's split panes stack evenly: one it opens below a pane that is
+already in a column (or right of one in a row) joins that column, and every pane there gets an equal share. Your own
+Split ▸ halves the pane you split and leaves the others at the sizes you gave them. A plugin fills a split only up to
+`panesPerGroup` panes (4 by default; see Plugin limits) and never makes a pane smaller than 20x5 cells, and fills a tab
+group up to 16 tabs: past any of these, or when the tab it names is in a split outside a tab group (for `into`; a pane of a split inside one adds the new tab
+to that group) or a tab group (for
+`beside`), its tab opens as an ordinary tab instead. A plugin never moves a tab that is already open, takes one out of
+a group or changes what a group shows. Only terminal tabs can be opened this way; a page tab can be the anchor.
+
+Limits: at most 16 tabs per tab group (a split inside counts its panes), 8 panes per split, splits 4 deep, 32 groups and
+splits per project. Groups
+come back after a restart; a tab that failed to restore (and is tried again next time) comes back without its group. An
+older app reads a tab group as a split (and keeps at most 8 of its tabs), so open a project in this version or newer
+once it has tab groups.
 
 ## Terminal panel
 
@@ -665,8 +712,8 @@ first and closed; like any panel it can move to the left or right zone or be hid
   and a Shell button.
 - **Moving tabs**: a shell or command tab's menu in the main strip has **Move to Terminal panel**; the panel opens on
   this screen with that tab selected and the keyboard. **Move to tab area** brings it back and selects it there. It
-  stays the same tab either way: same process, same output, nothing restarts. Moving a tab out of a split group takes
-  it out of the group. Claude and page tabs stay in the main area.
+  stays the same tab either way: same process, same output, nothing restarts. Moving a tab out of a split or a tab group takes
+  it out of it. Claude and page tabs stay in the main area.
 - **Hiding never stops anything**: closing the panel, hiding it or collapsing its zone (`Cmd+J`) leaves its tabs
   running; what they print meanwhile is there when you open it again. Closing a panel tab asks as any running tab does.
 - **Keys**: commands act on the area you last clicked or typed in. With the keyboard in the panel, Cmd+W closes the
@@ -1631,7 +1678,7 @@ so the wrapper's target is gone once the app quits (it then exits 0 silently, as
 - A browser keeps some chords for itself and never passes them to the page: Ctrl+W, Ctrl+T, Ctrl+N (Cmd on a Mac),
   with or without Shift, and Ctrl+Tab / Ctrl+Shift+Tab. In a browser the cockpit's commands bound to one of them use
   the same chord with Alt (Option) added: New Claude Tab Ctrl+Alt+T (⌥⌘T on a Mac), New Shell Tab Ctrl+Alt+Shift+T,
-  Close Tab Ctrl+Alt+W, Close Top Overlay Ctrl+Alt+Shift+W, the tab switcher Ctrl+Alt+Tab. The "in Group" commands (Split view) have no chord there, since New Claude Tab and New Shell Tab take theirs; the palette runs them. The menus and the palette
+  Close Tab Ctrl+Alt+W, Close Top Overlay Ctrl+Alt+Shift+W, the tab switcher Ctrl+Alt+Tab. The "in Split" commands (Tab groups and split view) have no chord there, since New Claude Tab and New Shell Tab take theirs; the palette runs them. The menus and the palette
   show the chord that works there; Settings > Keys shows and edits the desktop's. A command whose Alt chord belongs to
   another command has no chord in the browser (the palette still runs it), and a chord rebound to one the browser
   leaves alone works as it is. Which chords count follows the browser's system while the table is the host's: a Mac

@@ -32,18 +32,27 @@ fails when one of them is gone from `src/renderer`, so keep that marker for ever
 | New tab | button `New tab`, then `menuitem` `Claude` / `Shell` / a custom command; helper `cockpit.newTab('claude' \| 'shell')` |
 | Overflow list | button `All tabs` opens `menu` `All tabs` |
 | Tab menu | right-click the tab (`tab.click({ button: 'right' })`), then `menu` `Tab` |
-| A split group in the strip | `role=group`, named after the group (`zoomed (n hidden)` when zoomed), `[data-group-id]`; right-click its handle `[data-group-handle]` (a click shows the group) for `menu` `Split group <title>` (Rename, Equalize, Ungroup, Close all) |
+| A tab group or a split in the strip | ONE tab per group: `.tab[data-group-id="<id>"][data-group-kind="stack" \| "split"]`, its `role=tab` named `Group <text>, <n> tabs` / `Split <text>, <n> tabs` (`, zoomed` while this view zooms a split; a tab group's text adds ` · <shown member>` when that is not the first). Its `data-tab-id` is the current member (a tab group's shown one, a split's focused one). Helpers `groupTab`, `plainTab` (`split-fixtures.ts`) |
+| ▾ (members) | `[data-group-caret="<id>"]`, `aria-label` `Members of <label>`, `aria-haspopup="menu"`, `aria-expanded`; text `▾ <n>`. The `!` on it is `[data-group-alert]`, shown only while a member this view does not show needs permission (the caret's `aria-description` names them) |
+| ▾ list | `[role=menu][data-member-list="<id>"]`, named `Group <label>` / `Split <label>`; rows `role=menuitem` `[data-member-row="<tabId>"]`, `aria-current="true"` on the current member, a row's ✕ `Close <label>`; a click shows the member (a tab group) or focuses its pane (a split). A tab group's split member is a heading `[data-member-split="<node id>"]` ("◫ Split", named `Split <A> + <B>`, no `data-member-row`: click shows the split, its menu is the split's, its ✕ `Close split …`) followed by one row per pane, `[data-member-row="<tabId>"][data-in-split="<node id>"]` (click shows the split focused on that pane). Then `Ungroup` and the group's own items. Helpers `openMembers`, `showTab` |
+| A split zoomed in this view | `.tab .tab-group-zoom` (⤢, `title` `zoomed, <n> hidden`); `zoomMark(page)` |
+| A group's ✕ | button `Close all of <label> (<n> tabs)` (asks, always) |
 | Tab switcher (Ctrl+Tab) | `dialog` `Switch tab`, `listbox` `Open tabs`, `option`s |
 | Command palette (`MOD+Shift+P`) | `dialog` `Command palette`, `combobox` `Command`, `option`s |
 
 Tab menu items (`menuitem` unless said): `Move left`, `Move right`, `Rename` (Claude tabs only),
-`Split right`, `Split down`, `Show beside ▸` (opens `menu` `Show <label> beside` with `Right of <label>`
-and `Below <label>`), `Move out of group`, `Deliver room messages automatically` (`menuitemcheckbox`), a
+`Split ▸` (opens `menu` `Split`: `New tab to the right`, `New tab below`, then `<label> to the right` and
+`<label> below` for each other tab outside a tab group, which comes beside the right-clicked tab), `Group ▸` (opens
+`menu` `Group`: the tab groups to add it to, then the plain tabs to make a new group with; a full group is
+disabled) on a plain tab, or `Ungroup` on a member, `Move to Terminal panel`, `Deliver room messages automatically` (`menuitemcheckbox`), a
 `group` `Flag` of `menuitemradio`s `Flag Red` … , `Edit note…` (opens `dialog` `Flag note`),
-`Clear flag`, `Close`. A guest sees fewer: a write guest only `Close`, a read guest no menu.
+`Clear flag`, `Close`. On a group's strip tab the menu is the current member's, then the group's own items
+(`[data-group-item]`: `Rename group…` / `Rename split…`, `Equalize` for a split, `Ungroup all`,
+`Close all (<n> tabs)…`); `groupTabMenu(page, groupId)` opens it. A guest sees fewer: a write guest only `Close`,
+a read guest no menu.
 
 Traps:
-- Every strip menu (New tab, All tabs, Tab, Show beside, Split group) closes on Escape or on a click
+- Every strip menu (New tab, All tabs, Tab, Split, Group, a ▾ list) closes on Escape or on a click
   the window sees. Close it with `page.keyboard.press('Escape')` before the next step: left open it
   sits over what you click next, and a click into an iframe (a panel, a page tab, an overlay) never
   reaches the window, so it does not close the menu at all.
@@ -158,8 +167,9 @@ button is enabled only after the dialog has been on top, in a focused, visible w
 
 These are `alertdialog`s too, without the one-second wait:
 - Close a tab (`CloseTabDialog.tsx`, only with `confirmTabClose: true` or unsaved text): title `Close “<label>”?`
-  or `Close all tabs of “<group>”?`; buttons `Cancel`, `Close` / `Close all` / `Discard and Close`; checkbox
-  `Don't ask again`. Escape or a backdrop click cancels. In a server's browser an unsaved close is the
+  or, for a group's ✕ or Close all (always asked), `Close the group "<label>" and its <n> tabs?` / `Close the split …`
+  listing every member; buttons `Cancel`, `Close` / `Close <n> tabs` / `Discard and Close` / `Discard and close <n> tabs`;
+  checkbox `Don't ask again` (never for a group). Escape or a backdrop click cancels. In a server's browser an unsaved close is the
   approval above.
 - Link a plugin on the desktop (`ShellNotices.tsx` `LinkDialog`): `/Link plugin <id>/`, `Deny` / `Allow`.
   Allow is armed at once, but disarmed while an approval covers it. While it is up `#root` is inert,

@@ -3297,7 +3297,9 @@ describe('registerGroupHandlers', () => {
     registerGroupHandlers(router, {
       get: rec('get', { seq: 1, order: [], groups: [] }) as GroupHandlerDeps['get'],
       place: rec('place') as GroupHandlerDeps['place'],
+      stack: rec('stack') as GroupHandlerDeps['stack'],
       remove: rec('remove') as GroupHandlerDeps['remove'],
+      removeMember: rec('removeMember') as GroupHandlerDeps['removeMember'],
       dissolve: rec('dissolve') as GroupHandlerDeps['dissolve'],
       resize: rec('resize') as GroupHandlerDeps['resize'],
       rename: rec('rename') as GroupHandlerDeps['rename']
@@ -3310,7 +3312,13 @@ describe('registerGroupHandlers', () => {
     const web = webCaller({ kind: 'project', windowId: 2, projectId: PROJECT_B }, 'web:4', 'owner')
     await expect(ipc.invoke('groups.get', 11, [{ projectId: PROJECT_B }])).resolves.toEqual({ seq: 1, order: [], groups: [] })
     await expect(ipc.invoke('groups.place', 11, [{ tabId: 'a', at: 'b', edge: 'left', projectId: PROJECT_B }])).resolves.toEqual({ ok: true, seq: 7 })
+    await ipc.invoke('groups.stack', 11, [{ tabId: 'a', with: 'b', projectId: PROJECT_B }])
+    await router.dispatch(web, 'groups.stack', { tabId: 'c', into: 'g1' })
     await router.dispatch(web, 'groups.remove', { tabId: 'a' })
+    // A whole split into a tab group, and Ungroup split.
+    await router.dispatch(web, 'groups.stack', { group: 's1', into: 'g1', tabId: undefined })
+    await router.dispatch(web, 'groups.stack', { group: 's1', with: 'd' })
+    await router.dispatch(web, 'groups.remove', { member: 'm1' })
     await router.dispatch(web, 'groups.dissolve', { groupId: 'g1' })
     await router.dispatch(web, 'groups.resize', { groupId: 'g1', splitId: 's1', sizes: [0.3, 0.7] })
     await ipc.invoke('groups.rename', 12, [{ groupId: 'g1', name: null }])
@@ -3318,13 +3326,19 @@ describe('registerGroupHandlers', () => {
     expect(calls).toEqual([
       ['get', PROJECT_A],
       ['place', PROJECT_A, { tabId: 'a', at: 'b', edge: 'left' }],
+      // Only the intent's own fields reach the service, never the rest of the payload.
+      ['stack', PROJECT_A, { tabId: 'a', with: 'b' }],
+      ['stack', PROJECT_B, { tabId: 'c', into: 'g1' }],
       ['remove', PROJECT_B, 'a'],
+      ['stack', PROJECT_B, { group: 's1', into: 'g1' }],
+      ['stack', PROJECT_B, { group: 's1', with: 'd' }],
+      ['removeMember', PROJECT_B, 'm1'],
       ['dissolve', PROJECT_B, 'g1'],
       ['resize', PROJECT_B, 'g1', 's1', [0.3, 0.7]],
       ['rename', PROJECT_B, 'g1', null],
       ['rename', PROJECT_B, 'g1', 'dev']
     ])
-    for (const ch of ['groups.get', 'groups.place', 'groups.remove', 'groups.dissolve', 'groups.resize', 'groups.rename', 'groups.changed']) {
+    for (const ch of ['groups.get', 'groups.place', 'groups.stack', 'groups.remove', 'groups.dissolve', 'groups.resize', 'groups.rename', 'groups.changed']) {
       expect(REMOTE_CLASS[ch as keyof typeof REMOTE_CLASS]).toBe('yes')
     }
   })
@@ -3336,7 +3350,20 @@ describe('registerGroupHandlers', () => {
       ['groups.place', [{ tabId: 'a', at: 5, edge: 'left' }]],
       ['groups.place', [{ tabId: 'a', at: 'b', edge: 'middle' }]],
       ['groups.place', [null]],
+      ['groups.stack', [{ tabId: 'a' }]],
+      ['groups.stack', [{ tabId: 'a', with: 'b', into: 'g' }]],
+      ['groups.stack', [{ tabId: 5, with: 'b' }]],
+      ['groups.stack', [{ tabId: 'a', with: 5 }]],
+      ['groups.stack', [{ tabId: 'a', into: null }]],
+      ['groups.stack', [null]],
+      ['groups.stack', [{ tabId: 'a', group: 's', with: 'b' }]],
+      ['groups.stack', [{ group: 's' }]],
+      ['groups.stack', [{ group: 5, into: 'g' }]],
+      ['groups.stack', [{ group: 's', with: 'b', into: 'g' }]],
       ['groups.remove', [{ tabId: 1 }]],
+      ['groups.remove', [{ tabId: 'a', member: 'm' }]],
+      ['groups.remove', [{ member: 5 }]],
+      ['groups.remove', [{}]],
       ['groups.dissolve', [{}]],
       ['groups.resize', [{ groupId: 'g', splitId: 's', sizes: 'half' }]],
       ['groups.resize', [{ groupId: 'g', splitId: 's', sizes: [0.5, '0.5'] }]],
