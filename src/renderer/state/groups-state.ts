@@ -147,7 +147,8 @@ export function pruneView(groups: readonly TabGroup[], zoomed: Record<string, st
  * act must not put this view's typing into another Claude. The shape of the snapshot decides, not
  * the op that made it (main's join reads the same shape): the stack still there → its next member; the
  * stack gone (Ungroup all, or the last but one member left) with this tab still open → this tab
- * stays, as a dissolved split's does.
+ * stays, as a dissolved split's does, even when it went into a split: a two-member group's shown
+ * member split elsewhere leaves no group to walk, and main's join keeps that tab too.
  */
 export function selectionAfterSnapshot(
   before: readonly TabGroup[],
@@ -164,7 +165,7 @@ export function selectionAfterSnapshot(
   if (now && leavesOf(now.root).includes(activeId)) return undefined
   if (isStack(was)) {
     const open = (id: string): boolean => order.includes(id)
-    if (intent !== 'leave' && !now && open(activeId) && !groupOf(after, activeId)) return ownEdit ? undefined : { activeId, keysOff: true }
+    if (intent !== 'leave' && !now && open(activeId)) return ownEdit ? undefined : { activeId, keysOff: true }
     const next = stackNext(before, activeId, open)
     return next === undefined ? undefined : { activeId: next, keysOff: intent !== 'leave' }
   }

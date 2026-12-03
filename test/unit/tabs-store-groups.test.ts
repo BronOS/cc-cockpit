@@ -418,6 +418,17 @@ describe('tabs store: tab groups (stacks)', () => {
     expect(s.keysOff).toBe(true)
   })
 
+  it('a two-member stack whose shown member goes into a split elsewhere: that tab stays, keys off (as main keeps it)', () => {
+    const two = run([
+      { type: 'loaded', tabs: ['a', 'b', 'c'].map(tab) },
+      { type: 'groups', snapshot: snap(1, ['a', 'b', 'c'], [stackOf('a', 'b')]) },
+      { type: 'selected', tabId: 'a' }
+    ])
+    const s = run([{ type: 'groups', snapshot: snap(2, ['b', 'a', 'c'], [{ id: 'g2', root: row('s9', leaf('a'), leaf('c')) }]) }], two)
+    expect(s.activeId).toBe('a')
+    expect(s.keysOff).toBe(true)
+  })
+
   it('the stack dissolved elsewhere (Ungroup all): the shown tab stays, keys off', () => {
     const s = run([{ type: 'selected', tabId: 'c' }, { type: 'groups', snapshot: snap(2, ['a', 'b', 'c', 'd', 'e'], []) }], stackBase())
     expect(s.activeId).toBe('c')
