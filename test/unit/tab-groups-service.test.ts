@@ -1226,6 +1226,32 @@ describe('tab groups (stacks) in main', () => {
     expect(t.groups.paneCloseOf('d')).toBeUndefined()
   })
 
+  it('paneCloseOf per view: the closed tab leaves main’s arrangement first, then the view’s projection (as its page gets it)', () => {
+    const t = stackSetup(['a', 'b', 'c', 'd'])
+    // C over D, beside B; A across the bottom.
+    const leaf = (tab: string) => ({ tab })
+    const saved = [
+      {
+        id: 'g',
+        root: {
+          id: 'r',
+          dir: 'column',
+          sizes: [0.5, 0.5],
+          children: [
+            { id: 'top', dir: 'row', sizes: [0.5, 0.5], children: [{ id: 'cd', dir: 'column', sizes: [0.5, 0.5], children: [leaf('c'), leaf('d')] }, leaf('b')] },
+            leaf('a')
+          ]
+        }
+      }
+    ]
+    t.groups.restore('p', saved, new Map(['a', 'b', 'c', 'd'].map((x) => [x, x])))
+    expect(leavesOf(t.groups.groupsOf('p')[0]!.root)).toEqual(['c', 'd', 'b', 'a'])
+    // A guest not shown B, showing D: D closes. Main drops D (C takes the top-left), and the guest's page then gets
+    // that projected: C over A, C where D was. Projecting first and removing after would hand it A.
+    expect(t.groups.paneCloseOf('d')!((x) => x !== 'b')).toEqual({ pane: true, next: 'c' })
+    expect(t.groups.paneCloseOf('d')!()).toEqual({ pane: true, next: 'c' })
+  })
+
   it('docking through dockTab’s real order (out of the group, then docked): the docked member counts as gone', () => {
     const docked = new Set<string>()
     const t = stackSetup(['a', 'b', 'c'], { docked })
