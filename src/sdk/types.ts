@@ -301,7 +301,9 @@ export interface OverlayButton {
    * A toggle: `true` draws it pressed (accent text and fill, `aria-pressed`), `false` plain but still a toggle; absent,
    * a plain button. Send it again with `setButtons` (or your type provider's next answer) when the state changes. Two
    * adjoining `'start'` toggles (the opener's, or the opener's last and a type button's first) draw as one segmented
-   * control, e.g. an issue / mail switch with the current side pressed. An older app ignores it.
+   * control, e.g. an issue / mail switch with the current side pressed. The state is one per overlay, shared by every
+   * view that shows it (the owner's desktop and browsers, guests): a toggle for something per view, such as your page's
+   * drawer, follows the last view that changed it. An older app ignores it.
    */
   pressed?: boolean
 }
@@ -322,7 +324,13 @@ export interface OverlayInfo {
 
 /** A button another plugin adds to every overlay of a type; `run` gets the overlay's info and, as `from`, who clicked (view, access, a guest's `person`; set by main from the connection it bound, never the page; docs/design-overlay-views.md). An older app never sends `from`. */
 export interface OverlayTypeButton extends OverlayButton {
-  run: (overlay: OverlayInfo, from: ViewFrom) => unknown | Promise<{ close?: true } | void>
+  /**
+   * The click. Answer `{ close: true }` to close the overlay, `{ notice: 'Marked unread' }` to tell the person who
+   * clicked (a short toast in that view only: plain text, one line, at most 200 characters, cut beyond), or both. A
+   * thrown error's message shows there the same way, as an error ("Only the owner can …"), so throw what the person
+   * should read. An older app ignores `notice` and only logs a throw.
+   */
+  run: (overlay: OverlayInfo, from: ViewFrom) => unknown | Promise<{ close?: true; notice?: string } | void>
 }
 
 export type OverlaySpec =
@@ -1292,7 +1300,7 @@ export interface PluginContext {
      * It has 500 ms: a slower or throwing provider is skipped (logged in your plugin's log). The
      * info's data came from the opener, so check it (that an id is yours, that a path is inside the
      * project), and before a button that acts on an account, check `opener` too (OverlayInfo). A click calls that button's `run` (it shows busy until it settles, at most 30 s);
-     * `{ close: true }` closes the overlay. Never reaches the overlay's page. Dropped when the plugin
+     * `{ close: true }` closes the overlay, `{ notice }` (or a thrown error's message) shows in the clicking view. Never reaches the overlay's page. Dropped when the plugin
      * stops. Check `typeof ctx.overlay.buttons === 'function'` first: an older app has none.
      */
     buttons(

@@ -243,7 +243,9 @@ with full Node access.
   e.g. Ask while your page's drawer is open), `false` plain; send the new state with `setButtons` (a type provider: in its
   next answer). Two adjoining `start` toggles draw as one segmented control, the pressed half marked: a switch such as
   "◆ Issue KEY | ✉ The mail", one half the opener's last `start` button and the other the opener's next or a type
-  button's first. A non-boolean throws; an older app ignores `pressed`.
+  button's first. The state is one per overlay, shared by every view that shows it (desktop, browsers, guests): a toggle
+  for something per view, such as your page's drawer, shows what the last view to change it did. A non-boolean throws;
+  an older app ignores `pressed`.
   The toolbar's Discuss with Claude shows on an overlay with a `type` or an `onDiscuss` handler
   (`discuss: false` in the spec hides it; `discuss: { tabId }` preselects that Claude tab). It is the
   header's accent button, "→ Discuss with Claude ▾" ("→ Discuss ▾" in a narrow header), a split button: the main part discusses in a new Claude session at once (no picker), the ▾ part lists
@@ -321,7 +323,10 @@ with full Node access.
   plugin whose request opened the overlay (never taken from the spec or `data`): a button that acts
   on an account checks it too, as a source adds its `inbox-item` buttons only on overlays it or the
   reviewer it handed the item to (`cockpit.reviewer`) opened. A click shows the button busy until `run`
-  settles (at most 30 s); `{ close: true }` closes the overlay. A click never reaches the
+  settles (at most 30 s); `{ close: true }` closes the overlay, and `{ notice: 'Marked unread' }` tells the person who
+  clicked: a short toast in that view only (plain text, one line, at most 200 characters, cut beyond). A thrown error's
+  message shows there the same way, as an error, so throw what the person should read ("Only the owner can …"); an
+  older app ignores `notice` and only logs a throw. A click never reaches the
   overlay's page. Returns a disposer; dropped when the plugin stops. Check
   `typeof ctx.overlay.buttons === 'function'` first: an older app has none.
 - Overlay extras, in the spec of any kind: `type: { name, data }` (what the overlay shows: `name` a

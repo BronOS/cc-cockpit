@@ -65,6 +65,31 @@ export interface TypeButtonsAnswer {
   partial: boolean
 }
 
+/** A type button's notice or error as the clicking view shows it, at most this long (cut with "…"). */
+export const MAX_BUTTON_NOTICE = 200
+
+/**
+ * What a type button's click says to the view that clicked it: `notice`, the text its `run` returned (`{ notice }`), or
+ * `error`, the message of what it threw. Shown there as a short toast; either is plain text, one line (`buttonNotice`).
+ */
+export interface TypeButtonOutcome {
+  close?: true
+  notice?: string
+  error?: string
+}
+
+/**
+ * Text a type button's click may show (a notice or an error's message): control characters and runs of white space
+ * become one space, trimmed, cut to MAX_BUTTON_NOTICE with "…". Undefined for a non-string or nothing left: nothing
+ * shows. Cut rather than refused, unlike a note: it is a passing toast, and an error's message is in the log whole.
+ */
+export function buttonNotice(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const text = plain(value).replace(/\s+/g, ' ').trim()
+  if (text === '') return undefined
+  return text.length > MAX_BUTTON_NOTICE ? `${text.slice(0, MAX_BUTTON_NOTICE - 1)}…` : text
+}
+
 /** How long a toolbar click may run (design-next §3.3): the button is idle again after this. */
 export const OVERLAY_CLICK_TIMEOUT_MS = 30_000
 

@@ -193,6 +193,8 @@ test('toggles and the switch: pressed state, one segmented control, Discuss the 
   const segment = header.locator('.overlay-segment')
   await expect(segment).toHaveCount(1)
   await expect(segment).toHaveAttribute('role', 'group')
+  // Named by its halves: a nameless group reads as a bare "group".
+  await expect(segment).toHaveAttribute('aria-label', 'Issue WEB-1 or The mail')
   await expect(segment.locator('[data-button-id]')).toHaveText(['Issue WEB-1', 'The mail'])
   await expect(header.locator('[data-button-id="issue"]')).toHaveAttribute('aria-pressed', 'true')
   await expect(header.locator('[data-button-id="mail"]')).toHaveAttribute('aria-pressed', 'false')
@@ -238,6 +240,19 @@ test('toggles and the switch: pressed state, one segmented control, Discuss the 
   await expect.poll(() => notes(cockpit)).toContain('ask pressed true')
   await header.getByRole('button', { name: 'The mail' }).click()
   await expect.poll(() => notes(cockpit)).toContain('switch mail clicked')
+  // Its run's { notice } shows here as a toast (a status, not an error), and goes by itself.
+  const toast = page.locator('.overlay-notice')
+  await expect(toast).toHaveText('Marked unread')
+  await expect(toast).toHaveAttribute('role', 'status')
+  await expect(toast).not.toHaveAttribute('data-error')
+  // A thrown refusal shows the same way, as an error the person can read; the overlay stays.
+  await expect(header.locator('[data-button-id="mail"]')).not.toHaveAttribute('aria-busy', 'true')
+  await header.getByRole('button', { name: 'The mail' }).click()
+  await expect(toast).toHaveText('Only the owner can switch to the mail')
+  await expect(toast).toHaveAttribute('role', 'alert')
+  await expect(toast).toHaveAttribute('data-error', 'true')
+  await expect(header).toBeVisible()
+  await expect(toast).toHaveCount(0, { timeout: 10_000 })
 
   // Discuss: the accent, "→ Discuss with Claude"; "→ Discuss" in a narrow header.
   const discussMain = header.locator('.overlay-discuss-main')

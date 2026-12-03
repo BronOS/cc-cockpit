@@ -1912,6 +1912,25 @@ describe('overlay toolbar (design-next §3.3, §3.6)', () => {
     expect(events.filter((e) => e.event === 'overlay.ended')).toHaveLength(1)
   })
 
+  it("a type click's notice and error come back checked again: plain, one line, capped; junk is dropped", async () => {
+    const answers: unknown[] = [
+      { notice: 'Marked unread' },
+      { close: true, error: 'Only the owner\ncan switch' },
+      { notice: 'z'.repeat(400), error: 7 },
+      { notice: '   ', error: ['x'] },
+      null
+    ]
+    const { api } = toolbarHost((c) => (c.method === 'overlay.buttonClick' ? answers.shift() : { buttons: [], partial: false }))
+    const buttons = api.overlayButtons
+    await expect(buttons.click('key-1', 'a.two', 'edit', query)).resolves.toEqual({ close: false, notice: 'Marked unread' })
+    await expect(buttons.click('key-1', 'a.two', 'edit', query)).resolves.toEqual({ close: true, error: 'Only the owner can switch' })
+    const long = await buttons.click('key-1', 'a.two', 'edit', query)
+    expect(long.notice).toHaveLength(200)
+    expect(long).not.toHaveProperty('error')
+    await expect(buttons.click('key-1', 'a.two', 'edit', query)).resolves.toEqual({ close: false })
+    await expect(buttons.click('key-1', 'a.two', 'edit', query)).resolves.toEqual({ close: false })
+  })
+
   it('a host answer without a list is refused; a plugin ctx ending asks the toolbars again', async () => {
     const refreshed: number[] = []
     deps.refreshOverlayButtons = (windowId) => refreshed.push(windowId)

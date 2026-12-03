@@ -71,6 +71,7 @@ import {
 import { chordFromEvent } from '../../shared/keys'
 import {
   OVERLAY_CLICK_TIMEOUT_MS,
+  buttonNotice,
   parseOverlayButtons,
   parseOverlayExtras,
   type CleanOverlayButton,
@@ -343,7 +344,13 @@ export interface OverlayTypeButtons {
    * Run one; `close` when its run answered `{ close: true }`. `view`: the remote view whose toolbar
    * was clicked (the caller main bound), absent for the desktop's: the run acts there.
    */
-  click(key: string, pluginId: string, buttonId: string, query: OverlayTypeQuery, view?: ViewId): Promise<{ close: boolean }>
+  click(
+    key: string,
+    pluginId: string,
+    buttonId: string,
+    query: OverlayTypeQuery,
+    view?: ViewId
+  ): Promise<{ close: boolean; notice?: string; error?: string }>
   /** The overlay went: the host forgets its runs. */
   ended(key: string): void
 }
@@ -2174,8 +2181,22 @@ export class OverlayManager {
     }
     void within(sent, OVERLAY_CLICK_TIMEOUT_MS, `${what} took longer than ${OVERLAY_CLICK_TIMEOUT_MS / 1000} s`)
       .then((answer) => {
-        const close = click.source === 'type' && (answer as { close?: unknown } | null)?.close === true
-        if (close) this.finish(overlay, { kind: 'dismissed' })
+        if (click.source !== 'type') return
+        const a = (answer ?? {}) as { close?: unknown; notice?: unknown; error?: unknown }
+        // What the run said goes to the view that clicked, and to it only (a toast there), before a close: the
+        // toast outlives the overlay. Checked again here; a timeout or a click main sent wrong is only logged.
+        const error = buttonNotice(a.error)
+        if (error !== undefined) this.log(`${what} failed: ${error}`)
+        const text = error ?? buttonNotice(a.notice)
+        if (text !== undefined && viewId !== undefined) {
+          this.options.emitToView?.(viewId, 'overlays.notice', {
+            overlayId: overlay.id,
+            pluginId: click.pluginId,
+            text,
+            ...(error !== undefined ? { error: true as const } : {})
+          })
+        }
+        if (a.close === true) this.finish(overlay, { kind: 'dismissed' })
       })
       .catch((err: unknown) => this.log(`${what} failed: ${toError(err).message}`))
       .finally(() => {

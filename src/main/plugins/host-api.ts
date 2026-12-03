@@ -201,7 +201,7 @@
 //                                                                (each with its plugin id: one of this
 //                                                                host's, or the button is refused)
 //   overlay.buttonClick { source: 'opener', pluginId, handle, buttonId, view?, from } | { source: 'type',
-//                         key, pluginId, buttonId, info, view?, from } -> { close } | null   a click, 30 s
+//                         key, pluginId, buttonId, info, view?, from } -> { close?, notice?, error? } | null  a click, 30 s
 //                         bound (`view`: the remote view whose toolbar was clicked; `from` as above)
 //   overlay.ended   { key } (event)                              that typed overlay went
 //   overlay.discuss { pluginId, handle, view?, from } -> { text } | null  Discuss asks the opener for
@@ -308,6 +308,7 @@ import {
   MAX_OVERLAY_BUTTONS,
   MAX_OVERLAY_SOURCES,
   OVERLAY_CLICK_TIMEOUT_MS,
+  buttonNotice,
   parseOverlayButtons,
   type CleanOverlayButton,
   type CleanTypeButton,
@@ -3138,7 +3139,14 @@ export class HostApi {
           ...remoteView(view),
           from
         })
-        return { close: (answer as { close?: unknown } | null)?.close === true }
+        // Checked again (main never trusts a host): plain, one line, capped.
+        const a = (answer ?? {}) as { close?: unknown; notice?: unknown; error?: unknown }
+        const out: { close: boolean; notice?: string; error?: string } = { close: a.close === true }
+        const notice = buttonNotice(a.notice)
+        if (notice !== undefined) out.notice = notice
+        const error = buttonNotice(a.error)
+        if (error !== undefined) out.error = error
+        return out
       },
       ended: (key) => {
         if (!this.revoked) this.emit('overlay.ended', { key })

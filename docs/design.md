@@ -808,7 +808,9 @@ when a plugin that added buttons stops, plus once more after an ask that failed 
 provider (`partial`, 1.5 s). An answer applies unless a newer one already did, in main and in the host's runs alike,
 so a newer ask that fails leaves the older answer showing rather than the open's empty list; a click is accepted only for a button main currently shows (not
 busy, not disabled), from that window's host, and goes main → host as a request (30 s bound, busy
-meanwhile); `{ close: true }` dismisses the overlay. A click never reaches the page. The `type` is
+meanwhile); `{ close: true }` dismisses the overlay. `{ notice }`, or a thrown error's message, goes to the clicking view
+only (`overlays.notice`, plain, one line, 200 characters, checked by the host and again by main) and shows there as a
+toast outside the overlay, so it outlives a close; a guest gets it only while it sees the overlay and the plugin. A click never reaches the page. The `type` is
 untrusted data from the opener: a button provider checks it. The info's `opener` is main's: the plugin id
 HostApi accepted the open for (`core`, `cli` otherwise), never a field of the spec, so a source gates its
 `inbox-item` buttons on it (itself or the reviewer it handed the item to). Well-known types: `file` `{ path, mime? }`

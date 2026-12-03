@@ -223,7 +223,13 @@ export function OverlayToolbar(props: {
             run.length === 1 ? (
               button(run[0]!)
             ) : (
-              <div key={`segment/${entryKey(run[0]!)}`} className="overlay-segment" role="group">
+              // Named by its halves ("◆ Issue KEY or ✉ The mail"): a group with no name is read as a bare "group".
+              <div
+                key={`segment/${entryKey(run[0]!)}`}
+                className="overlay-segment"
+                role="group"
+                aria-label={run.map((e) => e.button.label).join(' or ')}
+              >
                 {run.map((entry) => button(entry))}
               </div>
             )

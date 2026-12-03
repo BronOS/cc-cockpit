@@ -111,6 +111,14 @@ describe('guestEvent', () => {
       expect(guestEvent('overlays.reload', { overlayId: 'o1', copy: 'mine' }, own({ overlayVisible: () => false }))).toBeUndefined()
     })
 
+    it("overlays.notice: a guest's own click on an overlay it sees, of a plugin shown to it", () => {
+      const n = { overlayId: 'o1', pluginId: 'p.mail', text: 'Marked unread' }
+      expect(guestEvent('overlays.notice', n, own({ pluginVisible: () => true }))).toEqual(n)
+      // The overlay went or is hidden from it (a click that closed it), or the plugin is hidden: dropped.
+      expect(guestEvent('overlays.notice', n, own({ pluginVisible: () => true, overlayVisible: () => false }))).toBeUndefined()
+      expect(guestEvent('overlays.notice', n, own({ pluginVisible: (id) => id !== 'p.mail' }))).toBeUndefined()
+    })
+
     it('with no ownCopy source wired, none of them reaches a guest (fail closed)', () => {
       for (const name of ['overlays.message', 'overlays.hide', 'overlays.reload'] as const) {
         expect(guestEvent(name, { overlayId: 'o1', copy: 'mine', message: '"x"' }, ctx({ overlayVisible: () => true })), name).toBeUndefined()

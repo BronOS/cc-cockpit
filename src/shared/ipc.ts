@@ -2351,6 +2351,12 @@ export interface IpcEventMap {
    * page, which connects again as a new copy. Sent to the copy's view only.
    */
   'overlays.reload': { overlayId: string; copy: string }
+  /**
+   * What a type button's click said (its run's `{ notice }`, or `error`: the message it threw): plain text, one line,
+   * at most 200 characters (shared/overlay-buttons.ts buttonNotice). Sent to the view that clicked only, which shows it
+   * as a short toast (it outlives the overlay when the click closed it).
+   */
+  'overlays.notice': { overlayId: string; pluginId: string; text: string; error?: true }
   /** The project's commands changed (a plugin registered or dropped one): replace the key table. */
   'commands.updated': CommandsView
   /**
@@ -2703,6 +2709,7 @@ export const EVENT_CHANNELS = [
   'overlays.message',
   'overlays.hide',
   'overlays.reload',
+  'overlays.notice',
   'commands.updated',
   'panels.reload',
   'webviews.navigated',
@@ -3033,6 +3040,8 @@ export const REMOTE_CLASS: Readonly<Record<InvokeChannel | EventChannel, RemoteC
   // To the one view whose copy it names (OverlayManager.hideCopy, reloadCopy), like its messages.
   'overlays.hide': 'yes',
   'overlays.reload': 'yes',
+  // To the one view that clicked the type button (OverlayManager.buttonClick).
+  'overlays.notice': 'yes',
   'overlays.take': 'yes',
   'overlays.button': 'yes',
   'overlays.discuss': 'yes',

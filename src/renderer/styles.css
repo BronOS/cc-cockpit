@@ -2392,6 +2392,31 @@ body.shell-dragging .page-tab-frame {
   background: rgb(0 0 0 / 0.45);
   color: var(--cc-fg);
 }
+/* A type button's notice (`overlays.notice`), as the mock-up's toast: bottom centre, above the overlays. */
+.overlay-notice {
+  position: fixed;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 10px 14px;
+  border: 1px solid var(--cc-border-strong);
+  border-radius: 8px;
+  background: var(--cc-bg-menu);
+  color: var(--cc-fg);
+  box-shadow: 0 8px 24px var(--cc-shadow);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+/* An error is marked by a leading sign and weight, not a colour alone. */
+.overlay-notice[data-error='true']::before {
+  content: '⚠ ';
+}
+.overlay-notice[data-error='true'] {
+  font-weight: 600;
+}
 .overlay-frame {
   display: flex;
   flex-direction: column;

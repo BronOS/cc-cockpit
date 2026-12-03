@@ -94,7 +94,7 @@ describe('OverlayButtonRegistry', () => {
     expect(logs.map((l) => l.text).join('\n')).toMatch(/"a" is used twice[\s\S]*more than 4/)
   })
 
-  it('a click runs the button of the latest answer; { close: true } goes back, a throw is logged and rethrown', async () => {
+  it('a click runs the button of the latest answer; { close: true } goes back, a throw is logged and answered as an error', async () => {
     const { reg, logs } = registry()
     const runs: OverlayInfo[] = []
     let state = 'unread'
@@ -113,7 +113,7 @@ describe('OverlayButtonRegistry', () => {
     await expect(reg.click({ key: 'k', pluginId: 'p.mail', buttonId: 'read', info: item, from: OWNER })).resolves.toBeNull()
     expect(runs[0]?.type.data).toEqual({ source: 'p.mail', id: 't1' })
     await expect(reg.click({ key: 'k', pluginId: 'p.mail', buttonId: 'done', info: item, from: OWNER })).resolves.toEqual({ close: true })
-    await expect(reg.click({ key: 'k', pluginId: 'p.mail', buttonId: 'fail', info: item, from: OWNER })).rejects.toThrow('no network')
+    await expect(reg.click({ key: 'k', pluginId: 'p.mail', buttonId: 'fail', info: item, from: OWNER })).resolves.toEqual({ error: 'no network' })
     expect(logs.at(-1)).toMatchObject({ pluginId: 'p.mail', text: expect.stringMatching(/"fail" failed: no network/) })
     // Not asked again yet: "unread" is not a button of that overlay.
     await expect(reg.click({ key: 'k', pluginId: 'p.mail', buttonId: 'unread', info: item, from: OWNER })).rejects.toThrow(/no button "unread"/)
@@ -122,6 +122,41 @@ describe('OverlayButtonRegistry', () => {
     // Another overlay's key, another plugin's id: nothing to run.
     await expect(reg.click({ key: 'k2', pluginId: 'p.mail', buttonId: 'done', info: item, from: OWNER })).rejects.toThrow(/no button/)
     await expect(reg.click({ key: 'k', pluginId: 'p.other', buttonId: 'done', info: item, from: OWNER })).rejects.toThrow(/no button/)
+  })
+
+  it('{ notice } goes back plain, one line and capped, with or without a close; a bad one is logged and dropped', async () => {
+    const { reg, logs } = registry()
+    // At most 4 a provider: two plugins' buttons.
+    reg.register('p.mail', 'inbox-item', () => [
+      button('unread', () => ({ notice: 'Marked\x07 unread\n' })),
+      button('both', () => ({ close: true, notice: 'Done' })),
+      button('long', () => ({ notice: 'y'.repeat(500) })),
+      button('blank', () => ({ notice: '  ' }))
+    ])
+    reg.register('p.cal', 'inbox-item', () => [
+      button('odd', () => ({ notice: 42 })),
+      button('refuse', async () => {
+        throw new Error('Only the owner can switch')
+      }),
+      button('empty', () => {
+        throw new Error('')
+      })
+    ])
+    const item = info({ source: 'p.mail', id: 't1' }, 'inbox-item')
+    await reg.list({ key: 'k', info: item, from: OWNER })
+    const click = (buttonId: string): Promise<unknown> =>
+      reg.click({ key: 'k', pluginId: ['unread', 'both', 'long', 'blank'].includes(buttonId) ? 'p.mail' : 'p.cal', buttonId, info: item, from: OWNER })
+    await expect(click('unread')).resolves.toEqual({ notice: 'Marked unread' })
+    await expect(click('both')).resolves.toEqual({ close: true, notice: 'Done' })
+    const long = (await click('long')) as { notice: string }
+    expect(long.notice).toHaveLength(200)
+    expect(long.notice.endsWith('…')).toBe(true)
+    await expect(click('blank')).resolves.toBeNull()
+    await expect(click('odd')).resolves.toBeNull()
+    expect(logs.at(-1)).toMatchObject({ pluginId: 'p.cal', text: expect.stringMatching(/"odd": notice must be/) })
+    await expect(click('refuse')).resolves.toEqual({ error: 'Only the owner can switch' })
+    // An error with no message still says which button failed.
+    await expect(click('empty')).resolves.toEqual({ error: expect.stringMatching(/empty/) })
   })
 
   it('ended drops the runs, also of an answer that comes back after it', async () => {
