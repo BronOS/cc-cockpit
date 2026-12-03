@@ -527,7 +527,8 @@ with full Node access.
 - `groupName` with `into` (`{ ..., into: tabId, groupName: 'Checkout redesign' }`): the name the tab group gets when
   this open makes it (the anchor was a plain tab). It never renames a group that already exists (the person's name, or
   none, stays) and is ignored when the open stays plain; naming at creation is all a plugin can do to a group. The rule
-  is the person's Rename group…: trimmed, 1-60 characters, no control, bidi or invisible characters; a bad name, or
+  is the person's Rename group… (and tab names'): trimmed, 1-60 characters, no control characters, bidi marks or overrides, line or paragraph separators, zero-width space, word joiner, invisible operators or byte order mark (other format characters, such as
+  the joiners in emoji, are allowed); a bad name, or
   `groupName` without `into`, rejects before the open counts. An older app ignores it.
 
 ## Tab toggles
