@@ -179,6 +179,65 @@ test('header slots: start after the title, Discuss, labelled, a divider, icons i
     ])
 })
 
+test('toggles and the switch: pressed state, one segmented control, Discuss the accent; the header is 45 px', async ({ cockpit }) => {
+  const { page } = cockpit
+  await enable(cockpit, [TOOLBAR, 'overlay-toolbar'], [TYPEBUTTONS, 'overlay-type-buttons'])
+  await run(cockpit, 'switch')
+
+  const header = page.locator('.overlay[data-kind="html"] .overlay-header')
+  await expect(header.locator('[data-button-id="mail"]')).toBeVisible({ timeout: 15_000 })
+  // The opener's pressed start toggle and the type plugin's start toggle: one group, in that order, both by the title.
+  const segment = header.locator('.overlay-segment')
+  await expect(segment).toHaveCount(1)
+  await expect(segment).toHaveAttribute('role', 'group')
+  await expect(segment.locator('[data-button-id]')).toHaveText(['Issue WEB-1', 'The mail'])
+  await expect(header.locator('[data-button-id="issue"]')).toHaveAttribute('aria-pressed', 'true')
+  await expect(header.locator('[data-button-id="mail"]')).toHaveAttribute('aria-pressed', 'false')
+  expect(await headerParts(header)).toEqual([
+    'overlay-title',
+    'start:issue,mail',
+    'overlay-spacer',
+    'overlay-discuss',
+    'labelled:ask',
+    'divider:close',
+    'overlay-close'
+  ])
+  // Pressed reads in the text colour too (the accent), not only a faint fill.
+  const color = (sel: string): Promise<string> => header.locator(sel).evaluate((e) => getComputedStyle(e).color)
+  const accent = await header.locator('.overlay-discuss-main').evaluate((e) => getComputedStyle(e).backgroundColor)
+  expect(await color('[data-button-id="issue"]')).toBe(accent)
+  expect(await color('[data-button-id="mail"]')).not.toBe(accent)
+  // Hovered, the pressed half stays pressed.
+  await header.locator('[data-button-id="issue"]').hover()
+  expect(await color('[data-button-id="issue"]')).toBe(accent)
+
+  // The labelled toggle: the opener flips it with setButtons, and the header follows.
+  const ask = header.getByRole('button', { name: 'Ask' })
+  await expect(ask).toHaveAttribute('aria-pressed', 'false')
+  await ask.click()
+  await expect(ask).toHaveAttribute('aria-pressed', 'true')
+  expect(await color('[data-button-id="ask"]')).toBe(accent)
+  await expect.poll(() => notes(cockpit)).toContain('ask pressed true')
+  await header.getByRole('button', { name: 'The mail' }).click()
+  await expect.poll(() => notes(cockpit)).toContain('switch mail clicked')
+
+  // Discuss: the accent, "→ Discuss with Claude"; "→ Discuss" in a narrow header.
+  const discussMain = header.locator('.overlay-discuss-main')
+  await expect(discussMain).toHaveClass(/cc-primary/)
+  await expect(header.locator('.overlay-discuss-more')).toHaveClass(/cc-primary/)
+  await expect(discussMain).toHaveText('→Discuss with Claude')
+  await expect(discussMain.locator('.overlay-discuss-long')).toBeVisible()
+  // The mock-up's bar: 28 px controls in a 45 px row.
+  expect((await header.boundingBox())!.height).toBe(45)
+  expect((await ask.boundingBox())!.height).toBe(28)
+  expect((await discussMain.boundingBox())!.height).toBe(28)
+  await header.evaluate((h) => {
+    h.style.width = '600px'
+  })
+  await expect(discussMain.locator('.overlay-discuss-long')).toBeHidden()
+  await expect(discussMain).toBeVisible()
+})
+
 const mainPart = (c: Cockpit) => c.page.locator('.overlay .overlay-discuss').getByRole('button', { name: 'Discuss in a new Claude session' })
 const menuPart = (c: Cockpit) => c.page.locator('.overlay .overlay-discuss').getByRole('button', { name: 'Discuss in an existing session' })
 const menu = (c: Cockpit) => c.page.getByRole('dialog', { name: 'Discuss in an existing session' })

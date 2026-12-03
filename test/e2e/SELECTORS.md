@@ -118,6 +118,7 @@ panes on the default window fall under the auto-zoom size and only one is drawn.
 | Its toolbar | `.overlay[data-kind="html"] .overlay-header`; title `.overlay-title` |
 | A toolbar button | by its label (`toolbar.getByRole('button', { name: 'Edit' })`; an icon-only one is named by its label too), or `[data-button-id="<id>"][data-source="opener" \| "type"]`, with `data-slot="start" \| "icon"` when it has one |
 | Toolbar groups | `.overlay-buttons[data-group="start" \| "labelled" \| "icons"]`; `.overlay-spacer` after the start group; `.overlay-divider[data-before="icons" \| "close"]` |
+| Toggles | a button with `pressed` has `aria-pressed` `"true"` / `"false"` (none on a plain one); adjoining `start` toggles sit in `.overlay-segment` (`group`); folded into "…", a `menuitemcheckbox` with `aria-checked` |
 | Overflowed buttons | button `More buttons`, then `menu` with `menuitem`s |
 | Discuss | `group` `Discuss with Claude`: buttons `Discuss in a new Claude session` and `Discuss in an existing session`; the latter opens `dialog` `Discuss in an existing session` with `listbox` `Send to` |
 | Close | button `Close overlay` |

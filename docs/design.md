@@ -790,7 +790,11 @@ the spec, at most 4, clicks reach `handle.onButton`, `setButtons` replaces them)
 add for the overlay's `type` (`ctx.overlay.buttons`); each says its place with `slot: 'start' | 'icon'` (absent: the
 labelled group; `icon` needs an icon; an older app drops the key and shows labels). In `start` and the labelled
 group the opener's come first, in `icon` last, so the opener's own icons end the row by ✕ (the mail window: Discuss ▾,
-Ask, Done (Inbox), a divider, ✓ ↗ ⋯, ✕). There is no divider between the opener's and the type buttons. More than 6
+Ask, Done (Inbox), a divider, ✓ ↗ ⋯, ✕). There is no divider between the opener's and the type buttons. The row is 45 px
+with 28 px controls (the mail window's mock-up). A button with `pressed` is a toggle (`aria-pressed`; pressed: the
+accent's text on its soft fill, so the state is a colour of the text too, not only a faint fill), and adjoining `start`
+toggles draw as one segmented control (`startRuns`: the issue / mail switch, whose halves may be the opener's and a
+type button); a toggle alone, or folded into "…" (a checked item there), is a single button. More than 6
 buttons: 5 show and "…" takes the 6th place, folding in this order: the type buttons with no slot (last first), the
 type `start` buttons, the type `icon` buttons, the opener's labelled buttons; the opener's `start` and `icon` buttons
 never fold (the opener's Ask stays in reach however many plugins add buttons); Esc with the menu open
@@ -844,7 +848,9 @@ being the default: the Reviewer is the default for a plain click, so the Editor 
 by Edit, `ctx.services` `editor.open` and `ccc edit`.
 
 **Discuss with Claude** (`DiscussPopover.tsx`, `main/overlays/discuss.ts`). Shown for an overlay with a
-`type` or an `onDiscuss` handler unless the spec says `discuss: false`. It is a split button: the main part
+`type` or an `onDiscuss` handler unless the spec says `discuss: false`. Always the header's accent (primary) control,
+"→ Discuss with Claude ▾", shortened to "→ Discuss ▾" by a container query when the header is 640 px or narrower
+(`setDiscussPrimary` is still accepted and changes nothing). It is a split button: the main part
 sends to a new session at once (no note); the ▾ part (disabled with no Claude tab) lists this window's
 Claude tabs (status; preselected first, then waiting, then busy as queued, `discuss-tabs.ts`) with a note;
 the preselection is the opener's `discuss.tabId`, else the active Claude tab (`src/shared/discuss.ts`,

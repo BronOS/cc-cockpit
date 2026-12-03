@@ -436,6 +436,13 @@ describe('guide drift guards', () => {
     for (const name of PANEL_HEADER_ICONS) expect(topic('api')).toContain(`\`${name}\``)
   })
 
+  it('documents a toggle button, its segmented pair, and Discuss as the accent button', () => {
+    expect(topic('api')).toContain('`pressed: boolean` makes a button a toggle')
+    expect(topic('api')).toContain('Two adjoining `start` toggles draw as one segmented control')
+    expect(topic('api')).toContain('"→ Discuss with Claude ▾"')
+    expect(topic('api')).toContain('`setDiscussPrimary(on)` is still accepted and changes nothing')
+  })
+
   // D5 (Post in the Reply tab): the rule is one primary per pane, both where style.md states it and where plugins.md
   // repeats it, and an overlay pane's own action may stay in the pane. A guide that says "per view" again fails here.
   it('style.md says one primary per pane', () => {

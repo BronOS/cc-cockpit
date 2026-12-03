@@ -285,6 +285,13 @@ export interface OverlayButton {
   disabled?: boolean
   /** Shown as under way; clicks are ignored. */
   busy?: boolean
+  /**
+   * A toggle: `true` draws it pressed (accent text and fill, `aria-pressed`), `false` plain but still a toggle; absent,
+   * a plain button. Send it again with `setButtons` (or your type provider's next answer) when the state changes. Two
+   * adjoining `'start'` toggles (the opener's, or the opener's last and a type button's first) draw as one segmented
+   * control, e.g. an issue / mail switch with the current side pressed. An older app ignores it.
+   */
+  pressed?: boolean
 }
 
 /** What a plugin that adds buttons for an overlay type is told about the overlay. */
@@ -434,9 +441,9 @@ export interface OverlayHandle {
    */
   onDiscuss(handler: (from: ViewFrom) => Promise<{ text: string } | null> | { text: string } | null): Disposer
   /**
-   * Draw Discuss with Claude as the toolbar's primary (accent) button, or plain again with `false`
-   * (the default): e.g. once the page holds something worth sending. Held until the overlay exists;
-   * a no-op once it ended or while Discuss is not shown. An older app has no such method.
+   * Kept for plugins written for an earlier app, where Discuss with Claude was plain until this said `true`: Discuss is
+   * now always the toolbar's accent button, so the call changes nothing (a non-boolean still throws). An older app
+   * has no such method.
    */
   setDiscussPrimary(on: boolean): void
   /**
