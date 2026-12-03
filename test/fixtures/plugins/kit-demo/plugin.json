@@ -25,6 +25,10 @@
       {
         "id": "media",
         "title": "Kit demo: Open an original sized by a media query"
+      },
+      {
+        "id": "cycle",
+        "title": "Kit demo: Open an original sized in a cycle of three heights"
       }
     ]
   },

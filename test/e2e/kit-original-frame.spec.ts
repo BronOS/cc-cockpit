@@ -16,7 +16,12 @@ const KIT = 'test.kitdemo'
 async function link(c: Cockpit): Promise<void> {
   await c.hook('linkPlugin', join(FIXTURES, 'kit-demo'))
   await c.hook('enablePlugin', c.projectDir, KIT)
-  await expect.poll(async () => (await c.hook<HostStatus>('hostStatus', c.projectDir)).plugins.some((p) => p.id === KIT && p.state === 'active'), { timeout: 20_000 }).toBe(true)
+  const active = async (): Promise<boolean> => (await c.hook<HostStatus>('hostStatus', c.projectDir)).plugins.some((p) => p.id === KIT && p.state === 'active')
+  await expect.poll(active, { timeout: 20_000 }).toBe(true)
+  // On Linux a linked folder is polled (dev-watch.ts, every 2 s), and the poller's first comparison sometimes reloads
+  // the plugin about 2 s after the link though no file changed, which dismisses an overlay opened meanwhile. Past it.
+  await c.page.waitForTimeout(2_500)
+  await expect.poll(active, { timeout: 20_000 }).toBe(true)
 }
 async function run(c: Cockpit, command: string): Promise<void> {
   await expect
@@ -137,7 +142,11 @@ async function expectWalls(page: Page, header: (url: string) => Promise<string>)
   const csp = await header(pageUrl)
   const directive = (name: string): string => csp.split(';').map((d) => d.trim()).find((d) => d.split(/\s+/)[0] === name) ?? ''
   expect(directive('script-src')).not.toMatch(/'unsafe-inline'|'unsafe-eval'|\*|data:|blob:/)
-  expect(directive('script-src')).toMatch(/^script-src \S+$/)
+  // Exactly the plugin's own files: its cc-plugin:// origin, or over http its /p/<token>/<id>/ folder (not http:, not the
+  // gateway's whole origin).
+  const own = pageUrl.startsWith('cc-plugin:') ? `cc-plugin://${KIT}` : /^https?:\/\/[^/]+\/p\/[^/]+\//.exec(pageUrl)?.[0] + `${KIT}/`
+  expect(own).toBeTruthy()
+  expect(directive('script-src')).toBe(`script-src ${own}`)
   expect(directive('frame-src')).toBe("frame-src 'none'")
   expect(directive('sandbox')).not.toContain('allow-same-origin')
 
@@ -161,7 +170,7 @@ async function expectWalls(page: Page, header: (url: string) => Promise<string>)
   expect(await kit.locator('body').evaluate(() => [...document.querySelectorAll('iframe')].map((f) => f.contentDocument === null))).toEqual([true, true, true])
 }
 
-/** A mail sized by the frame's own height: the frame stops changing, and no more heights come once it has. */
+/** A mail sized by the frame's own height: the frame stops changing, no more heights come once it has, and it fits. */
 async function expectSettles(page: Page): Promise<void> {
   const kit = kitDoc(page)
   const frame = kit.locator('iframe.cc-kit-original-frame')
@@ -183,7 +192,10 @@ async function expectSettles(page: Page): Promise<void> {
   await page.waitForTimeout(1_500)
   expect(await height()).toBe(settled)
   expect((await heard(page)).length).toBe(n)
-  expect((await heard(page)).filter((h) => h.startsWith('real:')).length).toBeLessThanOrEqual(40)
+  // Stopped at the tallest it measured: the document fits, nothing scrolls inside the frame.
+  expect(await kit.frameLocator('iframe.cc-kit-original-frame').locator('html').evaluate(() => document.documentElement.scrollHeight <= window.innerHeight + 1)).toBe(true)
+  // 40 reports, then at most one more: the tallest height measured.
+  expect((await heard(page)).filter((h) => h.startsWith('real:')).length).toBeLessThanOrEqual(41)
 }
 
 test('the Original frame takes its document\'s height, grows when a folded part opens, and runs nothing of the mail', async () => {
@@ -202,17 +214,31 @@ test('the Original frame takes its document\'s height, grows when a folded part 
     await expectWalls(c.page, (url) => c.app.evaluate(async ({ net }, u) => (await net.fetch(u)).headers.get('content-security-policy') ?? '', url))
     // The folded part opened in expectWalls: the frame grew with it.
     await expect.poll(() => kit.locator('iframe.cc-kit-original-frame').evaluate((f) => f.getBoundingClientRect().height), { timeout: 10_000 }).toBeGreaterThan(before + 300)
+    // The page reflows the frame (a narrower column, then back, then narrower still): each width is measured again, so
+    // the frame keeps fitting its document with no white left from a narrower width.
+    const real = kit.locator('iframe.cc-kit-original-frame')
+    const fit = (): Promise<{ fits: boolean; white: number }> =>
+      inner.locator('html').evaluate(() => ({
+        fits: document.documentElement.scrollHeight <= window.innerHeight + 1,
+        white: window.innerHeight - Math.max(document.documentElement.getBoundingClientRect().height, document.body.scrollHeight),
+      }))
+    const wide = await real.evaluate((f) => f.getBoundingClientRect().height)
+    for (const width of ['35%', '100%', '25%']) {
+      await real.evaluate((f, w) => (f.style.width = w), width)
+      await expect.poll(async () => { const f = await fit(); return f.fits && f.white <= 2 }, { timeout: 10_000 }).toBe(true)
+      if (width === '100%') expect(Math.abs((await real.evaluate((f) => f.getBoundingClientRect().height)) - wide)).toBeLessThanOrEqual(2)
+    }
   } finally {
     await close()
   }
 })
 
-test('a mail sized by the frame\'s own height (vh, a min-height media pair) settles instead of resizing for ever', async () => {
+test('a mail sized by the frame\'s own height (vh, a min-height media pair, a cycle of three) settles instead of resizing for ever', async () => {
   test.setTimeout(120_000)
   const { cockpit: c, close } = await launchCockpit()
   try {
     await link(c)
-    for (const command of ['loop', 'media']) {
+    for (const command of ['loop', 'media', 'cycle']) {
       await run(c, `${KIT}/${command}`)
       await expect(kitDoc(c.page).locator('iframe.cc-kit-original-frame')).toBeVisible({ timeout: 20_000 })
       await listen(c.page)
@@ -237,6 +263,14 @@ test('in a browser view (http) the Original frame is measured the same way, behi
     const page = browser.page
     await page.getByRole('list', { name: 'Open projects' }).getByRole('link').click()
     await expect(page.locator('.tabs-pane')).toBeVisible()
+    // A mail sized by the frame's own height settles in the browser too (first: Escape closes it while no frame has the
+    // focus).
+    await run(c, `${KIT}/cycle`)
+    await expect(kitDoc(page).locator('iframe.cc-kit-original-frame')).toBeVisible({ timeout: 20_000 })
+    await listen(page)
+    await expectSettles(page)
+    await page.keyboard.press('Escape')
+    await expect(page.locator('iframe[title="Kit demo"]')).toHaveCount(0, { timeout: 10_000 })
     await run(c, `${KIT}/tall`)
     await expect(kitDoc(page).locator('iframe.cc-kit-original-frame')).toBeVisible({ timeout: 20_000 })
     await listen(page)
