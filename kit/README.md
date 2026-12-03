@@ -263,13 +263,14 @@ ccKit.mountOriginal(container: HTMLElement, opts: {
   // script settles: a mail sized by the frame's own height (vh, media queries on the height) stops at the tallest
   // height it measured; a change of the frame's width or a folded part opened measures again. Until the first height, and when
   // the URL is unknown or not one exact file (a folder, a bare origin, a '*', an encoded '/', a query; then no script and the old
-  // sandbox), about the document's own height (`estimate`: text, blocks, pictures), at most 70vh. The paper has no border
-  // and no padding of its own: the sender's design fills the column.
+  // sandbox), about the document's own height (`estimate`: text, blocks, pictures), at most 70vh. The paper has no border;
+  // a designed mail (a <style>, a layout width, a background) has no padding, so the sender's design fills the column,
+  // and a bare one keeps a 16px 20px margin (`designed` in originalDocument's result).
   links: Array<{ href: string; text: string }>
   setAsset(id: string, dataUrl: string): void   // rebuilds the frame when one of its pictures arrives
 }
 ccKit.originalDocument(root: Node, opts?: { asset?(id: string): string | null; script?: string }):
-  { html: string; links: Array<{ href: string; text: string }>; assets: Set<string>; measured: boolean; estimate: number } | null
+  { html: string; links: Array<{ href: string; text: string }>; assets: Set<string>; measured: boolean; estimate: number; designed: boolean } | null
 ccKit.FRAME_SANDBOX: string; ccKit.FRAME_SANDBOX_MEASURED: string; ccKit.ORIGINAL_CSP: string; ccKit.MAX_FRAME_DOC: number
 ccKit.MAX_FRAME_HEIGHT: number; ccKit.MAX_HEIGHTS_PER_LOAD: number
 ccKit.frameScriptUrl(url: string): string   // the URL as used, or '' (no script)

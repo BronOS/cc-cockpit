@@ -20,6 +20,8 @@ const MEDIA_HTML =
 // Three heights in a cycle (media queries on the frame's height): the frame stops at the tallest.
 const CYCLE_HTML =
   '<style>.x{height:2000px;background:#f7eee8}@media (min-height: 1000px){.x{height:3000px}}@media (min-height: 2500px){.x{height:600px}}</style><div class="x">Sized in a cycle.</div><p class="end">The end of the mail.</p>'
+// A bare mail (plain paragraphs, no design of its own): the paper keeps its margin.
+const PLAIN_HTML = '<p>Hi Ann,</p><p>Thanks for the notes on the draft. I will send the next one on Friday.</p><p class="end">The end of the mail.</p>'
 const TALL_HTML =
   '<style>body{background:#f4f1ea}.sec{padding:18px 30px;border-bottom:1px solid #e0d9ca;font:15px/1.6 Georgia,serif}</style>' +
   '<div class="sec"><h2>The long tail of small databases</h2></div>' +
@@ -56,4 +58,5 @@ exports.activate = (ctx) => {
   ctx.commands.register('loop', () => open(false, LOOP_HTML))
   ctx.commands.register('media', () => open(false, MEDIA_HTML))
   ctx.commands.register('cycle', () => open(false, CYCLE_HTML))
+  ctx.commands.register('plain', () => open(false, PLAIN_HTML))
 }
