@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionDetail, TabInfo } from '../../src/shared/ipc'
 import type { TabGroup } from '../../src/shared/tab-groups'
-import { currentWord, memberListHeader, memberRows, memberStatusWords } from '../../src/renderer/tabs/member-list'
+import { currentWord, memberListHeader, memberRows, memberStatusWords, memberRowName } from '../../src/renderer/tabs/member-list'
 
 const row = (id: string, members: string[]): TabGroup['root'] => ({
   id: `${id}-root`,
@@ -66,5 +66,17 @@ describe('memberRows', () => {
 
   it('leaves out a member this view cannot see', () => {
     expect(memberRows(split(['a', 'x']), tabs, 'a', sessions, null).map((r) => r.tabId)).toEqual(['a'])
+  })
+})
+
+describe('memberRowName', () => {
+  const base = { tabId: 'p', kind: 'page' as const, label: 'notes.md', current: false, dirty: true, unseen: false }
+  it("says a page's unsaved changes once", () => {
+    const name = memberRowName({ ...base, statusWords: 'unsaved changes' }, 'shown')
+    expect(name).toBe('notes.md, unsaved changes')
+  })
+  it('names the dirty mark when the status words do not (and the current word, flag, unseen)', () => {
+    const name = memberRowName({ ...base, kind: 'claude', statusWords: 'working', current: true, flag: 'red', unseen: true }, 'shown')
+    expect(name).toBe('notes.md, working, shown, flagged red, unsaved changes, not seen yet')
   })
 })

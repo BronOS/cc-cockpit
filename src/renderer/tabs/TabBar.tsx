@@ -38,7 +38,7 @@ import { PresenceAvatars } from '../guests/PresenceAvatars'
 import { avatarsForTab, presenceLines, selfPersonId } from '../guests/presence-model'
 import { guestNameOf, shareItems, tabControls } from '../guests/tab-access-model'
 import { canWidenGuests, useGuests, usePresence, useProjectId } from '../guests/use-guests'
-import { currentWord, memberListHeader, memberRows } from './member-list'
+import { currentWord, memberListHeader, memberRows, memberRowName } from './member-list'
 import { groupItems, groupTargets, splitTargets, STACK_FULL_TEXT, tabMenuItems, type GroupItem, type TabMenuItemId } from './tab-menu'
 
 /** A strip entry being dragged: where it started, how far it moved, where it would land (strip positions). */
@@ -1321,7 +1321,7 @@ export function TabBar(props: {
           {menuGroup && controls.groupMenu && (
             <>
               <div role="separator" className="menu-separator" />
-              <div className="menu-caption" aria-hidden="true">
+              <div className="menu-caption group-caption" aria-hidden="true">
                 {memberListHeader(menuGroup, groupLabel(menuGroup, labelOfId)).text}
               </div>
               {groupButtons(menuGroup, runs.find((r) => r.group === menuGroup)?.tabs.length ?? 0, { x: menu.x, y: menu.y })}
@@ -1428,7 +1428,7 @@ export function TabBar(props: {
             return (
               <>
                 {targets.join.length > 0 && (
-                  <div className="menu-caption" aria-hidden="true">
+                  <div className="menu-caption group-caption" aria-hidden="true">
                     Add to group
                   </div>
                 )}
@@ -1451,7 +1451,7 @@ export function TabBar(props: {
                   </button>
                 ))}
                 {targets.with.length > 0 && (
-                  <div className="menu-caption" aria-hidden="true">
+                  <div className="menu-caption group-caption" aria-hidden="true">
                     New group with
                   </div>
                 )}
@@ -1493,17 +1493,6 @@ export function TabBar(props: {
               const tab = tabs.find((t) => t.id === row.tabId)
               if (!tab) return null
               const pick = (): void => props.onSelect(row.tabId)
-              const words = [
-                row.label,
-                row.statusWords,
-                row.current ? now : undefined,
-                row.flag ? `flagged ${FLAG_COLOR_LABEL[row.flag].toLowerCase()}${row.flagNote ? `: ${row.flagNote}` : ''}` : undefined,
-                row.dirty ? 'unsaved changes' : undefined,
-                row.unseen ? 'not seen yet' : undefined,
-                row.room !== undefined ? `room member ${row.room}` : undefined,
-                row.held?.words,
-                row.toggles
-              ]
               return (
                 <div
                   key={row.tabId}
@@ -1513,7 +1502,7 @@ export function TabBar(props: {
                   data-member-row={row.tabId}
                   data-flag={row.flag}
                   aria-current={row.current ? 'true' : undefined}
-                  aria-label={words.filter((w) => w !== undefined).join(', ')}
+                  aria-label={memberRowName(row, now)}
                   onClick={pick}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {

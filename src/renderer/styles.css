@@ -2301,7 +2301,9 @@ body.shell-dragging .page-tab-frame {
   max-height: 70vh;
   overflow-y: auto;
 }
-.member-list-header {
+/* The ▾ list's header, the member menu's group header and Group ▸'s section labels: upper case, as the mock-up. */
+.member-list-header,
+.group-caption {
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
