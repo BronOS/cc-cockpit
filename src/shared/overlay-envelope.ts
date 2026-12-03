@@ -143,6 +143,8 @@ export interface OverlayNote {
   /** Bumped by every change; Discuss removes a sent note only when its id and rev are unchanged (S3). */
   rev: number
   author: NoteAuthor
+  /** When main added it (ms since 1970; changes keep it). Absent on a note an older app stored. */
+  at?: number
 }
 
 export interface NotesState {

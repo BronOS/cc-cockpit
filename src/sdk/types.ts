@@ -526,6 +526,8 @@ export interface OverlayNote {
   /** Bumped by every change. */
   readonly rev: number
   readonly author: NoteAuthor
+  /** When the app added it (ms since 1970; an edit keeps it). Absent on a note an older app stored. */
+  readonly at?: number
 }
 
 /** One key's notes: the note for Claude (`global`, '' for none) and the notes, at most 200. */

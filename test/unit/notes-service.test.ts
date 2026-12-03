@@ -237,4 +237,28 @@ describe('notes pushes', () => {
     await add(t.s, 'elsewhere', 'doc:1', 'a.one', P2)
     expect(t.pushes).toEqual([])
   })
+
+  it('a new note carries main\'s time (at); an edit keeps it; a stored at that is not a time is dropped, the note kept', async () => {
+    let clock = 1_700_000_000_000
+    const s = new NotesService({
+      dataDir: dir,
+      log: () => {},
+      overlays: { overlaysWithNotes: () => [], copiesOf: () => [], postEnvelope: () => false, onCopyEnd: () => () => {} },
+      windowOfProject: () => undefined,
+      now: () => clock
+    })
+    const { note } = await add(s, 'first')
+    expect(note?.at).toBe(1_700_000_000_000)
+    clock += 60_000
+    const { note: changed } = await s.change(P1, 'a.one', 'doc:1', note!.id, 'edited')
+    expect(changed?.at).toBe(1_700_000_000_000)
+    // An older app's file (no at) and a hand-edited one (at not a time): both notes load, neither has at.
+    const file = join(dir, 'notes', P1, notesFileName('b.two'))
+    mkdirSync(join(dir, 'notes', P1), { recursive: true })
+    const stored = (id: string, at?: unknown) => ({ id, quote: '', anchor: null, text: id, rev: 1, author: OWNER, ...(at === undefined ? {} : { at }) })
+    writeFileSync(file, JSON.stringify({ version: 1, keys: [['doc:2', { global: '', rev: 1, notes: [stored('old'), stored('bad', 'yesterday'), stored('neg', -5), stored('ok', 1_600_000_000_000)] }]] }))
+    const fresh = bare()
+    const list = await fresh.list(P1, 'b.two', 'doc:2')
+    expect(list.notes.map((n) => [n.id, n.at])).toEqual([['old', undefined], ['bad', undefined], ['neg', undefined], ['ok', 1_600_000_000_000]])
+  })
 })

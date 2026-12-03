@@ -291,7 +291,7 @@ with full Node access.
   1,000 keys; a write past one is refused, never cut. An older app ignores `notes`: check for `ccPanel.notes`.
 - `ctx.notes(key)`: your host's view of the same notes, in this project: `{ list(), add({ quote, anchor?, text }),
   change(id, { text }), remove(id), setGlobal(text), onChange(fn) }`. `list()` resolves `{ global, notes, rev }`,
-  a note `{ id, quote, anchor, text, rev, author }` (`author` is the app's word: `{ access: 'owner' | 'write',
+  a note `{ id, quote, anchor, text, rev, author, at? }` (`at`: when the app added it, ms; `author` is the app's word: `{ access: 'owner' | 'write',
   person? }`, or `{ plugin: true }` for a note your host added). `onChange` runs after any write (a page's, another
   view's, Discuss removing the notes it sent): list again. An older app has none: check `typeof ctx.notes`.
 - `handle.onAsk((from) => ({ text }) | null)`: Ask (the page's `ccPanel.ask`, on an overlay with `notes`) asks for
