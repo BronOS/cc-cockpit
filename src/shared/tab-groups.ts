@@ -489,6 +489,12 @@ interface CanonCtx {
   taken: Set<string>
   /** Ids already used by a group or split; a duplicate or bad id gets a minted one. */
   ids: Set<string>
+  /**
+   * Every id the input carries, claimed or not yet: a minted id never takes one. A fresh minter (a counter restarting
+   * at 1 on each op) otherwise handed a group early in the list an id a later group still held, and that later group's
+   * split was renamed by a close elsewhere: views keyed by the id (zoom, a member's memory) jumped.
+   */
+  reserved: Set<string>
   mint: MintId
   /** Re-mint every id (restore: the saved ids are another run's). */
   remint: boolean
@@ -520,11 +526,32 @@ function idFor(raw: unknown, ctx: CanonCtx): string {
   }
   for (;;) {
     const id = ctx.mint()
-    if (!ctx.ids.has(id)) {
+    if (!ctx.ids.has(id) && !ctx.reserved.has(id)) {
       ctx.ids.add(id)
       return id
     }
   }
+}
+
+/** The group and split ids a raw arrangement carries (bounded like a load's walk): `CanonCtx.reserved`. */
+function rawIds(groups: readonly unknown[]): Set<string> {
+  const out = new Set<string>()
+  let left = VISIT_BUDGET
+  const walk = (node: unknown, depth: number): void => {
+    if (left <= 0 || depth > RAW_DEPTH_LIMIT || !isPlainObject(node)) return
+    left -= 1
+    const id = own(node, 'id')
+    if (isId(id)) out.add(id)
+    const children = own(node, 'children')
+    if (Array.isArray(children)) for (const c of children.slice(0, left)) walk(c, depth + 1)
+  }
+  for (const g of groups.slice(0, VISIT_BUDGET)) {
+    if (!isPlainObject(g)) continue
+    const id = own(g, 'id')
+    if (isId(id)) out.add(id)
+    walk(own(g, 'root'), 0)
+  }
+  return out
 }
 
 /**
@@ -605,6 +632,13 @@ function canonGroup(raw: unknown, ctx: CanonCtx): TabGroup | null {
   if (kept.lone) {
     if (keepId) ctx.ids.delete(rawId)
     for (const t of local) ctx.taken.add(t)
+    // Derived from the tab group's id rather than minted, so every pass over the same arrangement names it the same:
+    // a guest's projection is worked out afresh on each snapshot, and a fresh id there would move its views.
+    const derived = isId(rawId) && !ctx.remint ? `${rawId}:split` : undefined
+    if (derived !== undefined && isId(derived) && !ctx.ids.has(derived) && !ctx.reserved.has(derived)) {
+      ctx.ids.add(derived)
+      return { id: derived, root: node }
+    }
     return { id: idFor(undefined, ctx), root: node }
   }
   const id = keepId ? rawId : idFor(undefined, ctx)
@@ -675,6 +709,7 @@ function canonCtx(
     tabOf,
     taken: new Set(),
     ids: new Set(),
+    reserved: new Set(),
     mint,
     remint,
     minShare: caps.minShare,
@@ -758,6 +793,7 @@ function normalizeWith(
     if (!Array.isArray(raw)) return []
     const caps = sanitizeCaps(rawCaps)
     const ctx = canonCtx(tabOf, mint, caps, remint, { split: caps.maxPanes, stack: caps.maxStack })
+    ctx.reserved = rawIds(raw)
     const out: TabGroup[] = []
     const n = Math.min(raw.length, VISIT_BUDGET)
     for (let i = 0; i < n && out.length < caps.maxGroups && ctx.budget.left > 0; i++) {
@@ -784,6 +820,7 @@ function canonAll(
   mint: MintId = counterMint('m')
 ): TabGroup[] {
   const ctx = canonCtx((t) => (live.has(t) ? t : undefined), mint, caps, false, { split: Infinity, stack: Infinity })
+  ctx.reserved = rawIds(groups)
   ctx.budget.left = Infinity
   const out: TabGroup[] = []
   for (const g of groups) {
@@ -1014,7 +1051,8 @@ export function removeLeaf(
   groups: readonly TabGroup[],
   order: readonly string[],
   tabId: string,
-  caps: GroupCaps = GROUP_CAPS
+  caps: GroupCaps = GROUP_CAPS,
+  mint: MintId = counterMint('m')
 ): GroupsResult {
   const source = typeof tabId === 'string' ? groupOf(groups, tabId) : undefined
   if (!source) return refuse('not-grouped')
@@ -1023,7 +1061,8 @@ export function removeLeaf(
   const canon = canonAll(
     groups.map((g) => (g === source ? shrunk(g, tabId) : g)),
     live,
-    sanitizeCaps(caps)
+    sanitizeCaps(caps),
+    mint
   )
   const others = contiguousOrder(
     order.filter((t) => t !== tabId),
@@ -1254,12 +1293,15 @@ export function removeMember(
   const rest: TabGroup = { ...stack, root: { ...row, children: row.children.filter((_, j) => j !== i), sizes: row.sizes.filter((_, j) => j !== i) } }
   const freed: TabGroup = { id: mint(), root: member as PaneSplit }
   const live = new Set(order)
+  const c = sanitizeCaps(caps)
   const canon = canonAll(
     groups.flatMap((g) => (g === stack ? [rest, freed] : [g])),
     live,
-    sanitizeCaps(caps),
+    c,
     mint
   )
+  // One group more when what is left stays a group: past the cap a load would drop one (refused, as every op that adds one).
+  if (canon.length > c.maxGroups) return refuse('too-many-groups')
   const tabs = leavesOf(member)
   const left = leavesOf(row).filter((t) => !tabs.includes(t))
   const without = order.filter((t) => !tabs.includes(t))
@@ -1285,6 +1327,8 @@ export function dissolve(
   const rest = groups.flatMap((g) => (g === target ? freed : [g]))
   // Freed splits go through the canonical form like any new group (their ids checked against every other).
   const next = freed.length > 0 ? canonAll(rest, new Set(order), GROUP_CAPS, mint) : rest
+  // Two split members or more make more groups than the one that goes: past the cap a load would drop one.
+  if (next.length > groups.length && next.length > GROUP_CAPS.maxGroups) return refuse('too-many-groups')
   return { ok: true, groups: next, order: contiguousOrder(order, next) }
 }
 
