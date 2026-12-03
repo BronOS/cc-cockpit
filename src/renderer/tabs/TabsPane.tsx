@@ -29,7 +29,7 @@ import { fullIndexOf, isDocked, stepIndex } from './dock-order'
 import { TerminalPanelContext, type TerminalPanelApi } from './terminal-panel-context'
 import { PanelFocusAsks } from './panel-focus'
 import { mainSelectHandlers, ownerOfFocus, panelCommandHandlers, type KeysOwner } from './panel-keys'
-import { currentMembers, ignoresMainSelect, inStack, paneDropAllowed, paneView, rememberedPane, stripTargets, type PaneView } from '../state/groups-state'
+import { currentMembers, headerDropAllowed, ignoresMainSelect, inStack, paneDropAllowed, paneView, rememberedPane, stripTargets, type PaneView } from '../state/groups-state'
 import { usePrefs } from '../prefs/prefs-store'
 import type { GroupsReply } from '../../shared/ipc'
 import type { TabToggleCatalog } from '../../shared/tab-toggles'
@@ -820,22 +820,29 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
   // Pane mode of a strip drag (TabBar): the edge zone under the pointer, previewed in the area.
   const [paneDrop, setPaneDrop] = useState<PaneDrop | null>(null)
   const paneDropRef = useRef<PaneDrop | null>(null)
-  const dragToPane = (tabId: string, point: { x: number; y: number } | null): void => {
+  // `header`: a pane dragged by its header bar (SplitArea) rather than a strip tab: a pane of a split may
+  // drop within its own split, or out of it onto another pane as a tab drop does.
+  const dragToPane = (tabId: string, point: { x: number; y: number } | null, header = false): void => {
     let next: PaneDrop | null = null
     const s = stateRef.current
     if (point && allows.arrange && isPaneKind(s.tabs.find((t) => t.id === tabId)?.kind)) {
       const hit = paneAtPoint(document.querySelector<HTMLElement>('[data-split-area]'), point.x, point.y)
-      const edge = hit && paneDropAllowed(s.groups, tabId, hit.tabId) ? edgeZone(hit.rect, point) : null
+      const allowed = hit && (header ? headerDropAllowed(s.groups, tabId, hit.tabId) : paneDropAllowed(s.groups, tabId, hit.tabId))
+      const edge = hit && allowed ? edgeZone(hit.rect, point) : null
       if (hit && edge) next = { at: hit.tabId, edge, label: labelOf(hit.tabId) }
     }
     paneDropRef.current = next
     setPaneDrop((d) => (d?.at === next?.at && d?.edge === next?.edge ? d : next))
   }
-  const dropOnPane = (tabId: string): void => {
+  const dropOnPane = (tabId: string, header = false): void => {
     const d = paneDropRef.current
     paneDropRef.current = null
     setPaneDrop(null)
-    if (d) placeTab(tabId, d.at, d.edge, true)
+    if (!d) return
+    // A header's pane keeps the keys only if it had them (its press picked it, so it normally does);
+    // a strip tab dropped is the person's pick of it.
+    const s = stateRef.current
+    placeTab(tabId, d.at, d.edge, !header || (s.activeId === tabId && !s.keysOff))
   }
   /** A group's strip tab clicked with no current member here: its last focused member in this view, else its first. */
   const selectGroup = (groupId: string): void => {
@@ -2252,6 +2259,9 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
           listed={state.listed}
           inert={settingsOpen || covered || confirm !== null || offering || discussOpen || roomOpen}
           access={access}
+          {...(allows.arrange
+            ? { onHeaderDrag: (tabId: string, point: { x: number; y: number } | null) => dragToPane(tabId, point, true), onHeaderDrop: (tabId: string) => dropOnPane(tabId, true) }
+            : {})}
         />
       </Zones>
       </TerminalPanelContext.Provider>
