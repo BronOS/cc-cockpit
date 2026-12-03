@@ -2056,9 +2056,9 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
 
   // The split view's commands (D10). They read the state through refs, like the handlers above, and
   // act through the same group channels as the strip's menus.
-  const paneActions = useRef({ openSplit, groupEdit, ungroup, area, cellNow })
+  const paneActions = useRef({ openSplit, groupEdit, ungroup, keptShown, area, cellNow })
   useEffect(() => {
-    paneActions.current = { openSplit, groupEdit, ungroup, area, cellNow }
+    paneActions.current = { openSplit, groupEdit, ungroup, keptShown, area, cellNow }
   })
   useEffect(
     () =>
@@ -2072,6 +2072,7 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
           dissolve: (groupId) => paneActions.current.ungroup(groupId),
           resize: (groupId, splitId, sizes) => paneActions.current.groupEdit(window.cockpit.invoke('groups.resize', { groupId, splitId, sizes })),
           intend: (tabId, intent) => intents.current.set(tabId, intent),
+          keptShown: (tabId) => paneActions.current.keptShown(tabId),
           openSplit: (tabId, edge) => paneActions.current.openSplit(tabId, edge),
           openBeside: (tabId, edge) => {
             const s = stateRef.current

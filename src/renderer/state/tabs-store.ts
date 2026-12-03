@@ -186,7 +186,11 @@ export const initialTabsState: TabsState = {
 }
 
 export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
-  const next = panelKeys(state, action, settleDocks(state, settleGroups(state, step(state, action))))
+  let next = panelKeys(state, action, settleDocks(state, settleGroups(state, step(state, action))))
+  // `stackLeft` is for the one dock main sends right after the snapshot that set it (one step on
+  // main, two events in a row); whatever comes next instead ends it, so a later dock of the same tab
+  // (by then a plain tab for main too) never walks a group that is long gone.
+  if (state.stackLeft !== undefined && next.stackLeft === state.stackLeft) next = { ...next, stackLeft: undefined }
   // The refusal's kind of keys off ends with the keys off: whatever turned them on again (a pick, a
   // chord, the check picking a frame) or another rule took them off anew (D3, set in its own cases).
   return next.focusRefused && !next.keysOff ? { ...next, focusRefused: false } : next
