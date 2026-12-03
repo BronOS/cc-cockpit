@@ -947,6 +947,27 @@ export function projectGroups(snapshot: GroupsSnapshot, visible: (tabId: string)
   return { seq: snapshot.seq, order: contiguousOrder(order, groups), groups }
 }
 
+/**
+ * "The pane that took its space" (the person's own close or move out of a split): of the panes left in `after`
+ * (undefined: the group dissolved), the one covering most of where `tabId` was in `before`. A dissolved group leaves
+ * one tab, `remaining`, which is the answer. Undefined when `tabId` was not in `before`. Here, not in the page, so
+ * main moves a browser view's record of its selection to the same pane its page shows.
+ */
+export function tookItsSpace(before: PaneNode, after: PaneNode | undefined, tabId: string, remaining?: string): string | undefined {
+  const was = rectsOf(before).panes.find((p) => p.tab === tabId)
+  if (!was) return undefined
+  if (!after) return remaining
+  let best: { tab: string; area: number } | undefined
+  for (const p of rectsOf(after).panes) {
+    if (p.tab === tabId) continue
+    const w = Math.min(was.x + was.w, p.x + p.w) - Math.max(was.x, p.x)
+    const h = Math.min(was.y + was.h, p.y + p.h) - Math.max(was.y, p.y)
+    const area = w > 0 && h > 0 ? w * h : 0
+    if (!best || area > best.area) best = { tab: p.tab, area }
+  }
+  return best?.tab
+}
+
 /** A stack op's options: `mint` for the new stack's ids, `caps` (default GROUP_CAPS) for its limits. */
 export interface StackOptions {
   mint: MintId

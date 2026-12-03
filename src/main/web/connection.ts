@@ -36,6 +36,7 @@ import { MAX_VIEWS_PER_DEVICE_WINDOW, MAX_WEBVIEW_FRAME_BYTES, type WebPagePaths
 import type { ProjectContext, WebCaller } from '../ipc/router'
 import { webCaller } from '../ipc/router'
 import type { ViewSink } from '../views/view-registry'
+import type { GroupsChange, PaneClose } from '../tabs/tab-groups'
 import { remoteIndicator, type WebAccessIndicator } from '../../shared/web-access'
 import type { AccessActor } from './access-log'
 import type { WebDevice } from './devices'
@@ -364,8 +365,8 @@ export class WebConnections {
    * selected tab left a tab group (`successors`: closed, ungrouped, moved out, from wherever) joins the member
    * the group shows instead, as its page does.
    */
-  groupsChanged(projectId: string, successors: ReadonlyMap<string, readonly string[]> = new Map()): void {
-    for (const conn of this.open.values()) conn.groupsChanged(projectId, successors)
+  groupsChanged(projectId: string, change?: GroupsChange): void {
+    for (const conn of this.open.values()) conn.groupsChanged(projectId, change)
   }
 
   /**
@@ -391,11 +392,12 @@ export class WebConnections {
 
   /**
    * A tab is gone (TabManager's lifecycle `closed`, after TabGroups' own close, so a stack successor has already moved
-   * the views that showed it): views stop waiting for its start, and a view still on it moves to the neighbour its
-   * page shows, unless `splitPane` (the page shows the pane that took its space; every pane is already joined).
+   * the views that showed it): views stop waiting for its start, and a view still on it moves to what its page shows:
+   * a split's pane that took its space (`pane`, TabGroups.paneCloseOf, read before the close), else the neighbour.
+   * `gone`: the project's window is closing (TabManager.closeProject), every tab goes, so nobody moves.
    */
-  tabClosed(tabId: string, opts: { splitPane?: boolean } = {}): void {
-    for (const conn of this.open.values()) conn.terminalClosed(tabId, opts.splitPane === true)
+  tabClosed(tabId: string, opts: { pane?: PaneClose; gone?: boolean } = {}): void {
+    for (const conn of this.open.values()) conn.terminalClosed(tabId, opts)
   }
 
   /**
@@ -757,14 +759,16 @@ export class WebConnection {
   /**
    * The project's groups changed: join what the selected tab's group gained (WebConnections.groupsChanged). When the
    * selected tab left a tab group, the view's page now shows another member: the first of the group's candidates
-   * (TabGroups' successorsOf, in the page's next-then-previous walk) that THIS view may see and that is still a tab,
-   * as the page walks only the members it is shown (a guest skips the hidden ones). That one is joined and becomes the
-   * selection, from main's own record of what this view selected: no `tabs.selected` from the page is needed. No such
-   * member changes nothing.
+   * (TabGroups' successorsOf, in the page's next-then-previous walk), worked out over the arrangement THIS view's page
+   * gets (a guest's: `projectGroups`, where a stack left with one member it sees is a plain tab that stays shown) and
+   * still a tab. That one is joined and becomes the selection, from main's own record of what this view selected: no
+   * `tabs.selected` from the page is needed. No such member changes nothing.
    */
-  groupsChanged(projectId: string, successors: ReadonlyMap<string, readonly string[]> = new Map()): void {
+  groupsChanged(projectId: string, change?: GroupsChange): void {
     if (this.closed || this.caller?.context.projectId !== projectId || this.selected === undefined) return
-    const next = successors.get(this.selected)?.find((t) => this.deps.hasTab(projectId, t) && this.canSee(t))
+    const next = change?.(this.sees())
+      .get(this.selected)
+      ?.find((t) => this.deps.hasTab(projectId, t) && this.canSee(t))
     this.terminalSelect(next ?? this.selected)
   }
 
@@ -786,19 +790,32 @@ export class WebConnection {
    * page holds (a guest's: the ones it may see). Main joins that one from its own record, as it does for a successor:
    * a page left keys off by a close elsewhere reports no `tabs.selected`, and a view kept on the closed tab would
    * stream nothing (a blank pane). A plain tab closed while the keys are on gets the same pick, and the page's later
-   * report of it changes nothing. A split's pane is left to the page (the pane that took its space; already joined).
+   * report of it changes nothing. A split's pane in this view's arrangement goes to the pane that took its space, as
+   * its page's close picks (already joined; the selection moves so a later close elsewhere does not leave the view on
+   * a dead tab). Not when the window is closing (`gone`): its tabs all go, one by one, and nothing should be joined.
    */
-  terminalClosed(tabId: string, splitPane = false): void {
+  terminalClosed(tabId: string, opts: { pane?: PaneClose; gone?: boolean } = {}): void {
     if (this.closed) return
     const projectId = this.caller?.context.projectId
-    if (!splitPane && projectId !== undefined && this.selected === tabId) {
-      const order = this.deps.mainOrder?.(projectId) ?? []
-      const at = order.indexOf(tabId)
-      const walk = at < 0 ? [] : [...order.slice(at + 1), ...order.slice(0, at).reverse()]
-      const next = walk.find((t) => this.deps.hasTab(projectId, t) && this.canSee(t))
+    if (opts.gone !== true && projectId !== undefined && this.selected === tabId) {
+      const pane = opts.pane?.(this.sees())
+      const usable = (t: string): boolean => this.deps.hasTab(projectId, t) && this.canSee(t)
+      let next: string | undefined
+      if (pane?.pane === true) next = pane.next !== undefined && usable(pane.next) ? pane.next : undefined
+      else {
+        const order = this.deps.mainOrder?.(projectId) ?? []
+        const at = order.indexOf(tabId)
+        const walk = at < 0 ? [] : [...order.slice(at + 1), ...order.slice(0, at).reverse()]
+        next = walk.find(usable)
+      }
       if (next !== undefined) this.terminalSelect(next)
     }
     this.terminals?.closed(tabId)
+  }
+
+  /** What this view may see, for a judgement over its page's arrangement: undefined for the owner (everything). */
+  private sees(): ((tabId: string) => boolean) | undefined {
+    return this.guestCtx() === undefined ? undefined : (t) => this.canSee(t)
   }
 
   /**
