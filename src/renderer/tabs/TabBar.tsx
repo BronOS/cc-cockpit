@@ -10,14 +10,26 @@ import { QueuedChip } from '../status/QueuedChip'
 import { StatusDot } from '../status/StatusDot'
 import { useShellLayer } from '../zones/use-shell-layer'
 import { acquireDrag } from '../zones/shell-layers'
-import { ChevronDownGlyph, CloseGlyph, CommandGlyph, FileGlyph, PageGlyph, PlusGlyph, ShellGlyph, SplitGlyph } from '../window-icons'
-import { groupOf, isPaneKind, leavesOf, type PaneEdge, type TabGroup } from '../../shared/tab-groups'
+import { ChevronDownGlyph, CloseGlyph, CommandGlyph, FileGlyph, PageGlyph, PlusGlyph, ShellGlyph } from '../window-icons'
+import { groupOf, isPaneKind, type PaneEdge, type TabGroup } from '../../shared/tab-groups'
 import { PANE_MODE_PX } from './pane-layout'
-import { groupTitle, handleWords, leftSegment, stripRuns } from './strip-groups'
+import {
+  entryFlag,
+  groupLabel,
+  isStackGroup,
+  orderIndexOf,
+  stepTarget,
+  stripKey,
+  stripKeyOf,
+  stripRuns,
+  stripTabWords,
+  type StripRun,
+  type StripTabWords
+} from './strip-groups'
 import { commandTooltip, openedByGuestLine, pageTabMarks, tabLabel } from './tab-label'
 import { DRAG_THRESHOLD, dropIndex, dropMarker } from './tab-drag'
-import { hiddenFlags, type OverflowState, overflowState, scrollToReveal, wheelScrollsSideways } from './tab-overflow'
-import { allTabsOrder, nextAttention, sameIds, statusesOf } from './tab-flags'
+import { allEntriesOrder, hiddenFlags, type OverflowState, overflowState, scrollToReveal, wheelScrollsSideways } from './tab-overflow'
+import { nextAttention, sameIds, statusesOf } from './tab-flags'
 import { heldBadge, roomMarker, roomMenuItems } from './tab-room'
 import { markerWords, toggleMarkers, toggleMenuSections } from './tab-toggles'
 import type { TabToggleCatalog, TabToggleIcon } from '../../shared/tab-toggles'
@@ -27,16 +39,22 @@ import { PresenceAvatars } from '../guests/PresenceAvatars'
 import { avatarsForTab, presenceLines, selfPersonId } from '../guests/presence-model'
 import { guestNameOf, shareItems, tabControls } from '../guests/tab-access-model'
 import { canWidenGuests, useGuests, usePresence, useProjectId } from '../guests/use-guests'
+import { currentWord, memberListHeader, memberRows } from './member-list'
+import { groupItems, groupTargets, splitTargets, STACK_FULL_TEXT, tabMenuItems, type GroupItem, type TabMenuItemId } from './tab-menu'
 
-/** A tab being dragged along the strip: where it started, how far it moved, where it would land. */
+/** A strip entry being dragged: where it started, how far it moved, where it would land (strip positions). */
 interface TabDrag {
+  /** The entry's strip key (strip-groups.ts stripKey). */
+  key: string
+  /** The plain tab dragged, or the member a group's tab stands for. */
   tabId: string
   pointerId: number
+  /** The entry's index in the strip, and where it would land among the other entries. */
   from: number
   startX: number
   dx: number
   toIndex: number
-  /** The handle of this group is dragged: the whole block moves (D9). */
+  /** A group's or split's tab is dragged: the whole block moves. */
   groupId?: string
   /** Pane mode: the pointer is well below the strip, over the terminal area (design §1). */
   pane?: boolean
@@ -217,29 +235,50 @@ export function TabBar(props: {
   /** Status of the window's Claude tabs by tab id (shell tabs have none). */
   sessions: ReadonlyMap<string, SessionDetail>
   onCancelQueued: (tabId: string, itemId: string) => void
-  /** The project's split groups (main's snapshot): members are drawn as one bracketed segment. */
+  /**
+   * The project's groups (main's snapshot): a tab group (one member shown at a time) and a split each
+   * take one strip tab, with a ▾ list of their members.
+   */
   groups: readonly TabGroup[]
-  /** The group this view shows (its segment is marked) and its zoom, for the handle's "zoomed (n hidden)". */
+  /**
+   * Group id → the member this view's strip tab stands for: a tab group's shown member; a split's
+   * focused pane while it is the active tab, else its last focused one. A group missing here stands
+   * for its active member, else its first.
+   */
+  current?: ReadonlyMap<string, string>
+  /** The split this view shows and its zoom, for the split tab's ⤢ and its hidden panes. */
   zoom: { groupId: string; zoomTab?: string; auto: boolean } | undefined
-  /** The handle's click: show the group, at this view's last focused pane there. */
+  /** Show a group at this view's last focused member there (when `current` has no answer). */
   onSelectGroup: (groupId: string) => void
   onRenameGroup: (groupId: string, name: string | null) => void
   onEqualizeGroup: (groupId: string) => void
+  /** Ungroup all: the group dissolves, every member a plain tab. */
   onUngroup: (groupId: string) => void
+  /** Close all: every member, after one question. */
   onCloseGroup: (groupId: string) => void
-  /** The handle was dragged: the block goes to `toIndex` among the other tabs (D9). */
+  /** A group's tab was dragged, or moved by its menu: the block goes to `toIndex` among the other tabs. */
   onMoveGroup: (groupId: string, toIndex: number) => void
-  /** A member was dragged out of its segment: it becomes a plain tab at `toIndex` (D9). */
-  onDetach: (tabId: string, toIndex: number) => void
+  /**
+   * Group ▸ (the owner's): `with` makes a new tab group of the two where `tabId` stood, `into` appends
+   * `tabId` to that tab group. Absent: Group ▸ is not offered.
+   */
+  onStack?: (tabId: string, target: { with: string } | { into: string }) => void
+  /**
+   * Dragging a member out of its group is gone (Ungroup took its place); kept optional only so a
+   * caller that still passes it compiles. Never called.
+   */
+  onDetach?: (tabId: string, toIndex: number) => void
   /** Pane mode of a drag: the pointer over the terminal area (null: left it, or cancelled). */
   onPaneDrag: (tabId: string, point: { x: number; y: number } | null) => void
   /** Released in pane mode: place the tab at the previewed edge, if any. */
   onPaneDrop: (tabId: string) => void
   /** Why a split of the tab cannot be made (D5: the entry is disabled with this reason), or undefined. */
   splitBlocked: (tabId: string, edge: PaneEdge) => string | undefined
+  /** Split ▸ › New tab: a new tab at `edge` of `tabId`'s pane. */
   onSplit: (tabId: string, edge: 'right' | 'down') => void
-  /** Show beside: `tabId` goes at `edge` of `at`'s pane. */
+  /** `tabId` goes at `edge` of `at`'s pane (Split ▸ › another tab: `tabId` is that tab, `at` the right-clicked one). */
   onShowBeside: (tabId: string, at: string, edge: 'right' | 'down') => void
+  /** Ungroup: the member becomes a plain tab, right after its old group. */
   onMoveOut: (tabId: string) => void
   /** "Move to Terminal panel" on a shell or command tab (design-terminal-panel.md §1); absent: not offered (a guest's view). */
   onDock?: (tabId: string) => void
@@ -259,20 +298,24 @@ export function TabBar(props: {
   const [createOpen, setCreateOpen] = useState(false)
   // The all-tabs list (shown only while tabs are hidden, see `overflow`).
   const [allOpen, setAllOpen] = useState(false)
-  const [menu, setMenu] = useState<{ tabId: string; x: number; y: number } | null>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  // The tab menu. `groupId`: opened on a group's strip tab, so the group's own items follow the
+  // member's (the member has no strip tab of its own to right-click).
+  const [menu, setMenu] = useState<{ tabId: string; x: number; y: number; groupId?: string } | null>(null)
   // The Rename entry swaps the context menu for a one-line editor at the same place.
   const [renaming, setRenaming] = useState<{ tabId: string; x: number; y: number; value: string } | null>(null)
   // "Edit note…" swaps it for a one-line note editor the same way.
   const [noting, setNoting] = useState<{ tabId: string; x: number; y: number; value: string } | null>(null)
-  // "Show beside ▸" swaps it for the list of the other tabs, each with Right and Below.
-  const [beside, setBeside] = useState<{ tabId: string; x: number; y: number } | null>(null)
-  // A group handle's menu (Rename, Equalize, Ungroup, Close all), and its Rename editor.
-  const [groupMenu, setGroupMenu] = useState<{ groupId: string; x: number; y: number } | null>(null)
+  // Split ▸ or Group ▸: a submenu beside the tab menu, which stays open.
+  const [sub, setSub] = useState<{ kind: 'split' | 'group'; x: number; y: number } | null>(null)
+  // A group's ▾ list (its members, then the group's items), anchored under its strip tab.
+  const [memberList, setMemberList] = useState<{ groupId: string; x: number; y: number; byKey: boolean } | null>(null)
+  // Rename group… / Rename split…: a one-line editor.
   const [groupRenaming, setGroupRenaming] = useState<{ groupId: string; x: number; y: number; value: string } | null>(null)
 
   // Any click elsewhere or Escape closes whichever menu is open.
   const anyOpen =
-    createOpen || allOpen || menu !== null || renaming !== null || noting !== null || beside !== null || groupMenu !== null || groupRenaming !== null
+    createOpen || allOpen || menu !== null || renaming !== null || noting !== null || memberList !== null || groupRenaming !== null
   // A webview panel's native view would paint over the menu (shell-layers.ts).
   useShellLayer(anyOpen)
   useEffect(() => {
@@ -281,10 +324,10 @@ export function TabBar(props: {
       setCreateOpen(false)
       setAllOpen(false)
       setMenu(null)
+      setSub(null)
       setRenaming(null)
       setNoting(null)
-      setBeside(null)
-      setGroupMenu(null)
+      setMemberList(null)
       setGroupRenaming(null)
     }
     const onKey = (e: KeyboardEvent): void => {
@@ -298,24 +341,46 @@ export function TabBar(props: {
     }
   }, [anyOpen])
 
-  const menuIndex = menu ? tabs.findIndex((t) => t.id === menu.tabId) : -1
-  const menuTab = menuIndex >= 0 ? tabs[menuIndex] : undefined
+  const menuTab = menu ? tabs.find((t) => t.id === menu.tabId) : undefined
 
   // The tab menu takes the keyboard when it opens (its first entry), so it works from Shift+F10 or
   // the context-menu key as well as from a right click; the editors take it with autoFocus. Once
   // the last of them goes, the pane gives the keyboard back to the terminal (onMenuClosed), else
-  // it would be left on <body>, where typing reaches nothing.
+  // it would be left on <body>, where typing reaches nothing. A ▾ list opened from the keyboard and
+  // closed with Escape gives it back to its ▾ instead (caretReturn), as a menu button does.
   const ctxRef = useRef<HTMLDivElement>(null)
-  const menuOpenId = menu?.tabId ?? (beside ? `beside:${beside.tabId}` : undefined) ?? (groupMenu ? `group:${groupMenu.groupId}` : undefined)
+  const subRef = useRef<HTMLDivElement>(null)
+  const listMenuRef = useRef<HTMLDivElement>(null)
+  const caretReturn = useRef<string | null>(null)
+  const menuOpenId = menu ? `${menu.tabId}:${menu.groupId ?? ''}` : undefined
   useEffect(() => {
     if (menuOpenId === undefined) return
     ctxRef.current?.querySelector<HTMLElement>('[role^="menuitem"]:not(:disabled)')?.focus()
   }, [menuOpenId])
-  const tookFocus = menu !== null || renaming !== null || noting !== null || beside !== null || groupMenu !== null || groupRenaming !== null
+  // A submenu takes the keyboard at its first entry; closed with ←, it hands it back to its opener.
+  const subKind = sub?.kind
+  useEffect(() => {
+    if (subKind === undefined) return
+    subRef.current?.querySelector<HTMLElement>('[role^="menuitem"]:not(:disabled)')?.focus()
+  }, [subKind])
+  // The ▾ list takes it at the current member's row.
+  const listOpenId = memberList?.groupId
+  useEffect(() => {
+    if (listOpenId === undefined) return
+    const el = listMenuRef.current
+    ;(el?.querySelector<HTMLElement>('[aria-current="true"]') ?? el?.querySelector<HTMLElement>('[role^="menuitem"]'))?.focus()
+  }, [listOpenId])
+  const tookFocus = menu !== null || renaming !== null || noting !== null || memberList !== null || groupRenaming !== null
   const hadFocus = useRef(false)
   const onMenuClosed = props.onMenuClosed
   useEffect(() => {
-    if (hadFocus.current && !tookFocus) onMenuClosed()
+    if (hadFocus.current && !tookFocus) {
+      const back = caretReturn.current
+      caretReturn.current = null
+      const caret = back !== null ? listRef.current?.querySelector<HTMLElement>(`[data-group-caret="${CSS.escape(back)}"]`) : null
+      if (caret) caret.focus()
+      else onMenuClosed()
+    }
     hadFocus.current = tookFocus
   }, [tookFocus, onMenuClosed])
 
@@ -337,7 +402,6 @@ export function TabBar(props: {
   // Dragging. `press` is a primary-button press on a tab label that has not moved far enough to be
   // a drag yet (below DRAG_THRESHOLD it stays a click); `drag` is set once it has, and drives the
   // rendering (the tab follows the pointer, a marker shows where it would land).
-  const listRef = useRef<HTMLDivElement>(null)
   // Tabs hidden past either edge of the strip: drives the edge fades and the all-tabs button.
   const [overflow, setOverflow] = useState<OverflowState>({ start: false, end: false })
   // The flag colour each edge hints at, when a flagged tab is hidden past it (hiddenFlags): a
@@ -349,9 +413,11 @@ export function TabBar(props: {
     const next = overflowState(el.scrollLeft, el.clientWidth, el.scrollWidth)
     setOverflow((o) => (o.start === next.start && o.end === next.end ? o : next))
     const b = el.getBoundingClientRect()
-    const flagged = [...el.querySelectorAll<HTMLElement>('[data-tab-id][data-flag]')].map((t) => {
+    // Per strip entry: a group's hint is its current member's flag, else a flagged member's, so a
+    // flagged member hidden in a group still marks the edge its group scrolled past.
+    const flagged = [...el.querySelectorAll<HTMLElement>('[data-strip-key][data-flag-hint]')].map((t) => {
       const r = t.getBoundingClientRect()
-      return { left: r.left, right: r.right, color: t.dataset.flag as FlagColor }
+      return { left: r.left, right: r.right, color: t.dataset.flagHint as FlagColor }
     })
     const hints = next.start || next.end ? hiddenFlags(b.left, b.right, flagged, FADE_PX) : {}
     setFlagHints((h) => (h.start === hints.start && h.end === hints.end ? h : hints))
@@ -379,11 +445,13 @@ export function TabBar(props: {
     return () => el.removeEventListener('wheel', onWheel)
   }, [])
   // The active tab is brought into view whenever it changes or a tab is added (the new tab is
-  // active; Ctrl+Tab and a click in the Sessions panel change it from outside the strip).
+  // active; Ctrl+Tab and a click in the Sessions panel change it from outside the strip). A group's
+  // member has no strip tab of its own: its group's is revealed.
   useEffect(() => {
     const el = listRef.current
     if (!el || activeId === null) return
-    const tabEl = [...el.querySelectorAll<HTMLElement>('[data-tab-id]')].find((t) => t.dataset.tabId === activeId)
+    const key = stripKeyOf(groups, activeId)
+    const tabEl = [...el.querySelectorAll<HTMLElement>('[data-strip-key]')].find((t) => t.dataset.stripKey === key)
     if (!tabEl) return
     // Offsets inside the scrolled content: both rects are in the viewport, scrollLeft links them.
     const l = tabEl.getBoundingClientRect()
@@ -391,13 +459,13 @@ export function TabBar(props: {
     const left = l.left - b.left + el.scrollLeft
     el.scrollLeft = scrollToReveal(el.scrollLeft, el.clientWidth, left, left + l.width, 16)
     measure()
-  }, [activeId, tabs.length])
+  }, [activeId, tabs.length, groups])
   // A flag set or cleared changes the hints (and a flagged tab's minimum width, styles.css).
   const flagKey = tabs.map((t) => t.flag?.color ?? '').join(',')
   useEffect(() => {
     measure()
   }, [flagKey])
-  const press = useRef<{ tabId: string; pointerId: number; startX: number; startY: number; groupId?: string } | null>(null)
+  const press = useRef<{ key: string; tabId: string; pointerId: number; startX: number; startY: number; groupId?: string } | null>(null)
   const [drag, setDrag] = useState<TabDrag | null>(null)
   const dragRef = useRef<TabDrag | null>(null)
   const setDragBoth = (d: TabDrag | null): void => {
@@ -405,22 +473,30 @@ export function TabBar(props: {
     setDrag(d)
   }
 
-  // The other tabs' ids and x centres, read from the DOM at each move: the strip scrolls
+  // The strip's entries: one per plain tab, one per group or split (strip-groups.ts).
+  const runs = stripRuns(tabs, groups)
+  // The member a group's strip tab stands for: TabsPane's answer for this view, else the group's
+  // active member, else its first.
+  const currentOf = (run: StripRun): string => {
+    const g = run.group
+    const c = g ? props.current?.get(g.id) : undefined
+    if (c !== undefined && run.tabs.some((t) => t.id === c)) return c
+    return (run.tabs.find((t) => t.id === activeId) ?? run.tabs[0]!).id
+  }
+
+  // The other entries' keys and x centres, read from the DOM at each move: the strip scrolls
   // sideways, and a tab can be added or close (a plugin, a clean exit) while the pointer is down.
-  const othersOf = (tabId: string, groupId?: string): { ids: string[]; centres: number[] } => {
-    const ids: string[] = []
+  const othersOf = (key: string): { keys: string[]; centres: number[] } => {
+    const keys: string[] = []
     const centres: number[] = []
-    // A handle drag moves the whole block: none of its members is an "other" tab.
-    const g = groupId !== undefined ? groups.find((x) => x.id === groupId) : undefined
-    const skip = new Set(g ? leavesOf(g.root) : [tabId])
-    for (const el of listRef.current?.querySelectorAll<HTMLElement>('[data-tab-id]') ?? []) {
-      const id = el.dataset.tabId
-      if (id === undefined || skip.has(id)) continue
+    for (const el of listRef.current?.querySelectorAll<HTMLElement>('[data-strip-key]') ?? []) {
+      const k = el.dataset.stripKey
+      if (k === undefined || k === key) continue
       const r = el.getBoundingClientRect()
-      ids.push(id)
+      keys.push(k)
       centres.push(r.left + r.width / 2)
     }
-    return { ids, centres }
+    return { keys, centres }
   }
 
   // Escape while dragging puts the tab back; the menus' own Escape handler is not running then
@@ -442,10 +518,10 @@ export function TabBar(props: {
   // Page frames ignore the pointer while a strip drag is up (it may end over one in pane mode).
   useEffect(() => (dragging ? acquireDrag() : undefined), [dragging])
 
-  /** A press on a tab label, or on a group's handle (`groupId`: the block moves). */
-  const onPointerDown = (e: React.PointerEvent<HTMLButtonElement>, tabId: string, groupId?: string): void => {
+  /** A press on a strip tab's label: a plain tab, or a group's tab (`groupId`: the block moves). */
+  const onPointerDown = (e: React.PointerEvent<HTMLButtonElement>, key: string, tabId: string, groupId?: string): void => {
     if (e.button !== 0 || anyOpen || !controls.drag) return
-    press.current = { tabId, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, ...(groupId ? { groupId } : {}) }
+    press.current = { key, tabId, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, ...(groupId ? { groupId } : {}) }
   }
 
   const onPointerMove = (e: React.PointerEvent<HTMLButtonElement>): void => {
@@ -455,21 +531,22 @@ export function TabBar(props: {
     let d = dragRef.current
     if (!d) {
       if (Math.abs(dx) < DRAG_THRESHOLD && Math.abs(e.clientY - p.startY) < DRAG_THRESHOLD) return
-      const from = tabs.findIndex((t) => t.id === p.tabId)
+      const from = runs.findIndex((r) => stripKey(r) === p.key)
       if (from < 0) return
       // Keep the pointer's events on this label even when it leaves the strip, so the release is
       // seen wherever it happens.
       e.currentTarget.setPointerCapture(e.pointerId)
-      d = { tabId: p.tabId, pointerId: p.pointerId, from, startX: p.startX, dx, toIndex: from, ...(p.groupId ? { groupId: p.groupId } : {}) }
+      d = { key: p.key, tabId: p.tabId, pointerId: p.pointerId, from, startX: p.startX, dx, toIndex: from, ...(p.groupId ? { groupId: p.groupId } : {}) }
     }
-    // Well below the strip a tab's drag turns into pane mode: the terminal area shows where it
-    // would go (design §1). A group's handle only moves the block along the strip.
+    // Well below the strip a plain tab's drag turns into pane mode: the terminal area shows where it
+    // would go (design §1). A group's or split's tab only moves its block along the strip: Group ▸
+    // and Split ▸ are the ways into another arrangement.
     const strip = listRef.current?.getBoundingClientRect()
     const paneable = isPaneKind(tabs.find((t) => t.id === d.tabId)?.kind)
     const pane = d.groupId === undefined && paneable && strip !== undefined && e.clientY > strip.bottom + PANE_MODE_PX
     if (pane) props.onPaneDrag(d.tabId, { x: e.clientX, y: e.clientY })
     else if (d.pane) props.onPaneDrag(d.tabId, null)
-    const { centres } = othersOf(d.tabId, d.groupId)
+    const { centres } = othersOf(d.key)
     setDragBoth({ ...d, dx, toIndex: dropIndex(centres, e.clientX), pane })
   }
 
@@ -484,30 +561,31 @@ export function TabBar(props: {
       else props.onPaneDrag(d.tabId, null)
       return
     }
-    if (!drop) return
-    if (d.groupId !== undefined) {
-      const g = groups.find((x) => x.id === d.groupId)
-      const first = g ? tabs.findIndex((t) => leavesOf(g.root).includes(t.id)) : -1
-      if (first >= 0 && d.toIndex !== first) props.onMoveGroup(d.groupId, d.toIndex)
-      return
-    }
-    const g = groupOf(groups, d.tabId)
-    if (g) {
-      // D9: no reordering inside the segment; dropped outside it, the member leaves the group there.
-      const seg = listRef.current?.querySelector<HTMLElement>(`[data-group-id="${CSS.escape(g.id)}"]`)?.getBoundingClientRect()
-      if (seg && leftSegment(seg, e.clientX)) props.onDetach(d.tabId, d.toIndex)
-      return
-    }
-    if (d.toIndex !== d.from) props.onReorder(d.tabId, d.toIndex)
+    if (!drop || d.toIndex === d.from) return
+    // Strip positions count entries; main's reorder counts tabs (a group is several).
+    const others = runs.filter((r) => stripKey(r) !== d.key)
+    const toIndex = orderIndexOf(d.toIndex, others)
+    if (d.groupId !== undefined) props.onMoveGroup(d.groupId, toIndex)
+    else props.onReorder(d.tabId, toIndex)
   }
 
-  // From the props, not the DOM: the strip renders `tabs` in this order. None in pane mode, and
-  // none for a member's drag inside its own segment (D9: no reordering there).
-  const dragGroup = drag?.groupId !== undefined ? groups.find((g) => g.id === drag.groupId) : undefined
-  const moving = new Set(dragGroup ? leavesOf(dragGroup.root) : drag ? [drag.tabId] : [])
+  /** Move left / right of the tab menu: by strip entries, a group's member moving its whole block. */
+  const step = (tabId: string, delta: -1 | 1): void => {
+    const to = stepTarget(runs, stripKeyOf(groups, tabId), delta)
+    if (to === undefined) return
+    const g = groupOf(groups, tabId)
+    if (g) props.onMoveGroup(g.id, to)
+    else props.onReorder(tabId, to)
+  }
+
+  // From the props, not the DOM: the strip renders its entries in this order. None in pane mode.
   const marker =
-    drag && !drag.pane && (dragGroup || !groupOf(groups, drag.tabId))
-      ? dropMarker(tabs.filter((t) => !moving.has(t.id)).map((t) => t.id), drag.from, drag.toIndex)
+    drag && !drag.pane
+      ? dropMarker(
+          runs.map(stripKey).filter((k) => k !== drag.key),
+          drag.from,
+          drag.toIndex
+        )
       : null
   const statusOf = (id: string): TabStatus | undefined => props.sessions.get(id)?.status
   const labelOfId = (id: string): string => {
@@ -515,30 +593,150 @@ export function TabBar(props: {
     const st = props.sessions.get(id)
     return t ? tabLabel(t, st?.title, st?.name) : 'tab'
   }
-  const menuGroup = menuTab ? groupOf(groups, menuTab.id) : undefined
-  const splitRight = menuTab ? props.splitBlocked(menuTab.id, 'right') : undefined
-  const splitDown = menuTab ? props.splitBlocked(menuTab.id, 'down') : undefined
-  const groupOfMenu = groupMenu ? groups.find((g) => g.id === groupMenu.groupId) : undefined
-  // The tabs that may be panes (every tab kind: an overlay entry is never a tab): Show beside needs another one.
-  const paneTabs = tabs.filter((t) => isPaneKind(t.kind)).length
+  const wordsOf = (run: StripRun, current: string): StripTabWords =>
+    stripTabWords(run.group!, {
+      current,
+      active: run.tabs.some((t) => t.id === activeId),
+      ...(props.zoom?.groupId === run.group!.id && props.zoom.zoomTab !== undefined ? { zoomTab: props.zoom.zoomTab } : {}),
+      statusOf,
+      titleOf: labelOfId
+    })
+  const menuGroup = menu?.groupId !== undefined ? groups.find((g) => g.id === menu.groupId) : undefined
+  const listGroup = memberList ? groups.find((g) => g.id === memberList.groupId) : undefined
+  const listRun = listGroup ? runs.find((r) => r.group === listGroup) : undefined
 
-  const renderTab = (tab: TabInfo): React.JSX.Element => {
+  /** Opens Split ▸ or Group ▸ beside the tab menu, level with its opener (flipped left at the window's edge). */
+  const openSub = (kind: 'split' | 'group', opener: HTMLElement): void => {
+    const item = opener.getBoundingClientRect()
+    const box = ctxRef.current?.getBoundingClientRect() ?? item
+    const width = 280
+    const x = box.right + width > window.innerWidth ? Math.max(0, box.left - width) : box.right - 2
+    setSub({ kind, x, y: item.top - 5 })
+  }
+  /** The submenu opener's keys: Enter, Space or → open it (the menu walks the rest). */
+  const subOpenerKeys = (e: React.KeyboardEvent<HTMLButtonElement>, kind: 'split' | 'group'): void => {
+    if (e.key !== 'ArrowRight' && e.key !== 'Enter' && e.key !== ' ') return
+    e.preventDefault()
+    e.stopPropagation()
+    openSub(kind, e.currentTarget)
+  }
+  /** The submenu's keys: ← goes back to its opener, the rest walk its entries. */
+  const subKeys = (e: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault()
+      const kind = sub?.kind
+      setSub(null)
+      if (kind) ctxRef.current?.querySelector<HTMLElement>(`[data-sub-opener="${kind}"]`)?.focus()
+      return
+    }
+    walkMenu(e, false)
+  }
+
+  /** A group item of the ▾ list or the group tab's menu. */
+  const groupAction = (e: React.MouseEvent, item: GroupItem, group: TabGroup, at: { x: number; y: number }): void => {
+    if (item.id === 'rename-group') {
+      // Else the window's click listener closes the editor this opens.
+      e.stopPropagation()
+      setGroupRenaming({ groupId: group.id, x: at.x, y: at.y, value: group.name ?? '' })
+      setMenu(null)
+      setSub(null)
+      setMemberList(null)
+    } else if (item.id === 'equalize') props.onEqualizeGroup(group.id)
+    else if (item.id === 'ungroup-all') props.onUngroup(group.id)
+    else props.onCloseGroup(group.id)
+  }
+  const groupButtons = (group: TabGroup, members: number, at: { x: number; y: number }): React.JSX.Element[] =>
+    groupItems(group, members, controls).map((item) => (
+      <button key={item.id} type="button" role="menuitem" data-group-item={item.id} onClick={(e) => groupAction(e, item, group, at)}>
+        {item.label}
+      </button>
+    ))
+
+  // The tab menu's items for its tab (tab-menu.ts): Move left / right have somewhere to go by strip entries.
+  const menuItemList = menuTab
+    ? tabMenuItems(menuTab, groups, controls, {
+        canStack: props.onStack !== undefined,
+        canDock: props.onDock !== undefined,
+        step: {
+          left: stepTarget(runs, stripKeyOf(groups, menuTab.id), -1) !== undefined,
+          right: stepTarget(runs, stripKeyOf(groups, menuTab.id), 1) !== undefined
+        }
+      })
+    : []
+  const has = (id: TabMenuItemId): boolean => menuItemList.some((i) => i.id === id)
+  const menuDisabled = (id: TabMenuItemId): boolean => menuItemList.find((i) => i.id === id)?.disabled === true
+
+  /** A tab's kind mark: a Claude tab's status dot, else its kind's glyph (none yet for a Claude tab with no status). */
+  const kindMark = (tab: TabInfo): React.JSX.Element | null => {
     const status = props.sessions.get(tab.id)
+    if (status) return <StatusDot status={status.status} {...(status.tool ? { tool: status.tool } : {})} />
+    if (tab.kind === 'shell') return <ShellGlyph size={14} className="tab-kind" />
+    if (tab.kind === 'command') return <CommandGlyph size={14} className="tab-kind" />
+    // A page tab's icon is a NAME main checked (shared/page-tabs.ts), drawn as one of the shell's
+    // own glyphs, never anything the plugin sent.
+    if (tab.kind === 'page') return tab.page?.icon === 'file' ? <FileGlyph size={14} className="tab-kind" /> : <PageGlyph size={14} className="tab-kind" />
+    return null
+  }
+
+  /** Opens or closes a group's ▾ list under its strip tab. `byKey`: from the keyboard (Escape then returns there). */
+  const toggleList = (groupId: string, anchor: HTMLElement, byKey: boolean): void => {
+    setMenu(null)
+    setSub(null)
+    setCreateOpen(false)
+    setAllOpen(false)
+    if (memberList?.groupId === groupId) {
+      setMemberList(null)
+      return
+    }
+    const r = (anchor.closest<HTMLElement>('.tab') ?? anchor).getBoundingClientRect()
+    setMemberList({ groupId, x: r.left, y: r.bottom + 4, byKey })
+  }
+  /** The ▾ list's keys: Escape (the window's listener closes it) goes back to the ▾ when the keyboard opened it. */
+  const listKeys = (e: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (e.key === 'Escape') caretReturn.current = memberList?.byKey ? memberList.groupId : null
+    else walkMenu(e, false)
+  }
+
+  /**
+   * One strip entry. A group or split is ONE tab element standing for its current member: that
+   * member's `data-tab-id` (drop hit-testing, the flag hint, reveal) and its own marks, as a plain
+   * tab carries its own; the members the view does not show carry theirs on their ▾ rows.
+   */
+  const renderEntry = (run: StripRun): React.JSX.Element => {
+    const group = run.group
+    const current = group ? currentOf(run) : run.tabs[0]!.id
+    const tab = run.tabs.find((t) => t.id === current) ?? run.tabs[0]!
+    const key = stripKey(run)
+    const words = group ? wordsOf(run, current) : undefined
+    // A split's tab draws no status dot: its label names several tabs, so one dot would not say whose.
+    const split = words?.kind === 'split'
+    const isActive = group ? run.tabs.some((t) => t.id === activeId) : tab.id === activeId
+    const status = props.sessions.get(tab.id)
+    const label = tabLabel(tab, status?.title, status?.name)
     // In the DOM where it shows (not CSS `order`), so Tab moves through a tab's buttons in
     // the order the eye reads them.
     // A read guest has no close (tab-access-model.ts); a write guest's close of the owner's tab asks the owner (D-9).
-    const close = controls.closeButton ? (
-      <button
-        type="button"
-        className="tab-close"
-        aria-label={`Close ${tabLabel(tab, status?.title, status?.name)}`}
-        onClick={() => props.onClose(tab.id)}
-      >
-        <CloseGlyph size={12} />
-      </button>
-    ) : null
-    const dragged = drag?.tabId === tab.id
-    const markEdge = marker?.tabId === tab.id ? marker.edge : undefined
+    // A group's ✕ closes every member: an arrangement action, the owner's (a write guest closes members one
+    // by one, from the ▾ list or the member's menu).
+    const close =
+      group && words ? (
+        controls.closeButton && controls.groupMenu ? (
+          <button
+            type="button"
+            className="tab-close"
+            aria-label={`Close all of ${words.label} (${words.count} tabs)`}
+            onClick={() => props.onCloseGroup(group.id)}
+          >
+            <CloseGlyph size={12} />
+          </button>
+        ) : null
+      ) : controls.closeButton ? (
+        <button type="button" className="tab-close" aria-label={`Close ${label}`} onClick={() => props.onClose(tab.id)}>
+          <CloseGlyph size={12} />
+        </button>
+      ) : null
+    const dragged = drag?.key === key
+    const markEdge = marker?.tabId === key ? marker.edge : undefined
     // A command tab: what it runs, where, and which plugin opened it (tab-label.ts commandTooltip).
     const where = commandTooltip(tab) ?? (status?.title ? `${status.title}\n${tab.cwd}` : tab.cwd)
     // Guests: who opened it (a write guest, D-21) and who is here, typing, typed last (presence).
@@ -551,25 +749,32 @@ export function TabBar(props: {
     const markers = toggleMarkers(tab, props.toggles)
     return (
     <div
-      key={tab.id}
+      key={key}
+      data-strip-key={key}
       data-tab-id={tab.id}
+      data-group-id={group?.id}
+      data-group-kind={words?.kind}
       data-drop={markEdge}
       // The stripe (styles.css .tab[data-flag]) and, while it waits for the person, its pulse.
       data-flag={flag?.color}
+      data-flag-hint={entryFlag(run.tabs, current)}
       data-attention={attention.has(tab.id) || undefined}
-      className={`tab${tab.id === activeId ? ' active' : ''}${tab.exit ? ' exited' : ''}${dragged ? ' dragged' : ''}`}
+      className={`tab${isActive ? ' active' : ''}${tab.exit && !split ? ' exited' : ''}${dragged ? ' dragged' : ''}`}
       style={dragged ? { transform: `translateX(${drag.dx}px)` } : undefined}
     >
       {tabCloseSide === 'left' && close}
       <button
         type="button"
         role="tab"
-        aria-selected={tab.id === activeId}
+        aria-selected={isActive}
         className="tab-label"
         // The note is the tooltip's first line: the reminder is what the person flagged it for.
-        title={[flag?.note, where, ...guestLines].filter((l) => l !== undefined && l !== '').join('\n')}
+        title={[words ? `${words.text} (${words.count} tabs)` : undefined, flag?.note, where, ...guestLines].filter((l) => l !== undefined && l !== '').join('\n')}
+        aria-label={words?.name}
         aria-description={
           [
+            words?.asks,
+            words?.zoomText,
             flag ? `flagged ${FLAG_COLOR_LABEL[flag.color].toLowerCase()}${flag.note ? `: ${flag.note}` : ''}` : undefined,
             room?.tooltip.replace(/\n/g, ', '),
             markerWords(markers),
@@ -579,8 +784,10 @@ export function TabBar(props: {
             .filter((d) => d !== undefined)
             .join(', ') || undefined
         }
-        onClick={() => props.onSelect(tab.id)}
-        onPointerDown={(e) => onPointerDown(e, tab.id)}
+        // A group's tab shows its current member; with no answer from the pane for it, the pane picks
+        // (its last focused member there).
+        onClick={() => (group && props.current?.get(group.id) === undefined ? props.onSelectGroup(group.id) : props.onSelect(current))}
+        onPointerDown={(e) => onPointerDown(e, key, tab.id, group?.id)}
         onPointerMove={onPointerMove}
         onPointerUp={(e) => endDrag(e, true)}
         onPointerCancel={(e) => endDrag(e, false)}
@@ -590,21 +797,24 @@ export function TabBar(props: {
           // A read guest has no tab menu at all.
           if (controls.menu.size === 0) return
           setCreateOpen(false)
-          setMenu({ tabId: tab.id, x: e.clientX, y: e.clientY })
+          setSub(null)
+          setMemberList(null)
+          setMenu({ tabId: tab.id, x: e.clientX, y: e.clientY, ...(group ? { groupId: group.id } : {}) })
         }}
       >
+        {/* A group's kind by shape (❐ a tab group, ◫ a split), never colour alone. */}
+        {words && (
+          <span className="tab-group-glyph" aria-hidden="true">
+            {words.glyph}
+          </span>
+        )}
         {/* The mark before the label says the tab's kind: a Claude tab's status dot (with a
-            pulse while it works), a prompt for a shell, a window for a command entry. A
-            Claude tab with no status yet shows nothing there, as before. */}
-        {status && <StatusDot status={status.status} {...(status.tool ? { tool: status.tool } : {})} />}
-        {tab.kind === 'shell' && <ShellGlyph size={14} className="tab-kind" />}
-        {tab.kind === 'command' && <CommandGlyph size={14} className="tab-kind" />}
-        {/* A page tab's icon is a NAME main checked (shared/page-tabs.ts), drawn as one of the
-            shell's own glyphs, never anything the plugin sent. */}
-        {tab.kind === 'page' && (tab.page?.icon === 'file' ? <FileGlyph size={14} className="tab-kind" /> : <PageGlyph size={14} className="tab-kind" />)}
+            pulse while it works), a prompt for a shell, a window for a command entry, a page's icon.
+            A Claude tab with no status yet shows nothing there, as before. */}
+        {!split && kindMark(tab)}
         <span className="tab-text">
-          {tabLabel(tab, status?.title, status?.name)}
-          {tab.notStarted ? ' (not started)' : tab.exit ? ' (exited)' : ''}
+          {words ? words.text : label}
+          {split ? '' : tab.notStarted ? ' (not started)' : tab.exit ? ' (exited)' : ''}
         </span>
         {/* Core's marks (design-editor.md §1): unsaved text in some view, and opened while you
             were elsewhere. Neither is a flag, which is the person's alone. */}
@@ -655,8 +865,77 @@ export function TabBar(props: {
           onCancel={(itemId) => props.onCancelQueued(tab.id, itemId)}
         />
       )}
+      {/* A zoomed split: its other panes are hidden in this view (the words are in the tab's description). */}
+      {words?.zoomText !== undefined && (
+        <span className="tab-group-zoom" title={words.zoomText} aria-hidden="true">
+          ⤢
+        </span>
+      )}
+      {/* "▾ n": the members, a menu (every view may open it and switch). The `!` is a shape on it: a member
+          this view does not show needs permission. */}
+      {group && words && (
+        <button
+          type="button"
+          className="tab-caret"
+          data-group-caret={group.id}
+          aria-label={words.caretLabel}
+          aria-description={words.asks}
+          aria-haspopup="menu"
+          aria-expanded={memberList?.groupId === group.id}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            // Else the window's click listener closes the list this opens.
+            e.stopPropagation()
+            // detail 0: Enter or Space on the button, not a pointer.
+            toggleList(group.id, e.currentTarget, e.detail === 0)
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== 'ArrowDown') return
+            e.preventDefault()
+            if (memberList?.groupId !== group.id) toggleList(group.id, e.currentTarget, true)
+          }}
+        >
+          <span aria-hidden="true">▾ {words.count}</span>
+          {words.alert && (
+            <span className="tab-group-alert" data-group-alert="" aria-hidden="true">
+              !
+            </span>
+          )}
+        </button>
+      )}
       {tabCloseSide === 'right' && close}
     </div>
+    )
+  }
+  /** One tab's row in the overflow list ("All tabs"); `member`: under its group, indented. */
+  const allTabRow = (tab: TabInfo, member: boolean): React.JSX.Element => {
+    const status = props.sessions.get(tab.id)
+    return (
+      <button
+        key={tab.id}
+        type="button"
+        role="menuitem"
+        className={`menu-entry${member ? ' all-tabs-member' : ''}${tab.id === activeId ? ' active' : ''}`}
+        aria-current={tab.id === activeId ? 'true' : undefined}
+        ref={(el) => {
+          // Focus the current tab when the list opens, so Enter / arrows start there.
+          if (el && tab.id === activeId && document.activeElement === document.body) el.focus()
+        }}
+        onClick={() => props.onSelect(tab.id)}
+        data-flag={tab.flag?.color}
+        aria-description={tab.flag ? `flagged${tab.flag.note ? `: ${tab.flag.note}` : ''}` : undefined}
+      >
+        {status && <StatusDot status={status.status} {...(status.tool ? { tool: status.tool } : {})} />}
+        <span className="menu-label">{tabLabel(tab, status?.title, status?.name)}</span>
+        {tab.dirty && <span className="tab-dirty" aria-hidden="true" />}
+        {tab.unseen && <span className="tab-unseen" aria-hidden="true" />}
+        {tab.flag && (
+          <span className="menu-flag" aria-hidden="true">
+            {tab.flag.note && <span className="menu-flag-note">{tab.flag.note}</span>}
+            <FlagSwatch color={tab.flag.color} />
+          </span>
+        )}
+      </button>
     )
   }
 
@@ -673,56 +952,7 @@ export function TabBar(props: {
         data-fade-end={overflow.end || undefined}
         onScroll={measure}
       >
-        {stripRuns(tabs, groups).map((run) => {
-          if (!run.group) return renderTab(run.tabs[0]!)
-          const g = run.group
-          const words = handleWords(g, props.zoom?.groupId === g.id ? props.zoom : undefined, statusOf, labelOfId)
-          const shown = props.zoom?.groupId === g.id
-          const movingThis = drag?.groupId === g.id
-          return (
-            <div
-              key={`group:${g.id}:${run.tabs[0]!.id}`}
-              className={`tab-group${shown ? ' shown' : ''}${movingThis ? ' dragged' : ''}`}
-              role="group"
-              aria-label={words.label}
-              aria-description={words.asks}
-              data-group-id={g.id}
-              data-zoomed={words.zoomText !== undefined || undefined}
-              style={movingThis ? { transform: `translateX(${drag.dx}px)` } : undefined}
-            >
-              <button
-                type="button"
-                className="tab-group-handle"
-                data-group-handle={g.id}
-                aria-label={words.label}
-                aria-description={words.asks}
-                aria-haspopup={controls.groupMenu ? 'menu' : undefined}
-                title={controls.groupMenu ? `${words.text}: click to show, drag to move, right-click for its menu` : `${words.text}: click to show`}
-                onClick={() => props.onSelectGroup(g.id)}
-                onPointerDown={(e) => onPointerDown(e, run.tabs[0]!.id, g.id)}
-                onPointerMove={onPointerMove}
-                onPointerUp={(e) => endDrag(e, true)}
-                onPointerCancel={(e) => endDrag(e, false)}
-                onLostPointerCapture={(e) => endDrag(e, false)}
-                onContextMenu={(e) => {
-                  e.preventDefault()
-                  // No group actions for a guest (spec-review 24).
-                  if (!controls.groupMenu) return
-                  setCreateOpen(false)
-                  setMenu(null)
-                  setGroupMenu({ groupId: g.id, x: e.clientX, y: e.clientY })
-                }}
-              >
-                <SplitGlyph size={13} />
-                {/* The name only as text, beside the members, never in place of a member's label or
-                    dot: a group named "needs you" must not stand in for a real status. */}
-                {g.name !== undefined && <span className="tab-group-name">{g.name}</span>}
-                {words.zoomText !== undefined && <span className="tab-group-zoom">⤢ {words.zoomText}</span>}
-              </button>
-              {run.tabs.map(renderTab)}
-            </div>
-          )
-        })}
+        {runs.map(renderEntry)}
       </div>
       </div>
       {(overflow.start || overflow.end || allOpen) && (
@@ -752,35 +982,31 @@ export function TabBar(props: {
               // Arrow keys walk the entries (a menu's own convention); Escape is the window's.
               onKeyDown={(e) => walkMenu(e, false)}
             >
-              {/* Flagged tabs first (tab-flags.ts allTabsOrder): what the person must not lose. */}
-              {allTabsOrder(tabs).map((tab) => {
-                const status = props.sessions.get(tab.id)
+              {/* One row per strip entry, flagged ones first (tab-overflow.ts allEntriesOrder): what the person must
+                  not lose. A group's members are listed under it, indented, each with its own marks. */}
+              {allEntriesOrder(runs).map((run) => {
+                if (!run.group) return allTabRow(run.tabs[0]!, false)
+                const current = currentOf(run)
+                const words = wordsOf(run, current)
                 return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="menuitem"
-                    className={`menu-entry${tab.id === activeId ? ' active' : ''}`}
-                    aria-current={tab.id === activeId ? 'true' : undefined}
-                    ref={(el) => {
-                      // Focus the current tab when the list opens, so Enter / arrows start there.
-                      if (el && tab.id === activeId && document.activeElement === document.body) el.focus()
-                    }}
-                    onClick={() => props.onSelect(tab.id)}
-                    data-flag={tab.flag?.color}
-                    aria-description={tab.flag ? `flagged${tab.flag.note ? `: ${tab.flag.note}` : ''}` : undefined}
-                  >
-                    {status && <StatusDot status={status.status} {...(status.tool ? { tool: status.tool } : {})} />}
-                    <span className="menu-label">{tabLabel(tab, status?.title, status?.name)}</span>
-                    {tab.dirty && <span className="tab-dirty" aria-hidden="true" />}
-                    {tab.unseen && <span className="tab-unseen" aria-hidden="true" />}
-                    {tab.flag && (
-                      <span className="menu-flag" aria-hidden="true">
-                        {tab.flag.note && <span className="menu-flag-note">{tab.flag.note}</span>}
-                        <FlagSwatch color={tab.flag.color} />
+                  <Fragment key={stripKey(run)}>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={`menu-entry all-tabs-group${run.tabs.some((t) => t.id === activeId) ? ' active' : ''}`}
+                      aria-label={words.name}
+                      onClick={() => props.onSelect(current)}
+                    >
+                      <span className="tab-group-glyph" aria-hidden="true">
+                        {words.glyph}
                       </span>
-                    )}
-                  </button>
+                      <span className="menu-label">{words.text}</span>
+                      <span className="menu-count" aria-hidden="true">
+                        {words.count}
+                      </span>
+                    </button>
+                    {run.tabs.map((t) => allTabRow(t, true))}
+                  </Fragment>
                 )
               })}
             </div>
@@ -857,29 +1083,20 @@ export function TabBar(props: {
           style={{ left: menu.x, top: menu.y }}
           onKeyDown={(e) => walkMenu(e, true)}
         >
-          {/* Which sections show follows this view's access (tab-access-model.ts): all for the owner,
-              Close alone for a write guest; a read guest never gets here (no menu). */}
-          {controls.menu.has('move') && (
+          {/* Which items show follows this view's access (tab-access-model.ts) and the tab (tab-menu.ts): all
+              for the owner, Close alone for a write guest; a read guest never gets here (no menu). On a group's tab
+              this is its current member's own menu, the group's items after it. */}
+          {has('move-left') && (
             <>
-              <button
-                type="button"
-                role="menuitem"
-                disabled={menuIndex === 0}
-                onClick={() => props.onMove(menu.tabId, -1)}
-              >
+              <button type="button" role="menuitem" disabled={menuDisabled('move-left')} onClick={() => step(menu.tabId, -1)}>
                 Move left
               </button>
-              <button
-                type="button"
-                role="menuitem"
-                disabled={menuIndex === tabs.length - 1}
-                onClick={() => props.onMove(menu.tabId, 1)}
-              >
+              <button type="button" role="menuitem" disabled={menuDisabled('move-right')} onClick={() => step(menu.tabId, 1)}>
                 Move right
               </button>
             </>
           )}
-          {controls.menu.has('rename') && tabs[menuIndex]?.kind === 'claude' && (
+          {has('rename') && (
             <button
               type="button"
               role="menuitem"
@@ -890,59 +1107,55 @@ export function TabBar(props: {
                 const current = props.sessions.get(sid)
                 setRenaming({ tabId: sid, x: menu.x, y: menu.y, value: current?.name ?? current?.title ?? '' })
                 setMenu(null)
+                setSub(null)
               }}
             >
               Rename
             </button>
           )}
-          {/* The split view (design §1): a new pane beside this tab, this tab beside another, out of
-              its group. A split too small to make is disabled with the reason (D5). Every tab kind has them. */}
-          {controls.menu.has('split') && isPaneKind(menuTab.kind) && (
-            <>
-              <div role="separator" className="menu-separator" />
-              <button
-                type="button"
-                role="menuitem"
-                disabled={splitRight !== undefined}
-                title={splitRight}
-                aria-description={splitRight}
-                onClick={() => props.onSplit(menu.tabId, 'right')}
-              >
-                Split right
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                disabled={splitDown !== undefined}
-                title={splitDown}
-                aria-description={splitDown}
-                onClick={() => props.onSplit(menu.tabId, 'down')}
-              >
-                Split down
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                aria-haspopup="menu"
-                disabled={paneTabs < 2}
-                onClick={(e) => {
-                  // Else the window's click listener closes the list this opens.
-                  e.stopPropagation()
-                  setBeside({ tabId: menu.tabId, x: menu.x, y: menu.y })
-                  setMenu(null)
-                }}
-              >
-                Show beside ▸
-              </button>
-              {menuGroup && (
-                <button type="button" role="menuitem" onClick={() => props.onMoveOut(menu.tabId)}>
-                  Move out of group
-                </button>
-              )}
-            </>
+          {/* Split ▸ (a new tab, or another tab, beside this one; design §1) and Group ▸ (a tab group with another
+              plain tab, or into a group) open beside the menu; a member gets Ungroup instead of Group ▸. */}
+          {(has('split') || has('group') || has('ungroup')) && <div role="separator" className="menu-separator" />}
+          {has('split') && (
+            <button
+              type="button"
+              role="menuitem"
+              aria-haspopup="menu"
+              aria-expanded={sub?.kind === 'split'}
+              data-sub-opener="split"
+              onClick={(e) => {
+                // Else the window's click listener closes the menu this opens beside.
+                e.stopPropagation()
+                openSub('split', e.currentTarget)
+              }}
+              onKeyDown={(e) => subOpenerKeys(e, 'split')}
+            >
+              Split ▸
+            </button>
+          )}
+          {has('group') && (
+            <button
+              type="button"
+              role="menuitem"
+              aria-haspopup="menu"
+              aria-expanded={sub?.kind === 'group'}
+              data-sub-opener="group"
+              onClick={(e) => {
+                e.stopPropagation()
+                openSub('group', e.currentTarget)
+              }}
+              onKeyDown={(e) => subOpenerKeys(e, 'group')}
+            >
+              Group ▸
+            </button>
+          )}
+          {has('ungroup') && (
+            <button type="button" role="menuitem" onClick={() => props.onMoveOut(menu.tabId)}>
+              Ungroup
+            </button>
           )}
           {/* The Terminal panel (design-terminal-panel.md §1): a shell or command tab moves there, keeping its session. */}
-          {props.onDock && (menuTab.kind === 'shell' || menuTab.kind === 'command') && (
+          {has('dock') && (
             <>
               <div role="separator" className="menu-separator" />
               <button type="button" role="menuitem" onClick={() => props.onDock?.(menu.tabId)}>
@@ -951,7 +1164,7 @@ export function TabBar(props: {
             </>
           )}
           {/* A member tab's room entries (tab-room.ts): the person's mark, and the room view. */}
-          {(controls.menu.has('room') ? roomMenuItems(menuTab, { roomView: props.onOpenRoom !== undefined }) : []).map((item, i) => (
+          {(has('room') ? roomMenuItems(menuTab, { roomView: props.onOpenRoom !== undefined }) : []).map((item, i) => (
             <Fragment key={item.id}>
               {i === 0 && <div role="separator" className="menu-separator" />}
               {item.id === 'mark' ? (
@@ -977,7 +1190,7 @@ export function TabBar(props: {
           ))}
           {/* The plugins' switches (tab-toggles.ts): a section per plugin, its name as the caption. A greyed item says
               why it cannot be switched on; one that is on can always be switched off. */}
-          {(controls.menu.has('toggles') ? toggleMenuSections(menuTab, props.toggles) : []).map((section) => (
+          {(has('toggles') ? toggleMenuSections(menuTab, props.toggles) : []).map((section) => (
             <Fragment key={section.pluginId}>
               <div role="separator" className="menu-separator" />
               <div className="menu-caption" aria-hidden="true">
@@ -1024,7 +1237,7 @@ export function TabBar(props: {
           ))}
           {/* The owner's "Share with <guest>" (design-guests §7): one per selected-tabs guest of the project,
               checked by the guest's scope in `guests.changed`, which main sends again after the toggle. */}
-          {(controls.menu.has('share') ? shareItems(guests, projectId, menuTab, canWidenGuests()) : []).map((item, i) => (
+          {(has('share') ? shareItems(guests, projectId, menuTab, canWidenGuests()) : []).map((item, i) => (
             <Fragment key={item.guestId}>
               {i === 0 && <div role="separator" className="menu-separator" />}
               <button
@@ -1043,7 +1256,7 @@ export function TabBar(props: {
               </button>
             </Fragment>
           ))}
-          {controls.menu.has('flag') && (
+          {has('flag') && (
             <>
               <div role="separator" className="menu-separator" />
               {/* The person's flag (shared/tab-flag.ts), on any tab kind: a colour row, the note, clear. */}
@@ -1084,7 +1297,7 @@ export function TabBar(props: {
               </button>
             </>
           )}
-          {controls.menu.has('close') && (
+          {has('close') && (
             <>
               {controls.menu.size > 1 && <div role="separator" className="menu-separator" />}
               <button type="button" role="menuitem" onClick={() => props.onClose(menu.tabId)}>
@@ -1092,85 +1305,256 @@ export function TabBar(props: {
               </button>
             </>
           )}
+          {/* Opened on a group's strip tab: the group's own items, as at the foot of its ▾ list. */}
+          {menuGroup && controls.groupMenu && (
+            <>
+              <div role="separator" className="menu-separator" />
+              <div className="menu-caption" aria-hidden="true">
+                {memberListHeader(menuGroup, groupLabel(menuGroup, labelOfId)).text}
+              </div>
+              {groupButtons(menuGroup, runs.find((r) => r.group === menuGroup)?.tabs.length ?? 0, { x: menu.x, y: menu.y })}
+            </>
+          )}
         </div>
       )}
-      {beside && (
+      {menu && menuTab && sub?.kind === 'split' && (
         <div
-          ref={ctxRef}
-          className="menu context-menu menu-beside"
+          ref={subRef}
+          className="menu context-menu menu-beside submenu"
           role="menu"
-          aria-label={`Show ${labelOfId(beside.tabId)} beside`}
-          style={{ left: beside.x, top: beside.y }}
-          onKeyDown={(e) => walkMenu(e, true)}
+          aria-label="Split"
+          style={{ left: sub.x, top: sub.y }}
+          onKeyDown={subKeys}
         >
-          <div className="menu-caption" aria-hidden="true">
-            Show beside
-          </div>
-          {tabs
-            .filter((t) => t.id !== beside.tabId && isPaneKind(t.kind))
-            .map((t) => {
-              const label = labelOfId(t.id)
-              return (
-                <div key={t.id} className="menu-beside-row">
+          {/* New tab, then each other tab: it comes to the right of or below the right-clicked tab, which stays. A
+              split too small to make is disabled with the reason (D5). */}
+          {(() => {
+            const right = props.splitBlocked(menuTab.id, 'right')
+            const down = props.splitBlocked(menuTab.id, 'down')
+            return (
+              <div className="menu-beside-row">
+                <span className="menu-label" aria-hidden="true">
+                  New tab
+                </span>
+                <button
+                  type="button"
+                  role="menuitem"
+                  aria-label="New tab to the right"
+                  title={right ?? 'Right'}
+                  aria-description={right}
+                  disabled={right !== undefined}
+                  onClick={() => props.onSplit(menuTab.id, 'right')}
+                >
+                  →
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  aria-label="New tab below"
+                  title={down ?? 'Below'}
+                  aria-description={down}
+                  disabled={down !== undefined}
+                  onClick={() => props.onSplit(menuTab.id, 'down')}
+                >
+                  ↓
+                </button>
+              </div>
+            )
+          })()}
+          {splitTargets(menuTab.id, tabs, groups).map((t, i) => {
+            const label = labelOfId(t.id)
+            return (
+              <Fragment key={t.id}>
+                {i === 0 && <div role="separator" className="menu-separator" />}
+                <div className="menu-beside-row">
                   <span className="menu-label" aria-hidden="true">
                     {label}
                   </span>
                   <button
                     type="button"
                     role="menuitem"
-                    aria-label={`Right of ${label}`}
+                    aria-label={`${label} to the right`}
                     title="Right"
-                    onClick={() => props.onShowBeside(beside.tabId, t.id, 'right')}
+                    onClick={() => props.onShowBeside(t.id, menuTab.id, 'right')}
                   >
                     →
                   </button>
                   <button
                     type="button"
                     role="menuitem"
-                    aria-label={`Below ${label}`}
+                    aria-label={`${label} below`}
                     title="Below"
-                    onClick={() => props.onShowBeside(beside.tabId, t.id, 'down')}
+                    onClick={() => props.onShowBeside(t.id, menuTab.id, 'down')}
                   >
                     ↓
                   </button>
                 </div>
+              </Fragment>
+            )
+          })}
+        </div>
+      )}
+      {menu && menuTab && sub?.kind === 'group' && (
+        <div
+          ref={subRef}
+          className="menu context-menu submenu"
+          role="menu"
+          aria-label="Group"
+          style={{ left: sub.x, top: sub.y }}
+          onKeyDown={subKeys}
+        >
+          {(() => {
+            const targets = groupTargets(menuTab.id, tabs, groups)
+            const onStack = props.onStack
+            if (!onStack || (targets.join.length === 0 && targets.with.length === 0)) {
+              return (
+                <button type="button" role="menuitem" disabled>
+                  No other plain tabs or groups
+                </button>
+              )
+            }
+            return (
+              <>
+                {targets.join.length > 0 && (
+                  <div className="menu-caption" aria-hidden="true">
+                    Add to group
+                  </div>
+                )}
+                {targets.join.map(({ group, count, full }) => (
+                  <button
+                    key={group.id}
+                    type="button"
+                    role="menuitem"
+                    className="menu-entry"
+                    disabled={full}
+                    title={full ? STACK_FULL_TEXT : undefined}
+                    aria-description={full ? STACK_FULL_TEXT : undefined}
+                    onClick={() => onStack(menuTab.id, { into: group.id })}
+                  >
+                    <span className="tab-group-glyph" aria-hidden="true">
+                      ❐
+                    </span>
+                    <span className="menu-label">{groupLabel(group, labelOfId)}</span>
+                    <span className="menu-count">{count} tabs</span>
+                  </button>
+                ))}
+                {targets.with.length > 0 && (
+                  <div className="menu-caption" aria-hidden="true">
+                    New group with
+                  </div>
+                )}
+                {targets.with.map((t) => (
+                  <button key={t.id} type="button" role="menuitem" className="menu-entry" onClick={() => onStack(menuTab.id, { with: t.id })}>
+                    {kindMark(t)}
+                    <span className="menu-label">{labelOfId(t.id)}</span>
+                  </button>
+                ))}
+              </>
+            )
+          })()}
+        </div>
+      )}
+      {memberList && listGroup && listRun && (() => {
+        const current = currentOf(listRun)
+        const label = wordsOf(listRun, current).label
+        const header = memberListHeader(listGroup, label)
+        const rows = memberRows(listGroup, tabs, current, props.sessions, props.toggles)
+        const now = currentWord(listGroup)
+        const at = { x: memberList.x, y: memberList.y }
+        return (
+          <div
+            ref={listMenuRef}
+            className="menu context-menu member-list"
+            role="menu"
+            aria-label={header.name}
+            data-member-list={listGroup.id}
+            style={{ left: at.x, top: at.y }}
+            onKeyDown={listKeys}
+          >
+            <div className="menu-caption member-list-header" aria-hidden="true">
+              {header.text}
+            </div>
+            {/* A row picks the member: a tab group shows it, a split focuses its pane. Its marks are the member's
+                own (the strip tab carries only the current member's); its ✕ closes that member alone, with the
+                usual one-tab question. */}
+            {rows.map((row) => {
+              const tab = tabs.find((t) => t.id === row.tabId)
+              if (!tab) return null
+              const pick = (): void => props.onSelect(row.tabId)
+              const words = [
+                row.label,
+                row.statusWords,
+                row.current ? now : undefined,
+                row.flag ? `flagged ${FLAG_COLOR_LABEL[row.flag].toLowerCase()}${row.flagNote ? `: ${row.flagNote}` : ''}` : undefined,
+                row.dirty ? 'unsaved changes' : undefined,
+                row.unseen ? 'not seen yet' : undefined,
+                row.room !== undefined ? `room member ${row.room}` : undefined,
+                row.held?.words,
+                row.toggles
+              ]
+              return (
+                <div
+                  key={row.tabId}
+                  role="menuitem"
+                  tabIndex={-1}
+                  className={`member-row${row.current ? ' current' : ''}`}
+                  data-member-row={row.tabId}
+                  data-flag={row.flag}
+                  aria-current={row.current ? 'true' : undefined}
+                  aria-label={words.filter((w) => w !== undefined).join(', ')}
+                  onClick={pick}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      pick()
+                      setMemberList(null)
+                    } else if (e.key === 'Delete' && controls.closeButton) {
+                      e.preventDefault()
+                      setMemberList(null)
+                      props.onClose(row.tabId)
+                    }
+                  }}
+                >
+                  {kindMark(tab)}
+                  <span className="member-name">{row.label}</span>
+                  <span className="member-status">
+                    {row.statusWords}
+                    {row.current && <span className="member-current"> · {now}</span>}
+                  </span>
+                  {row.dirty && <span className="tab-dirty" aria-hidden="true" />}
+                  {row.unseen && <span className="tab-unseen" aria-hidden="true" />}
+                  {row.room !== undefined && (
+                    <span className="tab-room" aria-hidden="true">
+                      {row.room}
+                    </span>
+                  )}
+                  {row.held && (
+                    <span className="member-held" title={row.held.words} aria-hidden="true">
+                      {row.held.text}
+                    </span>
+                  )}
+                  <PresenceAvatars avatars={avatarsForTab(presence, row.tabId, selfId)} />
+                  {row.flag && <FlagSwatch color={row.flag} />}
+                  {controls.closeButton && (
+                    <button type="button" className="member-close" tabIndex={-1} aria-label={`Close ${row.label}`} onClick={() => props.onClose(row.tabId)}>
+                      <CloseGlyph size={11} />
+                    </button>
+                  )}
+                </div>
               )
             })}
-        </div>
-      )}
-      {groupMenu && groupOfMenu && (
-        <div
-          ref={ctxRef}
-          className="menu context-menu"
-          role="menu"
-          aria-label={`Split group ${groupTitle(groupOfMenu)}`}
-          style={{ left: groupMenu.x, top: groupMenu.y }}
-          onKeyDown={(e) => walkMenu(e, true)}
-        >
-          <button
-            type="button"
-            role="menuitem"
-            onClick={(e) => {
-              // Else the window's click listener closes the editor this opens.
-              e.stopPropagation()
-              setGroupRenaming({ groupId: groupOfMenu.id, x: groupMenu.x, y: groupMenu.y, value: groupOfMenu.name ?? '' })
-              setGroupMenu(null)
-            }}
-          >
-            Rename
-          </button>
-          <button type="button" role="menuitem" onClick={() => props.onEqualizeGroup(groupOfMenu.id)}>
-            Equalize
-          </button>
-          <button type="button" role="menuitem" onClick={() => props.onUngroup(groupOfMenu.id)}>
-            Ungroup
-          </button>
-          <div role="separator" className="menu-separator" />
-          <button type="button" role="menuitem" onClick={() => props.onCloseGroup(groupOfMenu.id)}>
-            Close all
-          </button>
-        </div>
-      )}
+            {controls.groupMenu && (
+              <>
+                <div role="separator" className="menu-separator" />
+                <button type="button" role="menuitem" onClick={() => props.onMoveOut(current)}>
+                  Ungroup {labelOfId(current)}
+                </button>
+                {groupButtons(listGroup, rows.length, at)}
+              </>
+            )}
+          </div>
+        )
+      })()}
       {groupRenaming && (
         <form
           className="menu context-menu tab-rename"
@@ -1181,7 +1565,7 @@ export function TabBar(props: {
           onClick={(e) => e.stopPropagation()}
           onSubmit={(e) => {
             e.preventDefault()
-            // Empty: no name (the handle shows the split mark alone). main checks the name.
+            // Empty: no name (the label goes back to the members' titles). main checks the name.
             const name = groupRenaming.value.trim()
             props.onRenameGroup(groupRenaming.groupId, name === '' ? null : name)
             setGroupRenaming(null)
@@ -1190,7 +1574,10 @@ export function TabBar(props: {
           <input
             autoFocus
             aria-label="Group name"
-            placeholder="Name (empty: none)"
+            placeholder={(() => {
+              const g = groups.find((x) => x.id === groupRenaming.groupId)
+              return g && isStackGroup(g) ? "Name (empty: the first tab's title)" : "Name (empty: the tabs' titles)"
+            })()}
             maxLength={60}
             value={groupRenaming.value}
             onChange={(e) => setGroupRenaming({ ...groupRenaming, value: e.target.value })}

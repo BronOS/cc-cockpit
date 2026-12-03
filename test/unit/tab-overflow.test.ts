@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { overflowState, scrollToReveal, wheelScrollsSideways } from '../../src/renderer/tabs/tab-overflow'
+import { allEntriesOrder, overflowState, scrollToReveal, wheelScrollsSideways } from '../../src/renderer/tabs/tab-overflow'
 
 describe('overflowState', () => {
   it('has no hidden tabs when the content fits', () => {
@@ -37,5 +37,17 @@ describe('wheelScrollsSideways', () => {
   })
   it('leaves a sideways swipe to the browser', () => {
     expect(wheelScrollsSideways(80, 5, true)).toBe(false)
+  })
+})
+
+describe('allEntriesOrder', () => {
+  it('puts flagged entries first, a group flagged when any member is, each side in strip order', () => {
+    const entries = [
+      { key: 'a', tabs: [{}] },
+      { key: 'g', tabs: [{}, { flag: 'red' }] },
+      { key: 'b', tabs: [{ flag: 'blue' }] },
+      { key: 's', tabs: [{}, {}] }
+    ]
+    expect(allEntriesOrder(entries).map((e) => e.key)).toEqual(['g', 'b', 'a', 's'])
   })
 })
