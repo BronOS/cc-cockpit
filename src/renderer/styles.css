@@ -2404,7 +2404,12 @@ body.shell-dragging .page-tab-frame {
   margin: 8px 0 0;
   padding-left: 18px;
 }
-/* A group close's member list: each member's state in words, quiet after its name. */
+/* A group close's member list: a status dot leads each row, so no bullet (the mock-up has none). */
+.confirm-list:has(.confirm-state) {
+  list-style: none;
+  padding-left: 4px;
+}
+/* Each member's state in words, quiet after its name. */
 .confirm-state {
   font-size: 11px;
   color: var(--cc-fg-subtle);
