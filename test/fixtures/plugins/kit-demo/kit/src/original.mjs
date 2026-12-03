@@ -2,8 +2,9 @@
 // together, except Height below (the kit's measured frame, which the reviewer does not have).
 // annotate's `originals` (feature 'original', app 0.13.0): a document's own HTML and CSS (a designed
 // mail: a Jira notification's issue card, its old values struck through in red and the new ones in
-// green, layout tables), shown as the sender made it inside a frame that can neither run script nor
-// reach the network, beside the allow-list rendering of sanitize.mjs (the Reader view).
+// green, layout tables), shown as the sender made it inside a frame that can run none of the mail's
+// script (the kit's measured frame runs only the kit's own height script, see Height) nor reach the
+// network, beside the allow-list rendering of sanitize.mjs (the Reader view).
 //
 // The frame is the wall, and it must hold even when the caller's sanitizer (the Gmail plugin's
 // original mode, the second wall) and this walk (a third) miss something:
@@ -44,8 +45,8 @@
 // BrowserWindow is made) and hands the URL to the system browser after the checks of ctx.openExternal
 // (http and https only: a mailto link is not opened, as from the Links list; 3 in 10 s), only when the
 // asking frame is a srcdoc frame of this page (the window's focused frame: Electron names no frame).
-// Chromium asks only after a real click or Enter (user activation), and the frame has no script to
-// ask otherwise. A `javascript:` link reaches main as about:blank and is refused there. The link keeps
+// Chromium asks only after a real click or Enter (user activation), and nothing of the mail runs to
+// ask otherwise (the measured frame's one script posts only a height). A `javascript:` link reaches main as about:blank and is refused there. The link keeps
 // its look, with its URL as the tooltip. The page's own Links list (a button of the page, not of the
 // frame) opens the same links through the same `open-link` path as the Reader view's links (the host
 // opens only a link of the caller's own strings), and lists them in one place.
@@ -102,6 +103,8 @@ export const MAX_FRAME_HEIGHT = 20000
 export function frameScriptUrl(raw) {
   if (typeof raw !== 'string' || raw.length > 2048) return ''
   if (!/^[a-z][a-z0-9+.-]*:\/\/[^\s;,'"<>\\*]+$/i.test(raw)) return ''
+  // A CSP source's path is percent-decoded before its trailing '/' is read: an encoded '/' or '\' could end it.
+  if (/%2f|%5c/i.test(raw)) return ''
   // One file: a path after the host that does not end in '/' (a CSP source ending in '/' or with no path matches a
   // whole folder or the whole origin; '*' is refused above, a wildcard host or port).
   const rest = raw.slice(raw.indexOf('://') + 3)

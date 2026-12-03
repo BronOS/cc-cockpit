@@ -40,13 +40,20 @@ const FRAME_JS = 'cc-plugin://test.kitdemo/kit/dist/cc-kit-frame.js'
 const frameView = (doc) => {
   const listeners = new Set()
   const frames = []
+  const timers = new Map()
+  let nextTimer = 1
   Object.assign(doc.defaultView, {
     addEventListener: (type, fn) => type === 'message' && listeners.add(fn),
     removeEventListener: (type, fn) => type === 'message' && listeners.delete(fn),
     requestAnimationFrame: (fn) => frames.push(fn),
+    setTimeout: (fn) => (timers.set(nextTimer, fn), nextTimer++),
+    clearTimeout: (id) => timers.delete(id),
   })
   return {
     listeners,
+    timers,
+    /** A quiet second passes: the pending timers run. */
+    quiet: () => [...timers.entries()].forEach(([id, fn]) => (timers.delete(id), fn())),
     post: (source, data) => [...listeners].forEach((fn) => fn({ source, data })),
     frame: () => frames.splice(0).forEach((fn) => fn()),
   }
@@ -70,7 +77,7 @@ test('Original measured: allow-scripts only with the kit script, whose exact URL
   assert.doesNotMatch(html, /<[^>]*\sonerror|href="javascript:|postMessage\(/)
   assert.match(html, /<p>[^<]*<\/p><img[^>]*><a>x<\/a><script/, 'the walk ran: the mail\'s own markup is there')
   // No URL, or one that is not one exact file of a host-based scheme: no script, no allow-scripts (the old frame).
-  for (const bad of [undefined, '', 'https://a/kit/dist/', 'https://a', 'https://a/', 'https://*.a/x.js', 'https://a:*/x.js', 'https://a/*', 'javascript://x/y', 'data://x/y', 'http://a/b c', "http://a/x;script-src 'unsafe-inline'", 'http://a/x?y', 'http://a/x#y', 'http://a/x"y', '/relative.js', 'http://a/' + 'x'.repeat(2100)]) {
+  for (const bad of [undefined, '', 'https://a/kit/dist/', 'https://a/kit/dist%2F', 'https://a/kit/dist%2f', 'https://a/kit/dist%5C', 'https://a', 'https://a/', 'https://*.a/x.js', 'https://a:*/x.js', 'https://a/*', 'javascript://x/y', 'data://x/y', 'http://a/b c', "http://a/x;script-src 'unsafe-inline'", 'http://a/x?y', 'http://a/x#y', 'http://a/x"y', '/relative.js', 'http://a/' + 'x'.repeat(2100)]) {
     const p = kit.mountOriginal(root, { doc, html: 'x', parse: mail, frameScript: bad })
     assert.equal(p.frame.getAttribute('sandbox'), 'allow-popups', String(bad).slice(0, 40))
     assert.doesNotMatch(p.frame.getAttribute('srcdoc'), /<script|script-src/)
@@ -118,6 +125,19 @@ test('Original measured: a height counts only from its own frame, of the exact t
     view.frame()
   }
   assert.equal(o2.frame.style.height, `${100 + kit.MAX_HEIGHTS_PER_LOAD - 1}px`)
+  // Quiet: the last height held back is applied, and the count starts again (a fold opened later is followed).
+  view.quiet()
+  assert.equal(o2.frame.style.height, '299px')
+  view.post(o2.frame.contentWindow, { type: 'cc-kit.frame-height', height: 777 })
+  view.frame()
+  assert.equal(o2.frame.style.height, '777px', 'a report after a quiet second is applied')
+  // Never quiet (a report every frame): held at the cap however long it goes on.
+  for (let i = 0; i < 300; i++) {
+    view.post(o2.frame.contentWindow, { type: 'cc-kit.frame-height', height: 2000 + (i % 2) })
+    view.frame()
+  }
+  assert.equal(o2.frame.style.height, `${2000 + ((kit.MAX_HEIGHTS_PER_LOAD - 1) % 2)}px`)
+  assert.equal(view.timers.size, 1, 'one quiet timer, restarted by each report')
   loadFn = o2.frame.listeners.get('load')
   for (const fn of loadFn) fn({ type: 'load' })
   view.post(o2.frame.contentWindow, { type: 'cc-kit.frame-height', height: 999 })
@@ -126,6 +146,7 @@ test('Original measured: a height counts only from its own frame, of the exact t
   o2.destroy()
   o.destroy()
   assert.equal(view.listeners.size, 0)
+  assert.equal(view.timers.size, 0, 'destroy clears the quiet timer')
   // A frame with no script listens to nothing.
   const plain = kit.mountOriginal(root, { doc, html: 'x', parse: () => parsed(doc, el(doc, 'p', {}, 'hi')), frameScript: '' })
   assert.equal(view.listeners.size, 0)
@@ -143,22 +164,28 @@ test('the frame starts about its document\'s height: short text small, pictures 
   assert.equal(kit.originalDocument(parsed(doc, el(doc, 'p', {}, 'hi'))).estimate, 160)
 })
 
-/** Runs the measuring script on stubs whose document height is `layout(frameHeight)`; the page applies each report. */
-function runFrameScript(layout, { start = 600, rounds = 400 } = {}) {
+/**
+ * Runs the measuring script on stubs whose document height is `layout(frameHeight, frameWidth)`; the page applies each
+ * report, and a report or a width change fires the resize observer as the browser would.
+ */
+function runFrameScript(layout, { start = 600, width = 800, rounds = 400, column = null } = {}) {
   const src = readFileSync(join(KIT, 'src', 'frame-height.js'), 'utf8')
   let frameHeight = start
+  let frameWidth = width
   const posts = []
   const queued = []
   const docListeners = {}
   let observer = null
   const docStub = {
-    documentElement: { get clientHeight() { return frameHeight }, getBoundingClientRect: () => ({ height: layout(frameHeight) }) },
+    documentElement: { get clientHeight() { return frameHeight }, getBoundingClientRect: () => ({ height: layout(frameHeight, frameWidth) }) },
     body: { scrollHeight: 0 },
     addEventListener: (type, fn) => (docListeners[type] = fn),
   }
   const win = {
     get innerHeight() { return frameHeight },
-    parent: { postMessage: (m) => { posts.push(m.height); frameHeight = m.height } },
+    get innerWidth() { return frameWidth },
+    // `column(height)`: the width the page's column leaves the frame at that height (its scrollbar comes and goes).
+    parent: { postMessage: (m) => { posts.push(m.height); frameHeight = m.height; if (column) frameWidth = column(frameHeight) } },
     requestAnimationFrame: (fn) => queued.push(fn),
     addEventListener: () => {},
   }
@@ -168,19 +195,36 @@ function runFrameScript(layout, { start = 600, rounds = 400 } = {}) {
   }
   new Function('document', 'window', 'ResizeObserver', src)(docStub, win, RO)
   // Each animation frame: run what is queued; a report resized the frame, so the observer fires.
-  for (let i = 0; i < rounds && queued.length; i++) {
-    const n = posts.length
-    queued.splice(0).forEach((fn) => fn())
-    if (posts.length !== n) observer()
+  const run = (r) => {
+    for (let i = 0; i < r && queued.length; i++) {
+      const n = posts.length
+      queued.splice(0).forEach((fn) => fn())
+      if (posts.length !== n) observer()
+    }
   }
-  return { posts, toggle: () => docListeners.toggle(), queued, observer: () => observer(), settleRounds: (r) => { for (let i = 0; i < r && queued.length; i++) { const n = posts.length; queued.splice(0).forEach((fn) => fn()); if (posts.length !== n) observer() } } }
+  run(rounds)
+  return {
+    posts,
+    queued,
+    toggle: () => docListeners.toggle(),
+    settleRounds: run,
+    /** The page reflowed the frame to width `w`; the browser's observer fires, then animation frames run. */
+    setWidth: (w, r = 50) => {
+      frameWidth = w
+      observer()
+      run(r)
+    },
+    /** The frame's height and whether its document fits it (no scroll inside). */
+    get height() { return frameHeight },
+    fits: () => frameHeight >= layout(frameHeight, frameWidth),
+  }
 }
 
 test('the measuring script settles: a mail sized by the frame\'s own height stops at the larger of two, a growing one at the cap of reports', () => {
   // calc(3000px - 100vh): each report flips the document between two heights.
   const flip = runFrameScript((h) => 3000 - h)
-  // 600 -> document 2400 -> reported; 2400 -> document 600 -> reported; 600 -> 2400 again, the height before the
-  // last: settled there (the larger), no more reports.
+  // 600 -> document 2400 -> reported; 2400 -> document 600 -> reported; 600 -> 2400 again, a height already
+  // reported: settled there (the larger), no more reports.
   assert.deepEqual(flip.posts, [2400, 600, 2400])
   assert.equal(flip.queued.length, 0, 'nothing left to run')
   // A min-height media pair: 2000 when the frame is under 1000 px, else 200.
@@ -190,10 +234,19 @@ test('the measuring script settles: a mail sized by the frame\'s own height stop
   assert.equal(media.queued.length, 0, 'nothing left to run')
   // height: calc(100% + 10px): grows with the frame, stops after a bounded number of reports.
   const creep = runFrameScript((h) => h + 10)
-  assert.ok(creep.posts.length <= 40, String(creep.posts.length))
+  assert.ok(creep.posts.length <= 41, String(creep.posts.length), '40, then the tallest measured')
   assert.equal(creep.queued.length, 0)
   // A plain mail: one report.
   assert.deepEqual(runFrameScript(() => 1234).posts, [1234])
+  // A three-height cycle (media queries by the frame's height): stops after one round at the tallest, where it fits.
+  const cycle = runFrameScript((h) => (h < 1000 ? 2000 : h < 2500 ? 3000 : 600))
+  assert.deepEqual(cycle.posts, [2000, 3000, 600, 3000])
+  assert.ok(cycle.fits())
+  assert.equal(cycle.queued.length, 0)
+  // calc(3000px - 99.7vh): never repeats exactly; stops after the reports at the tallest, where it fits.
+  const drift = runFrameScript((h) => Math.ceil(3000 - 0.997 * h))
+  assert.ok(drift.fits(), String(drift.height))
+  assert.ok(drift.posts.length <= 41, String(drift.posts.length))
   // A folded part opened after it settled: measured again.
   let open = false
   const folded = runFrameScript((h) => (open ? 1800 : 3000 - h))
@@ -203,6 +256,47 @@ test('the measuring script settles: a mail sized by the frame\'s own height stop
   folded.settleRounds(10)
   assert.equal(folded.posts.at(-1), 1800)
   assert.ok(folded.posts.length > before)
+})
+
+test('the measuring script measures again when the frame\'s width changes: narrow and widen back, then narrower; a long drag', () => {
+  // A plain mail whose height follows its width (text reflowing): 800,000 px² of it.
+  const text = (h, w) => Math.ceil(800000 / w)
+  const s = runFrameScript(text)
+  assert.equal(s.height, 1000)
+  s.setWidth(740)
+  assert.equal(s.height, 1082)
+  // Back to 800: the height returns to the one before the last, which is not a loop here: the width changed.
+  s.setWidth(800)
+  assert.equal(s.height, 1000, 'no white left from the narrow width')
+  s.setWidth(600)
+  assert.equal(s.height, 1334, 'the next narrowing is measured')
+  assert.ok(s.fits())
+  // A long drag from 800 to 400, a width each frame: far more than 40 reports in all, and the end is right.
+  const d = runFrameScript(text)
+  for (let w = 795; w >= 400; w -= 5) d.setWidth(w, 3)
+  assert.equal(d.height, 2000)
+  assert.ok(d.posts.length > 40, String(d.posts.length))
+  // A mail sized by the frame's own height still settles at each width.
+  const flip = runFrameScript((h) => 3000 - h)
+  flip.setWidth(500)
+  assert.equal(flip.queued.length, 0)
+  assert.ok(flip.fits())
+})
+
+test('the measuring script settles when its own heights flip the frame\'s width (the column\'s scrollbar comes and goes)', () => {
+  // The column has a 10 px scrollbar while the frame is taller than 1000 px.
+  const column = (h) => (h > 1000 ? 650 : 660)
+  for (const layout of [(h) => 3000 - h, (h) => (h < 1000 ? 2000 : 200), (h) => (h < 1000 ? 2000 : h < 2500 ? 3000 : 600)]) {
+    const s = runFrameScript(layout, { width: 660, column })
+    assert.equal(s.queued.length, 0, 'stopped')
+    assert.ok(s.posts.length <= 20, String(s.posts))
+    assert.ok(s.fits())
+  }
+  // A plain mail that grows past the column: one report, the scrollbar narrows it, one more.
+  const plain = runFrameScript((h, w) => Math.ceil(1300000 / w), { width: 660, column })
+  assert.equal(plain.queued.length, 0)
+  assert.ok(plain.posts.length <= 3, String(plain.posts))
+  assert.equal(plain.height, 2000)
 })
 
 test('the measuring script itself: reads the height only, posts the exact message to its parent, capped, only on a change', async () => {

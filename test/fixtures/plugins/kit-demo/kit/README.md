@@ -259,9 +259,10 @@ ccKit.mountOriginal(container: HTMLElement, opts: {
   // other file), the sandbox is "allow-scripts allow-popups" (never allow-same-origin: an opaque origin). The script
   // posts { type: 'cc-kit.frame-height', height }; the page takes it only from this frame's window, of that type, a
   // finite number clamped to 24..20,000 px (a taller mail scrolls inside), one per animation frame, at most
-  // MAX_HEIGHTS_PER_LOAD per frame document. The script settles: a mail sized by the frame's own height (vh, a
-  // min-height media pair) stops at the larger of the two heights it flips between. Until the first height, and when
-  // the URL is unknown or not one exact file (a folder, a bare origin, a '*', a query; then no script and the old
+  // MAX_HEIGHTS_PER_LOAD in a run of reports (a quiet second ends a run and applies the last height held back). The
+  // script settles: a mail sized by the frame's own height (vh, media queries on the height) stops at the tallest
+  // height it measured; a change of the frame's width or a folded part opened measures again. Until the first height, and when
+  // the URL is unknown or not one exact file (a folder, a bare origin, a '*', an encoded '/', a query; then no script and the old
   // sandbox), about the document's own height (`estimate`: text, blocks, pictures), at most 70vh. The paper has no border
   // and no padding of its own: the sender's design fills the column.
   links: Array<{ href: string; text: string }>

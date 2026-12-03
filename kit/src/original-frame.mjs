@@ -24,10 +24,13 @@ const defaultFrameScript = () => {
 /** The smallest height a report may set (px): a frame never collapses to nothing. */
 const MIN_FRAME_HEIGHT = 24
 /**
- * The most heights applied per frame document (a backstop: the script settles well before, original.mjs Height).
- * A new document (setAsset, a reload) starts a new count.
+ * The most heights applied in one run of reports (a backstop: the script settles well before, original.mjs Height).
+ * A run ends after QUIET_MS with no report: the count starts again and the last height held back is applied, so a fold
+ * opened later or the end of a long drag is followed, while a frame that never goes quiet stays held. A new document
+ * (setAsset, a reload) starts a new count too.
  */
 export const MAX_HEIGHTS_PER_LOAD = 120
+const QUIET_MS = 1000
 
 export function mountOriginal(container, opts = {}) {
   const { doc } = env(opts)
@@ -60,12 +63,19 @@ export function mountOriginal(container, opts = {}) {
   let pending = null
   let queued = false
   let applied = 0
+  let quiet = null
   const apply = () => {
     queued = false
     if (pending === null || applied >= MAX_HEIGHTS_PER_LOAD) return
     applied++
     frame.style.height = `${pending}px`
     pending = null
+  }
+  const timers = view && typeof view.setTimeout === 'function' ? view : globalThis
+  const settle = () => {
+    quiet = null
+    applied = 0
+    apply()
   }
   /**
    * A height from the frame: only from this frame's own window (another frame, the page itself or a window it
@@ -78,6 +88,8 @@ export function mountOriginal(container, opts = {}) {
     const n = m.height
     if (typeof n !== 'number' || !Number.isFinite(n)) return
     pending = Math.min(MAX_FRAME_HEIGHT, Math.max(MIN_FRAME_HEIGHT, Math.ceil(n)))
+    if (quiet !== null) timers.clearTimeout(quiet)
+    quiet = timers.setTimeout(settle, QUIET_MS)
     if (queued) return
     queued = true
     if (view && typeof view.requestAnimationFrame === 'function') view.requestAnimationFrame(apply)
@@ -105,6 +117,8 @@ export function mountOriginal(container, opts = {}) {
       frame.setAttribute('srcdoc', built.html)
     },
     destroy() {
+      if (quiet !== null) timers.clearTimeout(quiet)
+      quiet = null
       if (listening) {
         view.removeEventListener('message', onMessage)
         if (typeof frame.removeEventListener === 'function') frame.removeEventListener('load', onLoad)
