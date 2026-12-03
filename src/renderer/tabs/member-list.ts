@@ -4,7 +4,7 @@
 import type { SessionDetail, TabInfo, TabStatus } from '../../shared/ipc'
 import type { TabKind } from '../../shared/types'
 import { isStack, leavesOf, type TabGroup } from '../../shared/tab-groups'
-import type { FlagColor } from '../../shared/tab-flag'
+import { FLAG_COLOR_LABEL, type FlagColor } from '../../shared/tab-flag'
 import type { TabToggleCatalog } from '../../shared/tab-toggles'
 import { statusLabel } from '../status/strip-order'
 import { tabLabel } from './tab-label'
@@ -93,4 +93,23 @@ export function memberRows(
     }
     return [row]
   })
+}
+
+/**
+ * A row's accessible name: label, status, the current word, then its marks. A page's unsaved changes are said once: its
+ * status words already are "unsaved changes" (memberStatusWords), so the dirty mark adds nothing there.
+ */
+export function memberRowName(row: MemberRow, current: string): string {
+  const words = [
+    row.label,
+    row.statusWords,
+    row.current ? current : undefined,
+    row.flag ? `flagged ${FLAG_COLOR_LABEL[row.flag].toLowerCase()}${row.flagNote ? `: ${row.flagNote}` : ''}` : undefined,
+    row.dirty && row.statusWords !== 'unsaved changes' ? 'unsaved changes' : undefined,
+    row.unseen ? 'not seen yet' : undefined,
+    row.room !== undefined ? `room member ${row.room}` : undefined,
+    row.held?.words,
+    row.toggles
+  ]
+  return words.filter((w) => w !== undefined).join(', ')
 }
