@@ -1476,11 +1476,13 @@ function start(server: boolean): void {
     // `into`: the new tab joins a tab group, hidden; pluginFocus selects it nowhere (every view keeps showing what it
     // showed, `focus: true` included), unless it stayed plain.
     const into = place !== undefined && 'into' in place ? place.into : undefined
+    // HostApi checked it; TabGroups uses it only when this open makes the group (a plain anchor), never renaming one.
+    const groupName = place !== undefined && 'into' in place ? place.groupName : undefined
     const besidePlace = place !== undefined && 'beside' in place ? place : undefined
     const beside = besidePlace === undefined ? undefined : { tabId: besidePlace.beside, edge: besidePlace.side }
     const { tab, placed } =
       into !== undefined
-        ? tabGroups.createInto(projectId, into, create, { plugin: true, pluginId: place?.pluginId })
+        ? tabGroups.createInto(projectId, into, create, { plugin: true, pluginId: place?.pluginId, groupName })
         : tabGroups.createBeside(projectId, beside, create, { plugin: true, pluginId: place?.pluginId })
     // The window did not ask for it: tell it, or the tab gets no view and no output acks.
     sendToProject(projectId, 'tabs.added', tab)
