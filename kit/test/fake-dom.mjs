@@ -309,7 +309,8 @@ export const button = (root, label) => byTag(root, 'button').find((b) => labelOf
 export function parsed(doc, ...children) {
   const body = doc.createElement('body')
   for (const c of children) body.appendChild(c)
-  return { body }
+  // childNodes as a parsed Document has them, so a walk from the root (the Original) reaches the body.
+  return { body, childNodes: [body] }
 }
 
 /** Element shorthand for parsed input: el(doc, 'p', { class: 'x' }, 'text', el(...)). */

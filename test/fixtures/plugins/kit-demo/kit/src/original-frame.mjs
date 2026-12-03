@@ -23,6 +23,11 @@ const defaultFrameScript = () => {
 
 /** The smallest height a report may set (px): a frame never collapses to nothing. */
 const MIN_FRAME_HEIGHT = 24
+/**
+ * The most heights applied per frame document (a backstop: the script settles well before, original.mjs Height).
+ * A new document (setAsset, a reload) starts a new count.
+ */
+export const MAX_HEIGHTS_PER_LOAD = 120
 
 export function mountOriginal(container, opts = {}) {
   const { doc } = env(opts)
@@ -46,15 +51,19 @@ export function mountOriginal(container, opts = {}) {
     referrerpolicy: 'no-referrer',
   })
   frame.setAttribute('srcdoc', built.html)
+  // Until the first measured height (or with no script): about the document's own height, at most 70vh.
+  frame.style.height = `min(70vh, ${built.estimate}px)`
   const el = h(doc, 'div', { class: 'cc-kit-original' }, frame)
   container.appendChild(el)
 
   const view = doc.defaultView || null
   let pending = null
   let queued = false
+  let applied = 0
   const apply = () => {
     queued = false
-    if (pending === null) return
+    if (pending === null || applied >= MAX_HEIGHTS_PER_LOAD) return
+    applied++
     frame.style.height = `${pending}px`
     pending = null
   }
@@ -76,6 +85,11 @@ export function mountOriginal(container, opts = {}) {
   }
   const listening = built.measured && view && typeof view.addEventListener === 'function'
   if (listening) view.addEventListener('message', onMessage)
+  // A new frame document (a picture arrived, a reload) measures afresh.
+  const onLoad = () => {
+    applied = 0
+  }
+  if (listening && typeof frame.addEventListener === 'function') frame.addEventListener('load', onLoad)
 
   return {
     el,
@@ -91,7 +105,10 @@ export function mountOriginal(container, opts = {}) {
       frame.setAttribute('srcdoc', built.html)
     },
     destroy() {
-      if (listening) view.removeEventListener('message', onMessage)
+      if (listening) {
+        view.removeEventListener('message', onMessage)
+        if (typeof frame.removeEventListener === 'function') frame.removeEventListener('load', onLoad)
+      }
       if (el.parentNode) el.parentNode.removeChild(el)
     },
   }

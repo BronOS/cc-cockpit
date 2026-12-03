@@ -12,6 +12,11 @@ const ORIGINAL_HTML = '<style>.card{border:1px solid #ccc;padding:8px}</style><d
 // A tall designed mail for the measured Original frame: far taller than the window, a folded part that grows it, and
 // what a mail must never run (an inline script, an onerror handler, a javascript: link), which the walk drops and both
 // policies block.
+// Mails sized by the frame's own height, which would resize the measured frame for ever without the script's settle:
+// calc(3000px - 100vh), and a min-height media pair.
+const LOOP_HTML = '<style>.x{height:calc(3000px - 100vh);background:#e8eef7}</style><div class="x">Sized by the frame.</div><p class="end">The end of the mail.</p>'
+const MEDIA_HTML =
+  '<style>.x{height:200px;background:#eef7e8}@media (max-height: 999px){.x{height:2000px}}</style><div class="x">Sized by a media query.</div><p class="end">The end of the mail.</p>'
 const TALL_HTML =
   '<style>body{background:#f4f1ea}.sec{padding:18px 30px;border-bottom:1px solid #e0d9ca;font:15px/1.6 Georgia,serif}</style>' +
   '<div class="sec"><h2>The long tail of small databases</h2></div>' +
@@ -45,4 +50,6 @@ exports.activate = (ctx) => {
   ctx.commands.register('open', () => open(false))
   ctx.commands.register('fail', () => open(true))
   ctx.commands.register('tall', () => open(false, TALL_HTML))
+  ctx.commands.register('loop', () => open(false, LOOP_HTML))
+  ctx.commands.register('media', () => open(false, MEDIA_HTML))
 }
