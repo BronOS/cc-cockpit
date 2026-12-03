@@ -275,8 +275,11 @@ export interface TabLifecycle {
    * it, in which case `closed` follows at once (TabManagerOptions.closeOnCleanExit).
    */
   exited?(tabId: string, code: number, signal: number | null): void
-  /** The tab no longer exists: closed by the user or its window closed. */
-  closed?(tabId: string): void
+  /**
+   * The tab no longer exists: closed by the user or its window closed. `gone` only when its window is closing
+   * (closeProject: every tab goes); a close of one tab passes the id alone.
+   */
+  closed?(tabId: string, gone?: 'gone'): void
   /** The person (or a plugin) named the tab, or cleared the name (`null`). */
   renamed?(tabId: string, name: string | null): void
   /** The person flagged the tab, changed its flag or cleared it (`null`). Only ever the person (setFlag). */
@@ -1812,7 +1815,7 @@ export class TabManager {
     // Terminal tap: the tab's stream ends here (close, a window closing, a clean exit closing it).
     // A page tab never had one.
     if (tab.kind !== 'page') this.tap((t) => t.closed(tab.id))
-    this.notify((l) => l.closed?.(tab.id))
+    this.notify((l) => (why === 'gone' ? l.closed?.(tab.id, 'gone') : l.closed?.(tab.id)))
     this.roomTabGone(tab, why)
     this.byId.delete(tab.id)
     const tabs = this.order.get(tab.projectId)

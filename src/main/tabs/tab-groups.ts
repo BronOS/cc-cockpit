@@ -32,12 +32,14 @@ import {
   normalizeGroups,
   pathTo,
   place,
+  projectGroups,
   removeLeaf,
   rename,
   restoreGroups,
   setSizes,
   stackJoin,
   stackWith,
+  tookItsSpace,
   isPaneKind,
   type CellSize,
   type GroupRefusalReason,
@@ -90,11 +92,13 @@ export interface TabGroupsDeps {
    * group join its new members (web/connection.ts). `successors`: each tab that left a stack in this change (closed,
    * ungrouped, moved out by a split, pruned) where its stack shows another member instead, with that stack's candidates
    * in the order the page walks them (the members after it, then those before it, nearest first; only tabs still open
-   * and not in the Terminal panel). A view that showed the tab shows the first candidate IT may see now (a guest walks
-   * past members hidden from it, as its page does), keys off unless it acted itself (the page decides), and its browser
-   * joins it from main's own record of what the view selected, with no `tabs.selected` needed. Absent: nobody is told.
+   * and not in the Terminal panel), as a function of what the asking view may see: a guest's page judges over
+   * `projectGroups` (a stack left with one member it sees is a plain tab there, and keeps showing it), so its candidates
+   * are worked out over that same projection. A view that showed the tab shows the first candidate it may see now,
+   * keys off unless it acted itself (the page decides), and its browser joins it from main's own record of what the
+   * view selected, with no `tabs.selected` needed. Absent: nobody is told.
    */
-  groupsChanged?(projectId: string, successors: ReadonlyMap<string, readonly string[]>): void
+  groupsChanged?(projectId: string, successors: GroupsChange): void
   /**
    * A tab's terminal size in cells now (TabManager.sizeOf): a plugin's `beside` is placed only when every pane it
    * shrinks keeps PANE_MIN_CELLS (D5). Read at each placement and at each layout change (`moved`), so a size is known
@@ -180,7 +184,7 @@ export class TabGroups {
   private readonly saveOwed = new Set<string>()
   private readonly log: (message: string) => void
   /** The last pane `tabClosed` removed and what was left of its group (`departedPanes`). */
-  private departed: { tabId: string; panes: string[] } | undefined
+  private departed: { tabId: string; panes: string[]; ordered: boolean } | undefined
   /**
    * Each view's split geometry by project (`groups.area`): the area and cell its autoZoomed runs with, so a plugin's
    * placement is judged by the view's own rule (`panesFit`). A view's entry goes with the view (`viewGone`).
@@ -253,12 +257,14 @@ export class TabGroups {
   }
 
   /** Move a tab out of its group (`groups.remove`): a plain tab right after what is left of the block. */
-  remove(projectId: string, tabId: string): GroupsReply {
+  remove(projectId: string, tabId: string, opts: { docking?: boolean } = {}): GroupsReply {
     const order = this.deps.order(projectId)
     // A tab of another project is not in this project's groups: `not-grouped`, like a plain tab.
     const result = removeLeaf(this.groupsOf(projectId), order, tabId)
     if (!result.ok) return result
-    return this.apply(projectId, result.groups, order, result.order)
+    // `docking`: the Terminal panel's move takes the tab out first and docks it right after (dock.ts), so it is not
+    // docked yet here; it leaves the main area all the same, so the successors count it as gone (as the page does).
+    return this.apply(projectId, result.groups, order, result.order, false, opts.docking === true ? tabId : undefined)
   }
 
   /**
@@ -627,33 +633,57 @@ export class TabGroups {
       const order = this.deps.order(projectId).filter((t) => t !== tabId)
       const result = removeLeaf(state.groups, order, tabId)
       if (!result.ok) return
-      // What took the closed pane's place, for an exit's focus (`departedPanes`): what is left of the
-      // group in reading order, or the one tab a dissolve left plain. A stack's is its successor alone (the one rule
-      // the page shows it by), never the view's most recently used member: an exit typed in the view hands the keys
-      // to the member the view now shows.
-      const successors = this.successorsIn(projectId, state.groups, result.groups, order)
+      // What took the closed pane's place, for an exit's focus (`departure`): what is left of the group in reading
+      // order, or the one tab a dissolve left plain. A stack's is its candidates in the page's walk, `ordered`: the
+      // view takes the first it may see (the one rule its page shows it by, a guest's included), never its most
+      // recently used member, so an exit typed in the view hands the keys to the member the view now shows.
+      const change = this.changeIn(projectId, state.groups, result.groups, order)
       const now = result.groups.find((g) => g.id === group.id)
-      const next = successors.get(tabId)?.[0]
       const panes = isStack(group)
-        ? next !== undefined ? [next] : []
+        ? [...(change().get(tabId) ?? [])]
         : now ? leavesOf(now.root) : leavesOf(group.root).filter((t) => t !== tabId && order.includes(t))
-      this.departed = { tabId, panes }
+      this.departed = { tabId, panes, ordered: isStack(group) }
       this.moved(projectId, state.groups, result.groups)
       state.seen.delete(tabId)
       state.groups = result.groups
       this.publish(projectId, order)
-      this.told(projectId, successors)
+      this.told(projectId, change)
       return
     }
   }
 
-  /** Whether `tabId` is a pane of a split (not a tab group's member) now, in any project. Read before `tabClosed`. */
-  splitPaneOf(tabId: string): boolean {
-    for (const state of this.projects.values()) {
-      const g = groupOf(state.groups, tabId)
-      if (g) return !isStack(g)
+  /**
+   * Read before `tabClosed`: when `tabId` is a pane of a split, what a view showing it shows once it closes, as a
+   * function of what that view may see (its page judges over `projectGroups`): `pane` when the tab is a split's pane in
+   * that view's arrangement, with `next` the pane that took its space (`tookItsSpace`, as the page's close picks).
+   * Not a pane there (a split whose other panes are hidden from a guest is a plain tab on its page): `pane: false`.
+   * Undefined for a plain tab and a tab group's member (a member's successor comes through `groupsChanged`).
+   */
+  paneCloseOf(tabId: string): PaneClose | undefined {
+    for (const [projectId, state] of this.projects) {
+      const own = groupOf(state.groups, tabId)
+      if (!own) continue
+      if (isStack(own)) return undefined
+      const before = state.groups
+      const pre = this.deps.order(projectId)
+      return (visible) => {
+        const shown = visible === undefined ? before : projectedGroups(before, pre, visible)
+        const g = groupOf(shown, tabId)
+        if (!g || isStack(g)) return { pane: false }
+        // As the page gets it: main drops the leaf from its own arrangement, and the view's page is then sent that,
+        // projected. Projecting first and dropping after can reflow the tree differently around a hidden pane.
+        const rest = pre.filter((t) => t !== tabId)
+        const result = removeLeaf(before, rest, tabId)
+        if (!result.ok) return { pane: true }
+        const now = visible === undefined ? result.groups : projectedGroups(result.groups, rest, visible)
+        const after = now.find((x) => x.id === g.id)
+        const order = rest.filter((t) => visible === undefined || visible(t))
+        const remaining = after ? undefined : leavesOf(g.root).find((t) => t !== tabId && order.includes(t))
+        const next = tookItsSpace(g.root, after?.root, tabId, remaining)
+        return next === undefined ? { pane: true } : { pane: true, next }
+      }
     }
-    return false
+    return undefined
   }
 
   /**
@@ -663,10 +693,18 @@ export class TabGroups {
    * which runs synchronously after the lifecycle's `closed`), so one slot is enough. Cleared on read.
    */
   departedPanes(tabId: string): string[] | undefined {
+    return this.departure(tabId)?.panes
+  }
+
+  /**
+   * departedPanes with how to pick among them: `ordered` for a tab group's member (the first the view may see, the
+   * page's walk), else a split's (the view's most recently used). Cleared on read, as departedPanes.
+   */
+  departure(tabId: string): { panes: string[]; ordered: boolean } | undefined {
     const d = this.departed
     if (d?.tabId !== tabId) return undefined
     this.departed = undefined
-    return d.panes
+    return { panes: d.panes, ordered: d.ordered }
   }
 
   /**
@@ -683,10 +721,10 @@ export class TabGroups {
       const live = normalizeGroups(state.groups, panes, undefined, this.mint)
       if (JSON.stringify(live) !== JSON.stringify(state.groups)) {
         // A member pruned here (moved to the Terminal panel, gone without a close) follows the same shape rule.
-        const successors = this.successorsIn(projectId, state.groups, live, order)
+        const change = this.changeIn(projectId, state.groups, live, order)
         this.moved(projectId, state.groups, live)
         state.groups = live
-        this.told(projectId, successors)
+        this.told(projectId, change)
       }
     }
     this.publish(projectId, order)
@@ -788,12 +826,13 @@ export class TabGroups {
     groups: TabGroup[],
     before: readonly string[],
     order: string[],
-    always = false
+    always = false,
+    gone?: string
   ): GroupsReply {
     const state = this.stateOf(projectId)
     const groupsMoved = JSON.stringify(groups) !== JSON.stringify(state.groups)
     const orderMoved = !sameList(before, order)
-    const successors = groupsMoved ? this.successorsIn(projectId, state.groups, groups, order) : new Map<string, string[]>()
+    const change = groupsMoved ? this.changeIn(projectId, state.groups, groups, order, gone) : undefined
     if (groupsMoved) this.moved(projectId, state.groups, groups)
     state.groups = groups
     if (orderMoved) this.deps.setOrder(projectId, order)
@@ -801,7 +840,7 @@ export class TabGroups {
       this.publish(projectId, this.deps.order(projectId))
       this.save(projectId)
     }
-    if (groupsMoved) this.told(projectId, successors)
+    if (change) this.told(projectId, change)
     return { ok: true, seq: state.published?.seq ?? this.seq }
   }
 
@@ -827,13 +866,24 @@ export class TabGroups {
     this.call('save', () => this.deps.changed(projectId))
   }
 
-  /** successorsOf with this project's Terminal panel tabs counted as gone (a docked member left the main area). */
-  private successorsIn(projectId: string, before: readonly TabGroup[], after: readonly TabGroup[], order: readonly string[]): Map<string, string[]> {
-    return successorsOf(before, after, order, (t) => this.deps.dockedOf?.(projectId, t) === true)
+  /**
+   * successorsOf for one change, as a function of what a view may see: absent, over main's own groups (the owner's
+   * view); given, over `projectGroups` of both arrangements, as that view's page gets them. The project's Terminal panel
+   * tabs count as gone (a docked member left the main area), and so does `gone` (a tab on its way to the panel).
+   */
+  private changeIn(projectId: string, before: readonly TabGroup[], after: readonly TabGroup[], order: readonly string[], gone?: string): GroupsChange {
+    const docked = (t: string): boolean => t === gone || this.deps.dockedOf?.(projectId, t) === true
+    const owner = successorsOf(before, after, order, docked)
+    return (visible) => {
+      if (visible === undefined) return owner
+      // The arrangement before names tabs the order after lost (a closed one): they were there, so they count.
+      const was = projectedGroups(before, [...order, ...before.flatMap((g) => leavesOf(g.root))], visible)
+      return successorsOf(was, projectedGroups(after, order, visible), order.filter(visible), docked)
+    }
   }
 
-  private told(projectId: string, successors: ReadonlyMap<string, readonly string[]> = new Map()): void {
-    this.call('groupsChanged', () => this.deps.groupsChanged?.(projectId, successors))
+  private told(projectId: string, change: GroupsChange): void {
+    this.call('groupsChanged', () => this.deps.groupsChanged?.(projectId, change))
   }
 
   /** A throwing listener is logged and never undoes the edit (TabManager's rule for its listeners). */
@@ -905,6 +955,17 @@ function smallestExtent(places: readonly PaneStep[][], size: CellSize): CellSize
 
 function sameList(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((v, i) => v === b[i])
+}
+
+/** A group change's successors for a view that sees `visible` (absent: every tab, the owner's). TabGroupsDeps.groupsChanged. */
+export type GroupsChange = (visible?: (tabId: string) => boolean) => ReadonlyMap<string, readonly string[]>
+
+/** What a view showing a closing split pane shows next (TabGroups.paneCloseOf). */
+export type PaneClose = (visible?: (tabId: string) => boolean) => { pane: boolean; next?: string }
+
+/** `projectGroups` of a bare arrangement: `order` names every tab that counts as there. */
+function projectedGroups(groups: readonly TabGroup[], order: readonly string[], visible: (tabId: string) => boolean): TabGroup[] {
+  return projectGroups({ seq: 0, order: [...new Set(order)], groups: [...groups] }, visible).groups
 }
 
 /**

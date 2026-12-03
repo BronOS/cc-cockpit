@@ -191,8 +191,12 @@ Settled at spec review (2026-12-03):
   still open, next then previous, nearest first; the stack gone with the tab open in the main area → none), and
   `WebConnection` joins, for a browser view that had that tab selected, the first candidate that view may see (a
   guest walks past the members hidden from it, as its page does). A selected tab that closes with no successor (the
-  last of a group closed by Close all) moves the view to the page's neighbour pick instead, since a page left keys off
-  reports no selection; `index.ts` runs the groups' close before the views' for this.
+  last of a group closed by Close all) moves the view to the page's pick instead, since a page left keys off reports
+  no selection: a split's pane that took its space (`paneCloseOf`, read before the close; `tookItsSpace` now lives in
+  `shared/tab-groups.ts`), else the neighbour; never while the window closes. `index.ts` runs the groups' close before
+  the views' for this. A guest's candidates and pane are worked out over the `projectGroups` its page gets, and an
+  exit's focus takes a member's candidates in order (the first the view sees). The dock path tells `remove` the tab
+  is on its way to the panel, so it counts as gone before `setDock`.
   Test hook `__ccTest.viewFollows` lists what each browser view selected and streams.
 - **Renderer**: one strip tab per group (`stripRuns`, `stripTabWords`), the ▾ list (`member-list.ts`), the tab menu's
   Split ▸ and Group ▸ / Ungroup (`tab-menu.ts`), the group close question (`close-confirm.ts`), the switcher's hints,

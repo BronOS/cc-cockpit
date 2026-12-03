@@ -51,9 +51,10 @@ function setup() {
     lifecycle: { closed: (id) => groups.tabClosed(id) },
     onTabsChanged: (p) => groups.sync(p),
     exitClosed: (projectId, tabId) => {
-      const panes = groups.departedPanes(tabId)
-      if (!panes) return
-      for (const to of selections.exitFocus(projectId, tabId, panes)) sent.push({ ...to, closed: tabId })
+      // As index.ts: a tab group member's candidates are taken in order.
+      const departed = groups.departure(tabId)
+      if (!departed) return
+      for (const to of selections.exitFocus(projectId, tabId, departed.panes, undefined, departed.ordered)) sent.push({ ...to, closed: tabId })
     },
     emit: () => {},
     log: () => {}
