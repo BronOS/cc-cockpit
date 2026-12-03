@@ -964,6 +964,10 @@ iframe:focus-visible {
   font-weight: 400;
   font-size: var(--cc-text-md);
 }
+/* A ▾ row's tab menu and its submenus overlap the open ▾ list's right edge: above it, though the list is drawn later. */
+.menu.over-list {
+  z-index: 31;
+}
 .menu button {
   display: flex;
   align-items: center;
