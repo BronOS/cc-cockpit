@@ -1002,6 +1002,13 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
   const createInPane = (menu: SplitMenu, choice: NewPaneChoice): void => {
     rememberSplitChoice(props.project?.id, choice)
     setSplitMenu(null)
+    // The cap again at the pick: a tab may have joined the group while the menu was open, and main
+    // would leave the new tab plain outside it.
+    const cap = splitCapRefusal(stateRef.current.groups, menu.anchor)
+    if (cap) {
+      setError(refusalText(cap))
+      return
+    }
     const beside = { tabId: menu.anchor, edge: menu.edge }
     const req = choice.kind === 'command' ? { kind: 'command' as const, level: choice.level, entryId: choice.entryId, beside } : { kind: choice.kind, beside }
     run(
