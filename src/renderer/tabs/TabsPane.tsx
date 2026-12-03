@@ -49,7 +49,7 @@ import { UpdateNotice } from '../updates/UpdateNotice'
 import { useLayout } from '../zones/use-layout'
 import { useShellLayer } from '../zones/use-shell-layer'
 import { Zones } from '../zones/Zones'
-import { closeAnswer, closeGroupQuestion, groupCloseTargets, closeMayAsk, closeQuestion, tabIsRunning, unsavedQuestion, type CloseQuestion } from './close-confirm'
+import { closeAnswer, closeGroupQuestion, groupCloseTargets, closeMayAsk, closeQuestion, unsavedQuestion, type CloseQuestion } from './close-confirm'
 import { groupTitle } from './strip-groups'
 import { UnlistedCloseAsks } from './close-ask-wait'
 import { CloseTabApproval, CloseTabDialog } from './CloseTabDialog'
@@ -850,38 +850,31 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
       })
     )
   }
-  /** Close all (the handle's menu): one question listing the running members, then each closes. */
+  /**
+   * Close a whole group or split (its strip tab's ✕, Close all): always one question listing every
+   * member with its state, whatever the "ask before closing" setting says, since one click here ends
+   * up to sixteen sessions. Only the members the question listed close (a tab that joins while it is
+   * up stays). Never a guest's: closing every member is the owner's arrangement action.
+   */
   const closeGroup = (groupId: string): void => {
     const g = state.groups.find((x) => x.id === groupId)
-    // Close all is the group handle's (an arrangement action): never a guest's.
-    if (!g || confirmFor.current !== null || !allows.arrange) return
+    if (!g || confirmFor.current !== null || !allows.arrange || settingsShown.current || overlayOpen.current) return
     const members = leavesOf(g.root).flatMap((id) => state.tabs.find((t) => t.id === id) ?? [])
-    const closeAll = (): void => {
-      for (const t of members) if (stateRef.current.tabs.some((x) => x.id === t.id)) close(t.id)
-    }
-    // Nothing running and nothing unsaved (here or as main knows it): close at once. An unsaved
-    // member makes the question whatever the setting says (closeGroupQuestion).
-    const dirtyHere = (id: string): boolean => pageFrames().isDirty(id)
-    if (!members.some((t) => tabIsRunning(t) || (t.kind === 'page' && (t.dirty === true || dirtyHere(t.id))))) {
-      closeAll()
-      return
-    }
-    window.cockpit
-      .invoke('settings.confirmTabClose')
-      .catch(() => true)
-      .then((enabled) => {
-        if (confirmFor.current !== null || settingsShown.current || overlayOpen.current) return
-        const question = closeGroupQuestion(groupId, groupTitle(g), members, (id) => ownRef.current.get(id)?.status, enabled, dirtyHere)
-        if (!question) {
-          closeAll()
-          return
-        }
-        confirmFor.current = `group:${groupId}`
-        confirmDone.current = null
-        confirmAsk.current = null
-        setConfirm(question)
-      })
-      .catch((err: unknown) => setError(ipcErrorMessage(err)))
+    const memberLabel = (t: TabInfo): string => tabLabel(t, own.get(t.id)?.title, own.get(t.id)?.name)
+    // The strip's label: a stack's name, else its first member's; a split only by the person's name.
+    const label = g.name ?? (g.kind === 'stack' && members[0] ? memberLabel(members[0]) : '')
+    const question = closeGroupQuestion(
+      { id: groupId, kind: g.kind === 'stack' ? 'stack' : 'split', label },
+      members,
+      (id) => ownRef.current.get(id)?.status,
+      (id) => pageFrames().isDirty(id),
+      memberLabel
+    )
+    if (!question) return
+    confirmFor.current = `group:${groupId}`
+    confirmDone.current = null
+    confirmAsk.current = null
+    setConfirm(question)
   }
   /** A pane's rect in pixels in this view: from the layout, so a tab not on screen has one too. */
   const paneSize = useCallback(
@@ -1569,15 +1562,14 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
     }
     setCovered(count > 0)
   }, [endSwitcher])
-  /** The answer to Close all: every member still here closes, as the person's own closes. */
-  const answerGroupClose = (q: CloseQuestion, choice: 'close' | 'cancel', dontAskAgain: boolean): void => {
-    const { close: doClose, stopAsking } = closeAnswer(choice, dontAskAgain && allows.ownerTools)
+  /**
+   * The answer to a group's close: every listed member still here closes, as the person's own closes.
+   * The question offers no "Don't ask again" (a group close always asks), so the setting is never touched.
+   */
+  const answerGroupClose = (q: CloseQuestion, choice: 'close' | 'cancel'): void => {
     confirmFor.current = null
     setConfirm(null)
-    if (stopAsking) {
-      window.cockpit.invoke('settings.confirmTabCloseSet', { value: false }).catch((err: unknown) => setError(ipcErrorMessage(err)))
-    }
-    if (!doClose || !q.group) return
+    if (choice !== 'close' || !q.group) return
     for (const { id, discard } of groupCloseTargets(q, (id) => stateRef.current.tabs.some((t) => t.id === id))) {
       actions.current.closeNow(id, undefined, discard)
     }
@@ -2199,7 +2191,7 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
         <CloseTabApproval
           key={confirm.tabId}
           question={confirm}
-          onAnswer={(choice) => (confirm.group ? answerGroupClose(confirm, choice, false) : answerClose(confirm.tabId, choice, false))}
+          onAnswer={(choice) => (confirm.group ? answerGroupClose(confirm, choice) : answerClose(confirm.tabId, choice, false))}
         />
       )}
       {confirm && !((confirm.unsaved || (confirm.group && confirm.group.unsaved.length > 0)) && isServerView()) && (
@@ -2208,7 +2200,7 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
           question={confirm}
           offerDontAsk={allows.ownerTools}
           onAnswer={(choice, dontAskAgain) =>
-            confirm.group ? answerGroupClose(confirm, choice, dontAskAgain) : answerClose(confirm.tabId, choice, dontAskAgain)
+            confirm.group ? answerGroupClose(confirm, choice) : answerClose(confirm.tabId, choice, dontAskAgain)
           }
         />
       )}
