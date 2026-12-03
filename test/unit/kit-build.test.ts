@@ -11,7 +11,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 const REPO = join(__dirname, '../..')
 const KIT = join(REPO, 'kit')
 const DEMO = join(REPO, 'test/fixtures/plugins/kit-demo/kit')
-const VENDORED = ['dist/cc-kit.js', 'dist/cc-kit.css', 'host/shared-page.js', 'VERSION', 'SHA256SUMS']
+const VENDORED = ['dist/cc-kit.js', 'dist/cc-kit.css', 'dist/cc-kit-frame.js', 'host/shared-page.js', 'VERSION', 'SHA256SUMS']
 
 describe('the overlay kit build', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'cc-kit-build-'))
@@ -19,7 +19,7 @@ describe('the overlay kit build', () => {
 
   it('kit/dist and kit/SHA256SUMS are what scripts/build-kit.mjs makes, byte for byte', () => {
     execFileSync(process.execPath, [join(REPO, 'scripts/build-kit.mjs'), tmp], { cwd: '/', stdio: 'pipe', timeout: 55_000 })
-    for (const rel of ['dist/cc-kit.js', 'dist/cc-kit.css', 'SHA256SUMS']) {
+    for (const rel of ['dist/cc-kit.js', 'dist/cc-kit.css', 'dist/cc-kit-frame.js', 'SHA256SUMS']) {
       const fresh = readFileSync(join(tmp, rel))
       expect(fresh.equals(readFileSync(join(KIT, rel))), `stale kit/${rel}: run \`npm run build:kit\``).toBe(true)
     }
@@ -28,7 +28,7 @@ describe('the overlay kit build', () => {
   it('SHA256SUMS names every vendored file with its hash', () => {
     const lines = readFileSync(join(KIT, 'SHA256SUMS'), 'utf8').trim().split('\n')
     const named = lines.map((l) => l.split('  ')[1]).sort()
-    expect(named).toEqual(['VERSION', 'dist/cc-kit.css', 'dist/cc-kit.js', 'host/shared-page.js'])
+    expect(named).toEqual(['VERSION', 'dist/cc-kit-frame.js', 'dist/cc-kit.css', 'dist/cc-kit.js', 'host/shared-page.js'])
     for (const line of lines) {
       const [sum, name = ''] = line.split('  ')
       expect(createHash('sha256').update(readFileSync(join(KIT, name))).digest('hex'), name).toBe(sum)

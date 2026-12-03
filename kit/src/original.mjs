@@ -1,4 +1,5 @@
-// Kit copy of plugins/reviewer/src/page/original.mjs (copied, not moved: the original stays where it is). Change both together.
+// Kit copy of plugins/reviewer/src/page/original.mjs (copied, not moved: the original stays where it is). Change both
+// together, except Height below (the kit's measured frame, which the reviewer does not have).
 // annotate's `originals` (feature 'original', app 0.13.0): a document's own HTML and CSS (a designed
 // mail: a Jira notification's issue card, its old values struck through in red and the new ones in
 // green, layout tables), shown as the sender made it inside a frame that can neither run script nor
@@ -48,6 +49,22 @@
 // frame) opens the same links through the same `open-link` path as the Reader view's links (the host
 // opens only a link of the caller's own strings), and lists them in one place.
 //
+// Height (the kit, not the reviewer's copy). The page cannot look inside the frame (an opaque origin), so a frame
+// that should take its document's full height (one scrollbar, the window's) is told it by a script of the kit's
+// own: kit/dist/cc-kit-frame.js (src/frame-height.js), which reads no part of the mail and posts only
+// { type: 'cc-kit.frame-height', height }. What changes for it, and why it holds:
+// - The sandbox adds allow-scripts (FRAME_SANDBOX_MEASURED) and only when the page knows that script's URL; still
+//   no allow-same-origin, so the frame's origin stays opaque (no storage, no reach into the page or its port).
+// - The meta CSP adds `script-src <that exact URL>`: no 'unsafe-inline', no other file, so inline script, event
+//   handlers and javascript: URLs stay blocked even if this walk missed them (it drops them first), and no other
+//   file of the plugin can run. The parent's header policy still applies on top (script-src the plugin's own
+//   files only), so both policies must allow a script and only that file passes both. Everything else in both
+//   policies is unchanged (default-src 'none': no fetch, no connect, no frames).
+// - The page takes a height only from this frame's window, with the exact type, as a finite number, clamped to
+//   MAX_FRAME_HEIGHT (a taller mail scrolls inside the frame), and applies one per animation frame.
+// - With no URL (a page that loaded the kit some other way) the frame is as before: no script, a fixed height.
+// The body has no padding of its own: the sender's design fills the paper as it was made.
+//
 // Pure functions over the DOM node interface, like sanitize.mjs, so test/html.test.js runs them under
 // node with fake nodes; the real parser is the app's test/e2e/reviewer-original.spec.ts.
 
@@ -58,6 +75,29 @@ import { safeHref, assetRef, isImageDataUrl } from './sanitize.mjs'
  * clicked (main denies the window and opens the checked URL in the system browser; see Links above).
  */
 export const FRAME_SANDBOX = 'allow-popups'
+
+/**
+ * The sandbox of a measured frame (Height below): scripts too, still an opaque origin (never allow-same-origin).
+ * Only the kit's own measuring script can run in it: the meta CSP's script-src is that one URL.
+ */
+export const FRAME_SANDBOX_MEASURED = 'allow-scripts allow-popups'
+
+/** The tallest the page lets a measured frame grow (px); a taller mail scrolls inside it. */
+export const MAX_FRAME_HEIGHT = 20000
+
+/**
+ * A measuring script's URL as the frame document may name it in its CSP and its one <script src>, or '' (then no
+ * script and no allow-scripts: the fixed-height frame). Absolute, a host-based scheme other than the ones a page
+ * could put words in, and none of the characters that would end a CSP source or an attribute.
+ */
+export function frameScriptUrl(raw) {
+  if (typeof raw !== 'string' || raw.length > 2048) return ''
+  if (!/^[a-z][a-z0-9+.-]*:\/\/[^\s;,'"<>\\]+$/i.test(raw)) return ''
+  const scheme = raw.slice(0, raw.indexOf(':')).toLowerCase()
+  if (['javascript', 'data', 'blob', 'about', 'filesystem'].includes(scheme)) return ''
+  // A CSP source matches the path, not the query or fragment: a URL with either is not the one exact file.
+  return raw.includes('?') || raw.includes('#') ? '' : raw
+}
 
 /**
  * The frame element's `color-scheme` (set by the page on the <iframe> itself): it decides the frame's
@@ -84,7 +124,7 @@ export const ORIGINAL_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-
  */
 export const BASE_CSS =
   ':where(:root){color-scheme:light;background:#fff;color:#202124}' +
-  'body{margin:0;padding:16px 20px;font:14px/1.5 Arial,Helvetica,sans-serif;overflow-wrap:break-word}' +
+  'body{margin:0;padding:0;font:14px/1.5 Arial,Helvetica,sans-serif;overflow-wrap:break-word}' +
   'img{max-width:100%}' +
   'img[data-cc-pending]{outline:1px dashed #b4b4b4;outline-offset:-1px;color:#888;font-size:12px}' +
   'img[data-cc-pending][data-minor]{visibility:hidden}'
@@ -150,7 +190,8 @@ const textOf = (node, depth = 0) => {
  * `{ href, text }`, for the page's Links list. `assets`: the ids its pictures name, so the page knows
  * which frames to build again when an asset comes.
  */
-export function originalDocument(root, { asset = () => null } = {}) {
+export function originalDocument(root, { asset = () => null, script = '' } = {}) {
+  const measured = frameScriptUrl(script)
   const css = []
   let cssChars = 0
   const links = new Map()
@@ -247,9 +288,12 @@ export function originalDocument(root, { asset = () => null } = {}) {
   if (over) return null
   const html =
     '<!doctype html><html><head><meta charset="utf-8">' +
-    `<meta http-equiv="Content-Security-Policy" content="${escAttr(ORIGINAL_CSP)}">` +
+    `<meta http-equiv="Content-Security-Policy" content="${escAttr(measured ? `${ORIGINAL_CSP}; script-src ${measured}` : ORIGINAL_CSP)}">` +
     '<meta name="referrer" content="no-referrer"><meta name="color-scheme" content="light">' +
-    `<style>${BASE_CSS}</style>${css.map((t) => `<style>${t}</style>`).join('')}</head><body>${body}</body></html>`
+    `<style>${BASE_CSS}</style>${css.map((t) => `<style>${t}</style>`).join('')}</head><body>${body}` +
+    // The measuring script last, after the caller's markup (it runs once the body is parsed).
+    (measured ? `<script src="${escAttr(measured)}"></script>` : '') +
+    '</body></html>'
   if (html.length > MAX_FRAME_DOC) return null
-  return { html, links: [...links].map(([href, text]) => ({ href, text })), assets }
+  return { html, links: [...links].map(([href, text]) => ({ href, text })), assets, measured: !!measured }
 }

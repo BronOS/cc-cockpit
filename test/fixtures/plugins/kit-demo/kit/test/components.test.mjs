@@ -35,6 +35,120 @@ async function mountAll({ doc = new FakeDocument(), panel = fakePanel(), access 
   return { doc, panel, root, rendered, plain, menu, notes, global, ask, tabs, original, discuss, error }
 }
 
+const FRAME_JS = 'cc-plugin://test.kitdemo/kit/dist/cc-kit-frame.js'
+/** A window for the frame tests: its message listeners, and animation frames run by hand. */
+const frameView = (doc) => {
+  const listeners = new Set()
+  const frames = []
+  Object.assign(doc.defaultView, {
+    addEventListener: (type, fn) => type === 'message' && listeners.add(fn),
+    removeEventListener: (type, fn) => type === 'message' && listeners.delete(fn),
+    requestAnimationFrame: (fn) => frames.push(fn),
+  })
+  return {
+    listeners,
+    post: (source, data) => [...listeners].forEach((fn) => fn({ source, data })),
+    frame: () => frames.splice(0).forEach((fn) => fn()),
+  }
+}
+
+test('Original measured: allow-scripts only with the kit script, whose exact URL is the one script-src; the mail\'s scripts are still dropped', () => {
+  const doc = new FakeDocument()
+  const root = doc.createElement('div')
+  const mail = () => parsed(doc, el(doc, 'p', {}, EVIL), el(doc, 'script', {}, 'parent.postMessage(1, "*")'), el(doc, 'a', { href: 'javascript:alert(2)' }, 'x'))
+  const o = kit.mountOriginal(root, { doc, html: 'x', parse: mail, frameScript: FRAME_JS })
+  assert.equal(o.frame.getAttribute('sandbox'), 'allow-scripts allow-popups', 'never allow-same-origin')
+  const html = o.frame.getAttribute('srcdoc')
+  const csp = html.match(/http-equiv="Content-Security-Policy" content="([^"]*)"/)[1]
+  assert.equal(csp, `default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'; script-src ${FRAME_JS}`)
+  assert.doesNotMatch(csp, /unsafe-inline'[^;]*;[^;]*script|unsafe-eval|script-src[^;]*'self'/)
+  // One script element, the kit's, last in the body; the mail's script, handler and javascript: link are gone.
+  assert.deepEqual(html.match(/<script[^>]*>/g), [`<script src="${FRAME_JS}">`])
+  assert.ok(html.endsWith(`<script src="${FRAME_JS}"></script></body></html>`))
+  assert.doesNotMatch(html, /onerror|javascript:|postMessage\(1/)
+  // No URL, or one that is not one exact file of a host-based scheme: no script, no allow-scripts (the old frame).
+  for (const bad of [undefined, '', 'javascript://x/y', 'data://x/y', 'http://a/b c', "http://a/x;script-src 'unsafe-inline'", 'http://a/x?y', 'http://a/x#y', 'http://a/x"y', '/relative.js', 'http://a/' + 'x'.repeat(2100)]) {
+    const p = kit.mountOriginal(root, { doc, html: 'x', parse: mail, frameScript: bad })
+    assert.equal(p.frame.getAttribute('sandbox'), 'allow-popups', String(bad).slice(0, 40))
+    assert.doesNotMatch(p.frame.getAttribute('srcdoc'), /<script|script-src/)
+  }
+})
+
+test('Original measured: a height counts only from its own frame, of the exact type, finite, clamped, one per animation frame; destroy stops listening', () => {
+  const doc = new FakeDocument()
+  const view = frameView(doc)
+  const root = doc.createElement('div')
+  const o = kit.mountOriginal(root, { doc, html: 'x', parse: () => parsed(doc, el(doc, 'p', {}, 'hi')), frameScript: FRAME_JS })
+  const own = {}
+  o.frame.contentWindow = own
+  const height = () => o.frame.style.height
+  // Another frame, the page itself, a window it opened: ignored.
+  view.post({}, { type: 'cc-kit.frame-height', height: 500 })
+  view.post(doc.defaultView, { type: 'cc-kit.frame-height', height: 500 })
+  view.post(null, { type: 'cc-kit.frame-height', height: 500 })
+  view.frame()
+  assert.equal(height(), undefined)
+  // Its own frame, but not the type, not a number, not finite: ignored.
+  for (const data of [null, 'cc-kit.frame-height', { type: 'cc-kit.frame-heights', height: 500 }, { type: 'cc-kit.frame-height', height: '500' }, { type: 'cc-kit.frame-height', height: NaN }, { type: 'cc-kit.frame-height', height: Infinity }, { type: 'cc-kit.frame-height' }]) view.post(own, data)
+  view.frame()
+  assert.equal(height(), undefined)
+  // Two in one animation frame: the last one, rounded up.
+  view.post(own, { type: 'cc-kit.frame-height', height: 300 })
+  view.post(own, { type: 'cc-kit.frame-height', height: 812.2 })
+  assert.equal(height(), undefined, 'not before the animation frame')
+  view.frame()
+  assert.equal(height(), '813px')
+  view.post(own, { type: 'cc-kit.frame-height', height: 1e9 })
+  view.frame()
+  assert.equal(height(), '20000px', 'the cap: a taller mail scrolls inside')
+  view.post(own, { type: 'cc-kit.frame-height', height: -40 })
+  view.frame()
+  assert.equal(height(), '24px', 'never collapses')
+  o.destroy()
+  assert.equal(view.listeners.size, 0)
+  // A frame with no script listens to nothing.
+  const plain = kit.mountOriginal(root, { doc, html: 'x', parse: () => parsed(doc, el(doc, 'p', {}, 'hi')), frameScript: '' })
+  assert.equal(view.listeners.size, 0)
+  plain.destroy()
+})
+
+test('the measuring script itself: reads the height only, posts the exact message to its parent, capped, only on a change', async () => {
+  const src = readFileSync(join(KIT, 'src', 'frame-height.js'), 'utf8')
+  const posts = []
+  let rootHeight = 640
+  const queued = []
+  const listeners = []
+  const docStub = {
+    documentElement: { clientHeight: 400, getBoundingClientRect: () => ({ height: rootHeight }) },
+    body: { scrollHeight: 0 },
+    addEventListener: (type, fn) => listeners.push([type, fn]),
+  }
+  const win = {
+    innerHeight: 400,
+    parent: { postMessage: (m, target) => posts.push([m, target]) },
+    requestAnimationFrame: (fn) => queued.push(fn),
+    addEventListener: () => {},
+  }
+  class RO {
+    constructor(fn) {
+      this.fn = fn
+    }
+    observe() {}
+  }
+  new Function('document', 'window', 'ResizeObserver', src)(docStub, win, RO)
+  queued.splice(0).forEach((fn) => fn())
+  assert.deepEqual(posts, [[{ type: 'cc-kit.frame-height', height: 640 }, '*']])
+  listeners.find(([t]) => t === 'load')[1]()
+  queued.splice(0).forEach((fn) => fn())
+  assert.equal(posts.length, 1, 'no change, no post')
+  rootHeight = 50000
+  listeners.find(([t]) => t === 'toggle')[1]()
+  queued.splice(0).forEach((fn) => fn())
+  assert.deepEqual(posts.at(-1)[0], { type: 'cc-kit.frame-height', height: 20000 })
+  // The script names nothing of the mail: no text, no attribute, no query of its elements.
+  assert.doesNotMatch(src.replace(/\/\/.*$/gm, ''), /textContent|innerText|innerHTML|querySelector|getElementsBy|getAttribute|\.src\b|\.href\b|location|fetch|XMLHttpRequest|cookie|storage/i)
+})
+
 const evilNote = { id: 'n1', quote: EVIL, anchor: { prefix: '', suffix: '', occurrence: 0, length: 5, at: 0 }, text: EVIL, rev: 1, author: { access: 'write', person: EVIL } }
 
 test('no component writes document, answer or note text through innerHTML', async () => {

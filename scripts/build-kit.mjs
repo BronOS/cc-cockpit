@@ -1,5 +1,5 @@
 // Builds the overlay kit (kit/README.md): the page side kit/src -> kit/dist/cc-kit.js (a classic script, IIFE,
-// global `ccKit`) and kit/dist/cc-kit.css, then kit/SHA256SUMS over what a plugin vendors (the two dist files,
+// global `ccKit`), kit/dist/cc-kit.css and kit/dist/cc-kit-frame.js (the Original frame's measuring script), then kit/SHA256SUMS over what a plugin vendors (the two dist files,
 // host/shared-page.js, VERSION). All committed: plugins copy these bytes and pin them by SHA256SUMS.
 // Usage: node scripts/build-kit.mjs [outdir]  (default kit/; test/unit/kit-build.test.ts builds into a temp dir and
 // compares the bytes).
@@ -42,6 +42,9 @@ await build({
 })
 
 mkdirSync(join(outDir, 'dist'), { recursive: true })
+// The Original frame's measuring script: copied as written (a classic script the frame loads by its exact URL).
+const frameJs = readFileSync(join(kitDir, 'src', 'frame-height.js'), 'utf8')
+writeFileSync(join(outDir, 'dist', 'cc-kit-frame.js'), `// cc-cockpit overlay kit ${version}. Copied from kit/src/frame-height.js by scripts/build-kit.mjs; do not edit.\n${frameJs}`)
 const css = readFileSync(join(kitDir, 'src', 'cc-kit.css'), 'utf8')
 writeFileSync(join(outDir, 'dist', 'cc-kit.css'), `/* cc-cockpit overlay kit ${version}. Copied from kit/src/cc-kit.css by scripts/build-kit.mjs; do not edit. */\n${css}`)
 
@@ -49,6 +52,7 @@ writeFileSync(join(outDir, 'dist', 'cc-kit.css'), `/* cc-cockpit overlay kit ${v
 const hashed = [
   ['dist/cc-kit.css', join(outDir, 'dist', 'cc-kit.css')],
   ['dist/cc-kit.js', join(outDir, 'dist', 'cc-kit.js')],
+  ['dist/cc-kit-frame.js', join(outDir, 'dist', 'cc-kit-frame.js')],
   ['host/shared-page.js', join(kitDir, 'host', 'shared-page.js')],
   ['VERSION', join(kitDir, 'VERSION')],
 ]
