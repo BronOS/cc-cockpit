@@ -20,6 +20,11 @@ export interface CloseMember {
   state: string
   /** A Claude member's status, for its dot (the mock-up's list marks each member as the strip does). */
   status?: TabStatus
+  /**
+   * The glyph of a member with no dot, the one the strip and the ▾ list draw for its kind (a page's
+   * icon is the name main checked, never the plugin's): every row has a mark, so the names line up.
+   */
+  mark: 'claude' | 'shell' | 'command' | 'page' | 'file'
 }
 
 /** What the dialog asks about one tab. */
@@ -96,13 +101,18 @@ export function closeGroupQuestion(
       tabIds: members.map((t) => t.id),
       members: members.map((t) => {
         const status = t.kind === 'claude' ? statusOf(t.id) : undefined
-        return { tabId: t.id, title: labelOf(t), state: memberState(t, status, dirty(t)), ...(status ? { status } : {}) }
+        return { tabId: t.id, title: labelOf(t), state: memberState(t, status, dirty(t)), mark: markOf(t), ...(status ? { status } : {}) }
       }),
       busy: busy.map(labelOf),
       unsaved: unsavedTabs.map((t) => t.id),
       unsavedTitles: unsavedTabs.map(labelOf)
     }
   }
+}
+
+function markOf(t: TabInfo): CloseMember['mark'] {
+  if (t.kind === 'page') return t.page?.icon === 'file' ? 'file' : 'page'
+  return t.kind === 'shell' || t.kind === 'command' ? t.kind : 'claude'
 }
 
 /** "1 tab", "3 tabs" (a guest's filtered view can leave one member of a group listed). */

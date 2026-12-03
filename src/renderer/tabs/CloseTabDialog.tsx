@@ -1,12 +1,28 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { ApprovalDialog } from '../notices/ApprovalDialog'
 import { StatusDot } from '../status/StatusDot'
-import { closeButtonText, closeQuestionText, closeQuestionTitle, type CloseQuestion } from './close-confirm'
+import { CommandGlyph, FileGlyph, PageGlyph, ShellGlyph } from '../window-icons'
+import { closeButtonText, closeQuestionText, closeQuestionTitle, type CloseMember, type CloseQuestion } from './close-confirm'
 
 /**
  * A group close's member list: every member with its dot and its state in words, as the strip's ▾
  * list shows them, so the person sees what each close ends before the one click that ends them all.
  */
+/**
+ * A member's mark as the strip and the ▾ list draw it: a Claude member's status dot, else its kind's
+ * glyph. A Claude member with no status yet gets an empty box of the glyph's width, so every name in
+ * the list starts at the same place.
+ */
+function MemberMark(props: { member: CloseMember }): React.JSX.Element {
+  const m = props.member
+  if (m.status) return <StatusDot status={m.status} />
+  if (m.mark === 'shell') return <ShellGlyph size={14} className="tab-kind" />
+  if (m.mark === 'command') return <CommandGlyph size={14} className="tab-kind" />
+  if (m.mark === 'page') return <PageGlyph size={14} className="tab-kind" />
+  if (m.mark === 'file') return <FileGlyph size={14} className="tab-kind" />
+  return <span className="tab-kind" aria-hidden="true" style={{ display: 'inline-block', width: 14 }} />
+}
+
 function MemberList(props: { question: CloseQuestion }): React.JSX.Element | null {
   const group = props.question.group
   if (!group) return null
@@ -14,7 +30,7 @@ function MemberList(props: { question: CloseQuestion }): React.JSX.Element | nul
     <ul className="confirm-list" data-testid="close-group-members">
       {group.members.map((m) => (
         <li key={m.tabId} data-tab-id={m.tabId}>
-          {m.status && <StatusDot status={m.status} />} {m.title} <span className="confirm-state">{m.state}</span>
+          <MemberMark member={m} /> {m.title} <span className="confirm-state">{m.state}</span>
         </li>
       ))}
     </ul>
