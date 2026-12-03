@@ -119,7 +119,7 @@ import { warnLog } from '../warn-log'
 import { mayAskClaudeOffer, type ClaudeOfferCaller } from '../hooks/claude-offer'
 import { OAUTH_PASTE_REFUSED, type OAuthPasteAnswer } from '../../shared/oauth-paste'
 import { isPlainObject } from '../../shared/guards'
-import { isPaneEdge, type GroupsSnapshot, type PlaceIntent } from '../../shared/tab-groups'
+import { isPaneEdge, type GroupsSnapshot, type PlaceIntent, type StackIntent } from '../../shared/tab-groups'
 import { splitGeometryOf, type SplitGeometry } from '../../shared/pane-zoom'
 
 /** The parts of an Electron `IpcMainInvokeEvent` the router reads. */
@@ -2336,6 +2336,7 @@ export function registerGuestHandlers(router: IpcRouter, deps: GuestHandlerDeps)
 export interface GroupHandlerDeps {
   get(projectId: string): GroupsSnapshot
   place(projectId: string, intent: PlaceIntent): GroupsReply
+  stack(projectId: string, intent: StackIntent): GroupsReply
   remove(projectId: string, tabId: string): GroupsReply
   dissolve(projectId: string, groupId: string): GroupsReply
   resize(projectId: string, groupId: string, splitId: string, sizes: readonly number[]): GroupsReply
@@ -2366,6 +2367,19 @@ export function registerGroupHandlers(router: IpcRouter, groups: GroupHandlerDep
     if (typeof tabId !== 'string' || typeof at !== 'string') throw new Error('groups.place: tabId and at must be strings')
     if (!isPaneEdge(edge)) throw new Error('groups.place: bad edge')
     return groups.place(ctx.projectId, { tabId, at, edge })
+  })
+
+  // Exactly one of `with` (a tab id) and `into` (a group id), both strings; the ids are looked up by the service.
+  router.handleProject('groups.stack', (ctx, payload) => {
+    const p = fields('groups.stack', payload)
+    const { tabId } = p
+    const hasWith = p.with !== undefined
+    const hasInto = p.into !== undefined
+    if (typeof tabId !== 'string') throw new Error('groups.stack: tabId must be a string')
+    if (hasWith === hasInto) throw new Error('groups.stack: give exactly one of with and into')
+    const other = hasWith ? p.with : p.into
+    if (typeof other !== 'string') throw new Error(`groups.stack: ${hasWith ? 'with' : 'into'} must be a string`)
+    return groups.stack(ctx.projectId, hasWith ? { tabId, with: other } : { tabId, into: other })
   })
 
   router.handleProject('groups.remove', (ctx, payload) => groups.remove(ctx.projectId, tabIdOf('groups.remove', payload)))

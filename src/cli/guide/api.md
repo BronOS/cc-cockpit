@@ -501,8 +501,9 @@ with full Node access.
 - `beside` and `side` on all three opens and on `ctx.rooms.open` (`{ ..., beside: tabId, side: 'right' | 'down' }`, right by
   default): the new tab opens as a split pane beside that tab of this window, for a command next to the
   Claude tab that asked for it. Only the new tab is placed: no plugin call moves, closes or ungroups the
-  person's panes, and none reads which group a tab is in. A plain anchor becomes a group of the two; the
-  anchor stays visible and keeps focus. Panes stack evenly: when the anchor is already in a column and `side` is
+  person's panes, and none reads which group a tab is in. A plain anchor becomes a split of the two; the
+  anchor stays visible and keeps focus. A tab group's member is no anchor: a plugin never takes a tab out of its
+  tab group, so `beside` one opens an ordinary tab (`placed: false`). Panes stack evenly: when the anchor is already in a column and `side` is
   `'down'` (or in a row and `side` is `'right'`), the new pane joins that column right after the anchor and every
   pane in it gets an equal share (a column of 3 is thirds, of 4 quarters); otherwise the anchor's pane is halved.
   So members opened one under the other (`side: 'down'` beside the previous one) stay the same height. Any tab
@@ -514,6 +515,15 @@ with full Node access.
   known to the app, so it is not checked there and a small page pane is split anyway). `focus: true` shows the anchor's group in the window the call came from; the
   new pane is never focused, so it cannot catch keys the person types. An older app ignores `beside` and
   answers without `placed`.
+- `into` on all three opens and on `ctx.rooms.open` (`{ ..., into: tabId }`, never with `beside` or `side`): the new tab
+  joins the tab group of that tab of this window (one strip tab showing one member at a time, the person picks which
+  from its ▾), appended as its last member; a plain anchor becomes a tab group of the two. For a team's members
+  beside their lead without a strip tab each. The new tab is never shown or selected, `focus: true` included, so it
+  never takes the person's screen or keys; nothing else in the group moves. Any tab of this window may be the
+  anchor; an unknown id and another window's tab reject the same way, before the open counts against the 5 a minute.
+  The answer is `{ tabId, placed }`: `placed: false` means an ordinary tab opened instead (selected when `focus: true`
+  asked for it), because the anchor closed meanwhile, is in a split, sits in the Terminal panel, or its group already
+  has 16 members. An older app ignores `into` and answers without `placed`.
 
 ## Tab toggles
 
@@ -554,12 +564,13 @@ app has no `rooms`: check `typeof ctx.rooms === 'object'`.
   ended, `paused`, `members` as a count), ended ones included. No messages.
 - `ctx.rooms.end(id, { closeTabs? })`: its members leave it (their tabs stay), its invites die; the record and docs stay. `closeTabs: true` also closes, with no dialog, the tabs `rooms.open` made (not a coordinator's, an invited member's or one the person typed into) and resolves `{ closed }`.
   `ctx.rooms.delete(id)` removes an ended room with its docs and log.
-- `ctx.rooms.open(id, { name, coordinator, prompt, model, effort, env, cwd, beside, side })` -> `{ tabId, placed, env }`: a new Claude tab
+- `ctx.rooms.open(id, { name, coordinator, prompt, model, effort, env, cwd, beside, side, into })` -> `{ tabId, placed, env }`: a new Claude tab
   of this window that is a member from the start. `name` matches `^[a-z][a-z0-9-]{0,30}$`, is unique in
   the room and is not `all`, `plugin`, `person`, `user` or `system`; at most 20 members a room (`membersPerRoom`: default 20, at most 50; the person can change it).
   `prompt`, `model`, `effort`, `env` and `cwd` are `ctx.sessions.open`'s, with its checks (and its answer's `env`), and the open counts against the
-  same 5 tabs a minute; the tab opens unselected. `beside` and `side` are the opens' above, with the same checks
-  and the same `placed` (only when `beside` is given): a member can open as a split pane beside its coordinator.
+  same 5 tabs a minute; the tab opens unselected. `beside`, `side` and `into` are the opens' above, with the same
+  checks and the same `placed` (only when one is given): a member can open as a split pane beside its coordinator,
+  or `into` the coordinator's tab group.
   The room and the name are checked before the tab opens.
   Seed the member's kickoff (`members/<name>/...`) first, and have the prompt tell it to read it.
 - `ctx.rooms.invite(id, { name, coordinator })` -> `{ code, expiresAt }`: a one-time invite (10 minutes)

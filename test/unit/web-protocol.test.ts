@@ -637,6 +637,41 @@ describe('split groups in a browser view', () => {
     await later()
     expect(m.joined()).toEqual(['b', 'a', 'd', 'c'])
   })
+
+  it('a tab group member that left elsewhere: the view joins the successor main names, and only when it had that member selected', async () => {
+    const m = groupMirror()
+    const shown = new Set(['a', 'b', 'c', 'x'])
+    const { connect, conns } = setup({
+      mirror: m.mirror,
+      hasTab: (projectId, tabId) => projectId === 'p1' && shown.has(tabId),
+      // A tab group's member follows alone (TabGroups.joinOrder).
+      joinOrder: (_projectId, tabId) => [tabId]
+    })
+    connect('p1')
+    connect('p1')
+    conns.select('web:1', 'a')
+    conns.select('web:2', 'x')
+    m.snapshot('a')
+    m.snapshot('x')
+    await later()
+    expect(conns.follows('p1')).toEqual({
+      'web:1': { remote: true, selected: 'a', followed: ['a'] },
+      'web:2': { remote: true, selected: 'x', followed: ['x'] }
+    })
+    // a was closed elsewhere: the view that showed a joins b; the one showing x is untouched; another project's names nothing.
+    conns.groupsChanged('p2', new Map([['x', 'c']]))
+    conns.groupsChanged('p1', new Map([['a', 'b']]))
+    await later()
+    expect(m.joined()).toEqual(['a', 'x', 'b'])
+    expect(conns.follows('p1')['web:1']!.selected).toBe('b')
+    expect(conns.follows('p1')['web:2']!.selected).toBe('x')
+    // A successor this view may not see (a tab gone meanwhile) is not joined: the view stays on what it had.
+    shown.delete('c')
+    conns.groupsChanged('p1', new Map([['b', 'c']]))
+    await later()
+    expect(m.joined()).toEqual(['a', 'x', 'b'])
+    expect(conns.follows('p1')['web:1']!.selected).toBe('b')
+  })
 })
 
 

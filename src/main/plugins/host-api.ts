@@ -24,23 +24,25 @@
 //   sessions.rename { pluginId, tabId, name }  -> null           name (1-60 chars, no control/bidi/format chars) or
 //                                                                null for Claude's title; a tab of THIS project
 //   sessions.send   { pluginId, tabId, text }  -> SendResult     a tab of THIS project, through the gate
-//   sessions.open   { pluginId, cwd?, prompt?, focus?, model?, effort?, beside?, side? } -> { tabId, placed? }
+//   sessions.open   { pluginId, cwd?, prompt?, focus?, model?, effort?, beside?, side?, into? } -> { tabId, placed? }
 //                                                                a new Claude tab in this project;
 //                                                                `focus: true` selects it in the window
-//   sessions.openShell { pluginId, cwd?, focus?, beside?, side? } -> { tabId, placed? }  a plain shell tab
+//   sessions.openShell { pluginId, cwd?, focus?, beside?, side?, into? } -> { tabId, placed? }  a plain shell tab
 //   tabToggles.setBusy { pluginId, tabId, toggleId, busy } -> boolean   the marker pulses; only where the person
 //                                                                switched that toggle on (false: ignored)
 //   tabToggles.setUnavailable { pluginId, toggleId, reason } -> null   greys the menu item in this window (null clears)
 //                                                                in this project, the person's "+" > shell:
 //                                                                no command, argv or env from the plugin;
 //                                                                the open budget
-//   sessions.openCommand { pluginId, argv, cwd?, title?, focus?, beside?, side? } -> { tabId, placed? }
+//   sessions.openCommand { pluginId, argv, cwd?, title?, focus?, beside?, side?, into? } -> { tabId, placed? }
 //                                                                a command tab in this project running
 //                                                                `argv` with no shell, marked with the
 //                                                                plugin; the open budget
 //                                                                `beside` (all three): the new tab only is
 //                                                                placed beside a tab of THIS window (split
-//                                                                groups, D7), fails soft to a plain tab
+//                                                                groups, D7), fails soft to a plain tab;
+//                                                                `into` instead: the new tab joins that
+//                                                                tab's tab group, never selected
 //   badge           { pluginId, panelId, value}-> null           a panel the plugin itself declares
 //   panels.show     { pluginId, panelId }      -> null           a panel the plugin itself declares (any kind)
 //   panels.header   { pluginId, panelId, header } -> null        the title bar of a panel the plugin itself
@@ -153,7 +155,8 @@
 //                                              non-coordinator members' tabs)
 //   rooms.delete     { pluginId, id }          -> null            the owner is main's (the plugin this host runs,
 //   rooms.open      { pluginId, id, name, coordinator?, cwd?,     the project it was spawned for), another
-//                     prompt?, model?, effort?, beside?, side? }  plugin's or window's room is "no such room";
+//                     prompt?, model?, effort?, beside?, side?,   plugin's or window's room is "no such room";
+//                     into? }
 //                     -> { tabId, placed? }
 //   rooms.invite    { pluginId, id, name, coordinator? } -> { code, expiresAt }   open is sessions.open (its
 //   rooms.members   { pluginId, id }           -> RoomMember[]    checks and its budget) plus the membership;
@@ -349,14 +352,18 @@ export const MAX_SENDS_PER_WINDOW = DEFAULT_PLUGIN_LIMITS.sendsPerMinute
  * A plugin open's `beside` (split groups, decisions D4, D6, D7), checked by HostApi: `beside` is a tab
  * of the host's own window (looked up before the open budget is spent), `side` its edge. `view` is
  * the origin view (a hint: where `focus: true` shows the group), never trusted for anything else.
+ * Or `into`: a tab of the host's own window whose tab group the new tab joins (or which becomes one with it), looked
+ * up the same way; a placed `into` is never selected anywhere, so it carries no view.
  */
-export interface PluginPlacement {
-  beside: string
-  side: 'right' | 'down'
-  /** The host's own plugin the open is for (checked by HostApi.plugin), whose `panesPerGroup` limit main applies. */
-  pluginId: string
-  view?: ViewId
-}
+export type PluginPlacement =
+  | {
+      beside: string
+      side: 'right' | 'down'
+      /** The host's own plugin the open is for (checked by HostApi.plugin), whose `panesPerGroup` limit main applies. */
+      pluginId: string
+      view?: ViewId
+    }
+  | { into: string; pluginId: string }
 
 /**
  * ctx.sessions.open per plugin: each one starts a `claude` process. The default; the person's `opensPerMinute` limit
@@ -1887,7 +1894,7 @@ export class HostApi {
    * before the shared open budget is spent, then the spawn in the host's own window.
    */
   private async openClaude(what: string, plugin: HostApiPlugin, options: Record<string, unknown>, meta?: RpcMeta): Promise<OpenResult> {
-    const { cwd, prompt, focus, model, effort, env, beside, side } = options
+    const { cwd, prompt, focus, model, effort, env, beside, side, into } = options
     if (cwd !== undefined && typeof cwd !== 'string') throw new Error(`${what}: cwd must be a string`)
     if (focus !== undefined && typeof focus !== 'boolean') throw new Error(`${what}: focus must be a boolean`)
     // Closed lists (shared/session-options.ts), checked before the budget is spent; the values end up
@@ -1920,7 +1927,7 @@ export class HostApi {
         throw new Error(`${what}: prompt: ${errorText(err)}`, { cause: err })
       }
     }
-    const place = this.placement(what, plugin, beside, side, meta)
+    const place = this.placement(what, plugin, { beside, side, into }, meta)
     // One budget for every open of the plugin (sessions.open, openShell, openCommand, rooms.open).
     if (!this.opens.take(plugin.id)) {
       throw new Error(`${what}: ${capHit(this.opens.limit(plugin.id), 'tabs', 'opensPerMinute')}`)
@@ -1958,7 +1965,7 @@ export class HostApi {
    */
   private async openShell(params: unknown, meta?: RpcMeta): Promise<OpenResult> {
     this.alive()
-    const { pluginId, cwd, focus, beside, side } = (params ?? {}) as Record<string, unknown>
+    const { pluginId, cwd, focus, beside, side, into } = (params ?? {}) as Record<string, unknown>
     const plugin = this.plugin(pluginId, 'sessions.openShell')
     if (cwd !== undefined && typeof cwd !== 'string') throw new Error('sessions.openShell: cwd must be a string')
     if (focus !== undefined && typeof focus !== 'boolean') throw new Error('sessions.openShell: focus must be a boolean')
@@ -1969,7 +1976,7 @@ export class HostApi {
     } catch (err) {
       throw new Error(`sessions.openShell: ${errorText(err)}`, { cause: err })
     }
-    const place = this.placement('sessions.openShell', plugin, beside, side, meta)
+    const place = this.placement('sessions.openShell', plugin, { beside, side, into }, meta)
     if (!this.opens.take(plugin.id)) {
       throw new Error(`sessions.openShell: ${capHit(this.opens.limit(plugin.id), 'tabs', 'opensPerMinute')}`)
     }
@@ -2002,7 +2009,23 @@ export class HostApi {
     return view === undefined ? [] : [view]
   }
 
-  private placement(method: string, plugin: HostApiPlugin, beside: unknown, side: unknown, meta: RpcMeta | undefined): PluginPlacement | undefined {
+  private placement(
+    method: string,
+    plugin: HostApiPlugin,
+    asked: { beside: unknown; side: unknown; into: unknown },
+    meta: RpcMeta | undefined
+  ): PluginPlacement | undefined {
+    const { beside, side, into } = asked
+    if (into !== undefined) {
+      // A tab is in a tab group or in a split, never both: `into` goes alone. The anchor is checked as `beside`'s,
+      // before the budget; whether the tab joins (the anchor closed meanwhile, is in a split, the group is full) is
+      // TabGroups' call once it exists, and a refusal there opens a plain tab (`placed: false`).
+      if (beside !== undefined || side !== undefined) throw new Error(`${method}: into cannot go with beside or side`)
+      if (typeof into !== 'string' || into.length === 0 || into.length > 128) throw new Error(`${method}: into must be a tab id`)
+      if (!this.deps.hasTab) throw new Error(`${method}: into is not available`)
+      if (!this.deps.hasTab(this.scope.projectId, into)) throw new Error(`${method}: into: no such tab in this window`)
+      return { into, pluginId: plugin.id }
+    }
     if (beside === undefined) {
       if (side !== undefined) throw new Error(`${method}: side needs beside`)
       return undefined
@@ -2186,7 +2209,7 @@ export class HostApi {
    */
   private async openCommand(params: unknown, meta?: RpcMeta): Promise<OpenResult> {
     this.alive()
-    const { pluginId, argv, cwd, title, focus, beside, side } = (params ?? {}) as Record<string, unknown>
+    const { pluginId, argv, cwd, title, focus, beside, side, into } = (params ?? {}) as Record<string, unknown>
     const plugin = this.plugin(pluginId, 'sessions.openCommand')
     const checked = checkCommandArgv(argv)
     if (!checked.ok) throw new Error(`sessions.openCommand: ${checked.reason}`)
@@ -2207,7 +2230,7 @@ export class HostApi {
     } catch (err) {
       throw new Error(`sessions.openCommand: ${errorText(err)}`, { cause: err })
     }
-    const place = this.placement('sessions.openCommand', plugin, beside, side, meta)
+    const place = this.placement('sessions.openCommand', plugin, { beside, side, into }, meta)
     if (!this.opens.take(plugin.id)) {
       throw new Error(`sessions.openCommand: ${capHit(this.opens.limit(plugin.id), 'tabs', 'opensPerMinute')}`)
     }
@@ -3570,7 +3593,7 @@ export class HostApi {
    */
   private async roomsOpen(params: unknown, meta?: RpcMeta): Promise<OpenResult> {
     this.alive()
-    const { pluginId, id, name, coordinator, cwd, prompt, model, effort, env, beside, side } = (params ?? {}) as Record<string, unknown>
+    const { pluginId, id, name, coordinator, cwd, prompt, model, effort, env, beside, side, into } = (params ?? {}) as Record<string, unknown>
     const plugin = this.plugin(pluginId, 'rooms.open')
     const rooms = this.deps.rooms
     if (!rooms) throw new Error('rooms.open: rooms are not available')
@@ -3584,7 +3607,7 @@ export class HostApi {
     } catch (err) {
       throw withMethod('rooms.open', err)
     }
-    const tab = await this.openClaude('rooms.open', plugin, { cwd, prompt, model, effort, env, beside, side }, meta)
+    const tab = await this.openClaude('rooms.open', plugin, { cwd, prompt, model, effort, env, beside, side, into }, meta)
     try {
       // Again: the plugin may have been switched off while the tab was starting, and the sweep then found no member.
       const why = this.deps.roomsOff?.(owner)
@@ -3597,7 +3620,7 @@ export class HostApi {
       this.log(`plugin ${plugin.id}: rooms.open: tab ${tab.tabId} opened but did not join: ${errorText(err)}`)
       throw new Error(`rooms.open: tab ${tab.tabId} opened but did not join: ${errorText(err)}`, { cause: err })
     }
-    // sessions.open's answer: `placed` only when `beside` was asked, `env` only when `env` was given.
+    // sessions.open's answer: `placed` only when `beside` or `into` was asked, `env` only when `env` was given.
     return tab
   }
 
@@ -3665,7 +3688,7 @@ export class HostApi {
   }
 }
 
-/** What a plugin open answers: `placed` only when it asked for `beside` (absent from an older app too). */
+/** What a plugin open answers: `placed` only when it asked for `beside` or `into` (absent from an older app too). */
 /** `env`: the names of the variables applied, only for a Claude open that was given one (sessions.open, rooms.open). */
 type OpenResult = { tabId: string; placed?: boolean; env?: string[] }
 
