@@ -7,6 +7,9 @@ import { fileURLToPath } from 'node:url'
 import { FakeDocument, all, byTag, button, el, fakePanel, flush, parsed } from './fake-dom.mjs'
 import * as kit from '../src/index.mjs'
 
+/** The first element under root whose class list has `name`. */
+const byClass = (root, name) => [...all(root)].find((e) => e.getAttribute && (e.getAttribute('class') || '').split(' ').includes(name))
+
 const KIT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const EVIL = '<img src=x onerror="alert(1)"><script>alert(2)</script>'
 
@@ -21,7 +24,7 @@ async function mountAll({ doc = new FakeDocument(), panel = fakePanel(), access 
   const canWrite = access !== 'read'
   const notes = kit.mountNotes(root, { doc, panel, canWrite, rendered })
   const global = kit.mountGlobalNote(root, { doc, panel, canWrite, saveMs: 0 })
-  const ask = kit.mountAsk(root, { doc, panel, about: `About: ${EVIL}`, canContinue: access === 'owner' })
+  const ask = kit.mountAsk(root, { doc, panel, word: 'mail', canContinue: access === 'owner' })
   const details = doc.createElement('div')
   const askPane = doc.createElement('div')
   const tabs = kit.mountSideTabs(root, { doc, panel, tabs: [{ id: 'details', label: 'Details', panel: details }, { id: 'ask', label: 'Ask', panel: askPane }] })
@@ -101,7 +104,7 @@ test('no component sends, posts or opens without a click', async () => {
     askInput.value = 'again'
     askInput.dispatch('keydown', { key: 'Enter' })
     assert.equal(count('ask.say'), 2, 'Enter asks too')
-    button(m.ask.el, 'Close chat').click()
+    button(m.ask.el, 'End chat').click()
     assert.equal(count('ask.close'), 1)
     button(m.ask.el, 'Continue in a tab').click()
     assert.equal(count('ask.continue'), 1)
@@ -414,6 +417,78 @@ test('F3: Continue in a tab shows only once the chat has a session (stored turns
   g.destroy()
 })
 
+test('Ask looks like the mock-up: the transcript fills the tab, the input at the foot, the line says what Claude gets', async () => {
+  const doc = new FakeDocument()
+  const panel = fakePanel()
+  const root = doc.createElement('div')
+  doc.body.appendChild(root)
+  // An older page still passing `about` gets no "About:" line: the window says what it is about.
+  const ask = kit.mountAsk(root, { doc, panel, word: 'mail', about: 'About: the mail', canContinue: true, notesInAsk: true })
+  await flush()
+  assert.doesNotMatch(ask.el.textContent, /About:/)
+  const [body, foot] = ask.el.childNodes
+  assert.equal(body.getAttribute('class'), 'cc-kit-ask-body')
+  assert.equal(foot.getAttribute('class'), 'cc-kit-ask-foot')
+  const empty = byClass(body, 'cc-kit-ask-empty')
+  assert.equal(empty.textContent, 'Ask about this mail. Claude reads the whole mail; nothing is sent anywhere.Select text in it and pick Ask about this to ask about a part.')
+  assert.equal(empty.hidden, false)
+  // The foot, top to bottom: quote chip (none yet), the context line, the box, then one row ending with Ask.
+  const context = byClass(foot, 'cc-kit-ask-context')
+  const chip = byClass(foot, 'cc-kit-ask-quote')
+  const [input] = byTag(foot, 'textarea')
+  assert.deepEqual([...foot.childNodes].map((n) => n.getAttribute('class')), ['cc-kit-ask-quote', 'cc-kit-ask-context', 'cc-kit-input', 'cc-kit-ask-row'])
+  assert.equal(chip.hidden, true)
+  assert.equal(context.textContent, 'Claude gets: the whole mail')
+  assert.equal(input.getAttribute('placeholder'), 'Ask about it…')
+  const row = byClass(foot, 'cc-kit-ask-row')
+  const shown = (n) => !n.hidden
+  assert.deepEqual(byTag(row, 'button').filter(shown).map((b) => b.textContent), ['Ask'], 'no End chat, no Continue before a chat')
+  assert.equal(byTag(row, 'select').length, 2, 'model and effort, kept')
+  // A quote: the chip, the line, the placeholder; its ✕ asks about the whole mail again.
+  ask.setQuote('the quick reply')
+  assert.equal(chip.hidden, false)
+  assert.match(chip.textContent, /^“the quick reply”✕$/)
+  assert.equal(button(chip, '✕').getAttribute('aria-label'), 'Ask about the whole mail instead')
+  assert.equal(context.textContent, 'Claude gets: the whole mail with this part marked')
+  assert.equal(input.getAttribute('placeholder'), 'Ask about the marked part…')
+  ask.setNoteCount(2)
+  assert.equal(context.textContent, 'Claude gets: the whole mail with this part marked and your notes')
+  button(chip, '✕').click()
+  assert.equal(chip.hidden, true)
+  assert.equal(context.textContent, 'Claude gets: the whole mail and your notes')
+  ask.setNoteCount(0)
+  assert.equal(context.textContent, 'Claude gets: the whole mail')
+  // A turn: the person's message (quote above the question), then Claude's with the model picked; End chat while the
+  // chat runs, Continue in a tab once it has a session.
+  const [modelSelect] = byTag(row, 'select')
+  modelSelect.value = 'sonnet'
+  ask.setQuote('the quick reply')
+  input.value = 'what is meant?'
+  button(row, 'Ask').click()
+  panel.pushAsk({ type: 'state', phase: 'thinking' })
+  panel.pushAsk({ type: 'answer', text: 'A thank-you.' })
+  await flush()
+  assert.equal(empty.hidden, true)
+  const me = byClass(body, 'cc-kit-msg-me')
+  assert.deepEqual([...me.childNodes].map((n) => n.textContent), ['the quick reply', 'what is meant?'])
+  const ai = byClass(body, 'cc-kit-msg-ai')
+  assert.equal(byClass(ai, 'cc-kit-msg-lbl').textContent, 'Claude · sonnet')
+  assert.match(ai.textContent, /A thank-you\./)
+  assert.deepEqual(byTag(row, 'button').filter(shown).map((b) => b.textContent), ['End chat', 'Continue in a tab', 'Ask'])
+  panel.pushAsk({ type: 'end', message: 'The chat was closed.' })
+  assert.deepEqual(byTag(row, 'button').filter(shown).map((b) => b.textContent), ['Continue in a tab', 'Ask'], 'End chat only while it runs')
+  ask.destroy()
+  // Without notesInAsk the line never claims the notes (the app's Ask sends only what the page's onAsk gives).
+  const plain = kit.mountAsk(root, { doc, panel: fakePanel(), word: 'issue' })
+  plain.setNoteCount(3)
+  assert.equal(byClass(plain.el, 'cc-kit-ask-context').textContent, 'Claude gets: the whole issue')
+  plain.destroy()
+  // A word that is not one is not shown: the default.
+  const odd = kit.mountAsk(root, { doc, panel: fakePanel(), word: '<b>x</b>' })
+  assert.equal(byClass(odd.el, 'cc-kit-ask-context').textContent, 'Claude gets: the whole document')
+  odd.destroy()
+})
+
 test("mountAsk shows a state push's notice beside the phase, as text (D15)", async () => {
   const doc = new FakeDocument()
   const panel = fakePanel()
@@ -544,7 +619,7 @@ test('drawer: opens on Ask about this, on Ask with the quote; Note leaves it shu
   button(m.menu.el, 'Ask about this').click()
   assert.equal(m.drawer.isOpen(), true)
   assert.equal(m.drawer.selected(), 'ask')
-  assert.ok(m.ask.el.textContent.includes('«Thanks»'), 'the quote above the input')
+  assert.ok(m.ask.el.textContent.includes('“Thanks”'), 'the quote chip above the input')
 })
 
 test('drawer: its ✕ closes it', async () => {

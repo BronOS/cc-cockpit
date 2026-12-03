@@ -174,18 +174,27 @@ ccKit.mountGlobalNote(container: HTMLElement, opts: {
   // "+ Note for Claude (optional)": folded while empty; a read guest sees the text only.
 
 ccKit.mountAsk(container: HTMLElement, opts: {
-  about?: string                      // the header line, e.g. 'About: whole ticket'
+  word?: string                       // the document's kind, 'mail' or 'issue' (default 'document'): the empty state,
+                                      // the line "Claude gets: the whole <word>…" and the quote ✕ name it
+  notesInAsk?: boolean                // the plugin's onAsk text carries the notes: the line adds "and your notes"
+                                      // while there are some (setNoteCount). The app's Ask itself never sends them
   canContinue: boolean                // shows "Continue in a tab" (pass init.access === 'owner' and the intro's ask)
   doc?: Document; panel?: CcPanel     // uses panel.ask
 }): Mounted & {
-  setQuote(text: string | null): void // "About this:" the selection, sent with the next question as `quote`
+  setQuote(text: string | null): void // the quote chip above the box (its ✕ drops it), sent with the next question as `quote`
                                       // (cut to ASK_QUOTE_MAX, 10,000, with "…": the app refuses a longer one)
+  setNoteCount(n: number): void       // the notes' count (mountNotes' onCount), for the line with notesInAsk
   focus(): void
 }
+  // The transcript fills the tab (empty: "Ask about this <word>…" and the selection hint); the input sits at the foot:
+  // the quote chip, the line saying what Claude gets, the box, then one row: model and effort, End chat, Continue in
+  // a tab, Ask. No "About:" line (the window says what it is about; an `about` still passed is ignored). In a side tab
+  // the Ask takes the tab's whole height.
   // Shows the pushed history, the answer as it streams (Markdown, no raw HTML), tool lines and errors; the model and
   // effort picks (ask.pick on change, both fields, null for a select on default: back to default needs an app with
   // the null pick, kit 0.1.4); Ask (click or Enter): ask.start when no chat runs, else ask.say, and off while a turn
-  // runs (the question typed meanwhile waits in the box); Close (ask.close).
+  // runs (the question typed meanwhile waits in the box); End chat (ask.close), quiet and only while a chat runs: it ends
+  // the process, and the next question resumes the same session.
 
 ccKit.ASK_QUOTE_MAX: number
 ccKit.renderMarkdown(text: string, doc?: Document): DocumentFragment   // an answer: allow-listed tags, text nodes only

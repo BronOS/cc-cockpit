@@ -58,7 +58,7 @@ ccKit.connect({
     })
     mounted.push(notes, ccKit.mountGlobalNote(notesPane, { canWrite }))
     const askPane = document.createElement('div')
-    const ask = canWrite ? ccKit.mountAsk(askPane, { about: s.about, canContinue: init.access === 'owner' && init.features.ask }) : { el: null, destroy() {} }
+    const ask = canWrite ? ccKit.mountAsk(askPane, { word: 'document', canContinue: init.access === 'owner' && init.features.ask }) : { el: null, destroy() {} }
     mounted.push(ask)
     const tabs = []
     if (ask.el) tabs.push({ id: 'ask', label: 'Ask', panel: askPane })

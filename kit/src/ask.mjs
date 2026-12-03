@@ -1,7 +1,7 @@
 // The Ask chat on the app's Ask API (ccPanel.ask: Claude runs in the app, never in the page or the plugin).
 // Answers render as Markdown with no raw HTML (chat-markdown.mjs's tree, built with createElement and text
 // nodes); a link shows its full address as text and is not clickable. Nothing goes out without the person's
-// click or Enter: Ask, Close and Continue in a tab are buttons. An answer never fills anything by itself.
+// click or Enter: Ask, End chat and Continue in a tab are buttons. An answer never fills anything by itself.
 import { markdownTree } from './chat-markdown.mjs'
 import { clear, env, errorText, h, listen, setText, show } from './dom.mjs'
 
@@ -39,7 +39,14 @@ export function renderMarkdown(text, doc = globalThis.document) {
   return frag
 }
 
-const PHASES = { starting: 'Starting…', thinking: 'Thinking…', ready: 'Ready' }
+// Ready shows nothing: the transcript and the armed Ask say it (the mock-up has no status line at rest).
+const PHASES = { starting: 'Starting…', thinking: 'Thinking…', ready: '' }
+
+/** The document's kind as the page names it ('mail', 'issue'): one lowercase word or two, shown as text. */
+const WORD = /^[a-z][a-z -]{0,29}$/
+
+/** At most `n` characters, the cut marked with "…". */
+const short = (text, n) => (text.length > n ? `${text.slice(0, n - 1)}…` : text)
 
 /** The app's longest Ask quote (shared/ask.ts): a longer selection is cut here, else the SDK refuses the question. */
 export const ASK_QUOTE_MAX = 10000
@@ -62,7 +69,7 @@ function attempt(fn) {
 export function mountAsk(container, opts = {}) {
   const { doc, panel } = env(opts)
   const api = panel && panel.ask
-  if (!api) return { el: null, destroy() {}, setQuote() {}, focus() {} }
+  if (!api) return { el: null, destroy() {}, setQuote() {}, setNoteCount() {}, focus() {} }
   const offs = []
   let turns = []
   let open = null // { question, quote?, answer, tools: [], error? } while a turn runs
@@ -88,22 +95,41 @@ export function mountAsk(container, opts = {}) {
     listen(b, 'click', onClick, offs)
     return b
   }
-  const about = h(doc, 'p', { class: 'cc-kit-ask-about' }, typeof opts.about === 'string' ? opts.about : '')
-  show(about, typeof opts.about === 'string' && opts.about !== '')
+  // The kind of document ('mail', 'issue'): the empty state, the context line and the quote ✕ name it.
+  const word = typeof opts.word === 'string' && WORD.test(opts.word) ? opts.word : 'document'
+  const empty = h(
+    doc,
+    'p',
+    { class: 'cc-kit-ask-empty' },
+    `Ask about this ${word}. Claude reads the whole ${word}; nothing is sent anywhere.`,
+    doc.createElement('br'),
+    doc.createElement('br'),
+    'Select text in it and pick ',
+    h(doc, 'b', {}, 'Ask about this'),
+    ' to ask about a part.'
+  )
   const log = h(doc, 'div', { class: 'cc-kit-ask-log', role: 'log', 'aria-live': 'polite' })
   const status = h(doc, 'p', { class: 'cc-kit-ask-status' })
   const model = h(doc, 'select', { 'aria-label': 'Model' })
   const effort = h(doc, 'select', { 'aria-label': 'Effort' })
-  const picks = h(doc, 'div', { class: 'cc-kit-row cc-kit-ask-picks', hidden: true }, model, effort)
-  const quoteText = h(doc, 'span', { class: 'cc-kit-quote' })
-  const quoteBox = h(doc, 'div', { class: 'cc-kit-ask-quote', hidden: true }, h(doc, 'span', {}, 'About this: '), quoteText)
-  const input = h(doc, 'textarea', { class: 'cc-kit-input', rows: '2', 'aria-label': 'Ask', placeholder: 'Ask about this…' })
+  const picks = h(doc, 'span', { class: 'cc-kit-ask-picks', hidden: true }, model, effort)
+  const quoteText = h(doc, 'span', { class: 'cc-kit-ask-quote-text' })
+  const quoteBox = h(doc, 'div', { class: 'cc-kit-ask-quote', hidden: true }, quoteText)
+  const context = h(doc, 'p', { class: 'cc-kit-ask-context' })
+  const input = h(doc, 'textarea', { class: 'cc-kit-input', rows: '3', 'aria-label': 'Ask', placeholder: 'Ask about it…' })
   const error = h(doc, 'p', { class: 'cc-kit-error-line', role: 'alert', hidden: true })
+  /** Notes go with a question only when the page's onAsk puts them in (`notesInAsk`); the line says so when there are some. */
+  let noteCount = 0
+  const syncContext = () => {
+    const notesToo = opts.notesInAsk === true && noteCount > 0
+    setText(context, `Claude gets: the whole ${word}${quote ? ' with this part marked' : ''}${notesToo ? ' and your notes' : ''}`)
+    input.setAttribute('placeholder', quote ? 'Ask about the marked part…' : 'Ask about it…')
+  }
   const submit = () => {
     const question = input.value.trim()
     if (!question || busy()) return
     const q = quote ? { question, quote } : { question }
-    open = { question, ...(quote ? { quote } : {}), answer: '', tools: [] }
+    open = { question, ...(quote ? { quote } : {}), ...(model.value ? { model: model.value } : {}), answer: '', tools: [] }
     input.value = ''
     setQuote(null)
     show(error, false)
@@ -118,11 +144,9 @@ export function mountAsk(container, opts = {}) {
     })
   }
   const askButton = button('Ask', submit, { class: 'cc-kit-primary' })
-  /** Ask is off while a turn runs; the question typed meanwhile stays in the box. */
-  const syncBusy = () => {
-    askButton.disabled = busy()
-  }
-  quoteBox.appendChild(button('✕', () => setQuote(null), { 'aria-label': 'Ask about the whole document', title: 'Ask about the whole document' }))
+  quoteBox.appendChild(
+    button('✕', () => setQuote(null), { class: 'cc-kit-ask-quote-x', 'aria-label': `Ask about the whole ${word} instead`, title: `Ask about the whole ${word} instead` })
+  )
   listen(
     input,
     'keydown',
@@ -134,53 +158,87 @@ export function mountAsk(container, opts = {}) {
     },
     offs
   )
-  const close = button('Close chat', () => attempt(() => api.close()).catch(() => {}))
-  const cont = button('Continue in a tab', () => {
-    // The SDK's name (ccPanel.ask.continue, the owner's; the app refuses anyone else).
-    attempt(() => api.continue()).then(() => {
-      hasSession = false
-      syncContinue()
-    }, (err) => {
-      setText(error, errorText(err, 'Not continued.'))
-      show(error, true)
-    })
-  })
+  // End chat ends the Claude process (ccPanel.ask.close). The chat keeps its session, so the next question resumes it
+  // with the transcript as it is: a quiet button, shown only while a process runs.
+  const end = button(
+    'End chat',
+    () =>
+      attempt(() => api.close()).catch((err) => {
+        setText(error, errorText(err, 'Not ended.'))
+        show(error, true)
+      }),
+    { class: 'cc-kit-ghost' }
+  )
+  const cont = button(
+    'Continue in a tab',
+    () => {
+      // The SDK's name (ccPanel.ask.continue, the owner's; the app refuses anyone else).
+      attempt(() => api.continue()).then(
+        () => {
+          hasSession = false
+          syncContinue()
+        },
+        (err) => {
+          setText(error, errorText(err, 'Not continued.'))
+          show(error, true)
+        }
+      )
+    },
+    { class: 'cc-kit-ghost', title: 'Continue this chat in a Claude tab' }
+  )
   const syncContinue = () => show(cont, opts.canContinue === true && hasSession)
+  /** Ask is off while a turn runs (the question typed meanwhile stays in the box); End chat shows while a chat runs. */
+  const syncBusy = () => {
+    askButton.disabled = busy()
+    show(end, running)
+  }
   syncContinue()
   const el = h(
     doc,
     'section',
     { class: 'cc-kit-ask', 'aria-label': 'Ask' },
-    about,
-    log,
-    status,
-    error,
-    quoteBox,
-    h(doc, 'div', { class: 'cc-kit-ask-form' }, input, askButton),
-    h(doc, 'div', { class: 'cc-kit-row cc-kit-ask-foot' }, picks, close, cont)
+    h(doc, 'div', { class: 'cc-kit-ask-body' }, empty, log, status, error),
+    h(
+      doc,
+      'div',
+      { class: 'cc-kit-ask-foot' },
+      quoteBox,
+      context,
+      input,
+      h(doc, 'div', { class: 'cc-kit-ask-row' }, picks, h(doc, 'span', { class: 'cc-kit-ask-actions' }, end, cont, askButton))
+    )
   )
 
+  // A turn is the person's message (its quote above the question) and Claude's (label, tool lines, the answer).
   const turnEl = (t, live) => {
     const box = h(doc, 'div', { class: live ? 'cc-kit-turn cc-kit-turn-live' : 'cc-kit-turn' })
-    if (t.question) box.appendChild(h(doc, 'p', { class: 'cc-kit-turn-q' }, t.question))
-    if (t.quote) box.appendChild(h(doc, 'blockquote', { class: 'cc-kit-quote' }, t.quote))
-    for (const tool of t.tools || []) box.appendChild(h(doc, 'p', { class: 'cc-kit-turn-tool' }, tool))
+    if (t.question || t.quote) {
+      const me = h(doc, 'div', { class: 'cc-kit-msg cc-kit-msg-me' })
+      if (t.quote) me.appendChild(h(doc, 'div', { class: 'cc-kit-msg-q' }, short(t.quote, 160)))
+      if (t.question) me.appendChild(h(doc, 'div', { class: 'cc-kit-turn-q' }, t.question))
+      box.appendChild(me)
+    }
+    const ai = h(doc, 'div', { class: 'cc-kit-msg cc-kit-msg-ai' }, h(doc, 'div', { class: 'cc-kit-msg-lbl' }, t.model ? `Claude · ${t.model}` : 'Claude'))
+    for (const tool of t.tools || []) ai.appendChild(h(doc, 'p', { class: 'cc-kit-turn-tool' }, tool))
     const answer = h(doc, 'div', { class: 'cc-kit-turn-a' })
     answer.appendChild(renderMarkdown(t.answer || '', doc))
-    box.appendChild(answer)
-    if (t.error) box.appendChild(h(doc, 'p', { class: 'cc-kit-error-line', role: 'alert' }, `⚠ ${t.error}`))
+    ai.appendChild(answer)
+    if (t.error) ai.appendChild(h(doc, 'p', { class: 'cc-kit-error-line', role: 'alert' }, `⚠ ${t.error}`))
+    box.appendChild(ai)
     return box
   }
   const draw = () => {
     clear(log)
     for (const t of turns) log.appendChild(turnEl(t, false))
     if (open) log.appendChild(turnEl(open, true))
+    show(empty, turns.length === 0 && open === null)
     log.scrollTop = log.scrollHeight
     syncBusy()
   }
   const fillSelect = (select, values, picked, label) => {
     clear(select)
-    select.appendChild(h(doc, 'option', { value: '' }, `${label}: default`))
+    // The default option is the label alone ("Model", "Effort"): short, so the row keeps one line beside the buttons.
+    select.appendChild(h(doc, 'option', { value: '' }, label))
     for (const v of values) select.appendChild(h(doc, 'option', { value: v }, v))
     select.value = typeof picked === 'string' && values.includes(picked) ? picked : ''
   }
@@ -282,14 +340,21 @@ export function mountAsk(container, opts = {}) {
   function setQuote(text) {
     quote = typeof text === 'string' && text.trim() ? text : null
     if (quote && quote.length > ASK_QUOTE_MAX) quote = `${quote.slice(0, ASK_QUOTE_MAX - 1)}…`
-    setText(quoteText, quote ? `«${quote.length > 200 ? `${quote.slice(0, 199)}…` : quote}»` : '')
+    setText(quoteText, quote ? `“${short(quote, 160)}”` : '')
     show(quoteBox, !!quote)
+    syncContext()
   }
   container.appendChild(el)
+  syncContext()
   draw()
   return {
     el,
     setQuote,
+    /** The notes' count (mountNotes' onCount): with `notesInAsk`, the context line adds "and your notes". */
+    setNoteCount(n) {
+      noteCount = typeof n === 'number' && n > 0 ? n : 0
+      syncContext()
+    },
     focus() {
       if (typeof input.focus === 'function') input.focus()
     },
