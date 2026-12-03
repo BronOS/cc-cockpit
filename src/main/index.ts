@@ -2442,10 +2442,14 @@ function start(server: boolean): void {
       closed: (tabId) => {
         sessions.tabClosed(tabId)
         rooms.tabClosed(tabId)
-        // A browser that selected the tab before it ever started stops waiting for it.
-        webConnections.tabClosed(tabId)
-        // Its pane goes (the group may dissolve); TabManager's own change right after saves it.
+        // Read before its pane goes: a split's pane closed in a view is replaced there by the pane that took its space.
+        const splitPane = tabGroups.splitPaneOf(tabId)
+        // Its pane goes (the group may dissolve); TabManager's own change right after saves it. First, so a stack
+        // successor moves the browser views that showed it before they are told the tab is gone.
         tabGroups.tabClosed(tabId)
+        // A browser that selected the tab before it ever started stops waiting for it; one still on it (no successor:
+        // a plain tab, or the last of a group closed by Close all) joins the neighbour its page shows.
+        webConnections.tabClosed(tabId, { splitPane })
         // Nobody shows it or types in it any more; a guest's ask to close it is moot (every dialog goes).
         presence.tabClosed(tabId)
         settleGoneCloseAsks(guestCloseAsks, (t) => t !== tabId)
@@ -4194,6 +4198,7 @@ function start(server: boolean): void {
     hasTab: (projectId, tabId) => tabs.list(projectId).some((t) => t.id === tabId),
     // A view selecting a split group's member follows every pane of it, from main's own groups.
     joinOrder: (projectId, tabId) => tabGroups.joinOrder(projectId, tabId),
+    mainOrder: (projectId) => tabs.list(projectId).map((t) => t.id).filter((id) => tabs.dockOf(projectId, id) === undefined),
     pagePaths: (deviceId) => pluginPages.paths(deviceId),
     // `webAccess.changed` reaches a browser only in server mode (connection.ts `remoteEvent`).
     server,

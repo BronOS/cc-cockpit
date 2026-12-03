@@ -122,6 +122,12 @@ export interface WebConnectionDeps {
    */
   joinOrder?(projectId: string, tabId: string): string[]
   /**
+   * The project's main-area tab order now (TabManager's order without the Terminal panel's tabs). Read when a view's
+   * selected tab closes, while the closing tab is still in it, to pick the neighbour the view's page shows instead.
+   * Absent: main keeps the closed tab as the view's selection until the page reports another.
+   */
+  mainOrder?(projectId: string): string[]
+  /**
    * Where the device's browser loads plugin files and inline overlays (PluginPages.paths). Absent:
    * none (every plugin frame and image stays empty).
    */
@@ -383,9 +389,13 @@ export class WebConnections {
     for (const conn of this.open.values()) conn.terminalStarted(tabId)
   }
 
-  /** A tab is gone (TabManager's lifecycle `closed`): views stop waiting for its start. */
-  tabClosed(tabId: string): void {
-    for (const conn of this.open.values()) conn.terminalClosed(tabId)
+  /**
+   * A tab is gone (TabManager's lifecycle `closed`, after TabGroups' own close, so a stack successor has already moved
+   * the views that showed it): views stop waiting for its start, and a view still on it moves to the neighbour its
+   * page shows, unless `splitPane` (the page shows the pane that took its space; every pane is already joined).
+   */
+  tabClosed(tabId: string, opts: { splitPane?: boolean } = {}): void {
+    for (const conn of this.open.values()) conn.terminalClosed(tabId, opts.splitPane === true)
   }
 
   /**
@@ -769,9 +779,26 @@ export class WebConnection {
     if (!this.closed) this.terminals?.started(tabId)
   }
 
-  /** The tab is gone (WebConnections.tabClosed). */
-  terminalClosed(tabId: string): void {
-    if (!this.closed) this.terminals?.closed(tabId)
+  /**
+   * The tab is gone (WebConnections.tabClosed). When it was this view's selection and nothing moved the view meanwhile
+   * (no stack successor this view may see), the view's page shows the tab that slides into its place: the nearest
+   * main-area tab to its right, else to its left (tabs-store's close, then its docked-tab settle), among the tabs this
+   * page holds (a guest's: the ones it may see). Main joins that one from its own record, as it does for a successor:
+   * a page left keys off by a close elsewhere reports no `tabs.selected`, and a view kept on the closed tab would
+   * stream nothing (a blank pane). A plain tab closed while the keys are on gets the same pick, and the page's later
+   * report of it changes nothing. A split's pane is left to the page (the pane that took its space; already joined).
+   */
+  terminalClosed(tabId: string, splitPane = false): void {
+    if (this.closed) return
+    const projectId = this.caller?.context.projectId
+    if (!splitPane && projectId !== undefined && this.selected === tabId) {
+      const order = this.deps.mainOrder?.(projectId) ?? []
+      const at = order.indexOf(tabId)
+      const walk = at < 0 ? [] : [...order.slice(at + 1), ...order.slice(0, at).reverse()]
+      const next = walk.find((t) => this.deps.hasTab(projectId, t) && this.canSee(t))
+      if (next !== undefined) this.terminalSelect(next)
+    }
+    this.terminals?.closed(tabId)
   }
 
   /**

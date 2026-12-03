@@ -1201,6 +1201,13 @@ describe('tab groups (stacks) in main', () => {
     expect(t.successors.at(-1)).toEqual({ b: ['d', 'e', 'a'], c: ['d', 'e', 'a'] })
   })
 
+  it('splitPaneOf: true for a split’s pane only, never a tab group’s member or a plain tab', () => {
+    const t = stackSetup(['a', 'b', 'c', 'd', 'e'])
+    t.groups.stack('p', { tabId: 'a', with: 'b' })
+    expect(t.groups.place('p', { tabId: 'd', at: 'c', edge: 'right' }).ok).toBe(true)
+    expect(['a', 'b', 'c', 'd', 'e'].map((x) => t.groups.splitPaneOf(x))).toEqual([false, false, true, true, false])
+  })
+
   it('a placed into selects nothing anywhere (focus or not); an unplaced one is selected as a plain tab', () => {
     const t = stackSetup(['a', 'b'])
     expect(t.groups.pluginFocus('p', { tabId: 'b', placed: true, anchor: 'a', into: true }, 'desktop', () => 'a')).toBeUndefined()
