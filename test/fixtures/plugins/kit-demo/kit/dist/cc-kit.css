@@ -191,7 +191,8 @@
 .cc-kit-ask-empty { margin: 0; padding: 12px 0; color: var(--cc-fg-subtle); font-size: 12px; }
 .cc-kit-ask-empty b { color: var(--cc-fg-muted); }
 .cc-kit-msg { margin-bottom: 12px; overflow-wrap: anywhere; }
-.cc-kit-msg-me { padding: 8px 10px; border-radius: 8px; background: var(--cc-surface-2); }
+/* A hairline too: in a light theme surface-2 is close to the drawer's own colour, and the bubble needs a shape. */
+.cc-kit-msg-me { padding: 8px 10px; border: 1px solid var(--cc-border); border-radius: 8px; background: var(--cc-surface-2); }
 .cc-kit-msg-q { margin-bottom: 6px; padding-left: 8px; border-left: 2px solid var(--cc-accent); color: var(--cc-fg-muted); font-size: 12px; }
 .cc-kit-msg-lbl { margin-bottom: 2px; color: var(--cc-fg-subtle); font-size: 11px; }
 .cc-kit-turn-q { white-space: pre-wrap; }
