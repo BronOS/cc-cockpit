@@ -198,8 +198,6 @@ export function TabBar(props: {
   commands: TabCommandMenu | null
   /** The [+] menu is opening: read the entries again (they change in Settings). */
   onMenuOpen: () => void
-  /** `delta` is -1 for left, +1 for right. */
-  onMove: (tabId: string, delta: -1 | 1) => void
   /** Name a Claude tab, or `null` for Claude's own title (main checks the name). */
   onRename: (tabId: string, name: string | null) => void
   /** The person's flag: a colour, a note, both, or `null` to clear (main checks and stores it). */
@@ -241,10 +239,10 @@ export function TabBar(props: {
   groups: readonly TabGroup[]
   /**
    * Group id → the member this view's strip tab stands for: a tab group's shown member; a split's
-   * focused pane while it is the active tab, else its last focused one. A group missing here stands
-   * for its active member, else its first.
+   * focused pane while it is the active tab, else its last focused one. A group missing here (a
+   * snapshot and the pane's answer crossing) stands for its active member, else its first.
    */
-  current?: ReadonlyMap<string, string>
+  current: ReadonlyMap<string, string>
   /** The split this view shows and its zoom, for the split tab's ⤢ and its hidden panes. */
   zoom: { groupId: string; zoomTab?: string; auto: boolean } | undefined
   /** Show a group at this view's last focused member there (when `current` has no answer). */
@@ -259,14 +257,9 @@ export function TabBar(props: {
   onMoveGroup: (groupId: string, toIndex: number) => void
   /**
    * Group ▸ (the owner's): `with` makes a new tab group of the two where `tabId` stood, `into` appends
-   * `tabId` to that tab group. Absent: Group ▸ is not offered.
+   * `tabId` to that tab group. Offered to the owner only (the view's controls), like every group item.
    */
-  onStack?: (tabId: string, target: { with: string } | { into: string }) => void
-  /**
-   * Dragging a member out of its group is gone (Ungroup took its place); kept optional only so a
-   * caller that still passes it compiles. Never called.
-   */
-  onDetach?: (tabId: string, toIndex: number) => void
+  onStack: (tabId: string, target: { with: string } | { into: string }) => void
   /** Pane mode of a drag: the pointer over the terminal area (null: left it, or cancelled). */
   onPaneDrag: (tabId: string, point: { x: number; y: number } | null) => void
   /** Released in pane mode: place the tab at the previewed edge, if any. */
@@ -478,7 +471,7 @@ export function TabBar(props: {
   // active member, else its first.
   const currentOf = (run: StripRun): string => {
     const g = run.group
-    const c = g ? props.current?.get(g.id) : undefined
+    const c = g ? props.current.get(g.id) : undefined
     if (c !== undefined && run.tabs.some((t) => t.id === c)) return c
     return (run.tabs.find((t) => t.id === activeId) ?? run.tabs[0]!).id
   }
@@ -654,7 +647,7 @@ export function TabBar(props: {
   // The tab menu's items for its tab (tab-menu.ts): Move left / right have somewhere to go by strip entries.
   const menuItemList = menuTab
     ? tabMenuItems(menuTab, groups, controls, {
-        canStack: props.onStack !== undefined,
+        canStack: true,
         canDock: props.onDock !== undefined,
         step: {
           left: stepTarget(runs, stripKeyOf(groups, menuTab.id), -1) !== undefined,
@@ -785,7 +778,7 @@ export function TabBar(props: {
         }
         // A group's tab shows its current member; with no answer from the pane for it, the pane picks
         // (its last focused member there).
-        onClick={() => (group && props.current?.get(group.id) === undefined ? props.onSelectGroup(group.id) : props.onSelect(current))}
+        onClick={() => (group && props.current.get(group.id) === undefined ? props.onSelectGroup(group.id) : props.onSelect(current))}
         onPointerDown={(e) => onPointerDown(e, key, tab.id, group?.id)}
         onPointerMove={onPointerMove}
         onPointerUp={(e) => endDrag(e, true)}
@@ -1405,7 +1398,7 @@ export function TabBar(props: {
           {(() => {
             const targets = groupTargets(menuTab.id, tabs, groups)
             const onStack = props.onStack
-            if (!onStack || (targets.join.length === 0 && targets.with.length === 0)) {
+            if (targets.join.length === 0 && targets.with.length === 0) {
               return (
                 <button type="button" role="menuitem" disabled>
                   No other plain tabs or groups
