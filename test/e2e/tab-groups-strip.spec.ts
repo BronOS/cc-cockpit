@@ -8,6 +8,7 @@ import { expect, launchCockpit, test, type Cockpit } from './fixtures'
 import { inviteGuest } from './guest-fixtures'
 import {
   groupOfTab,
+  leaves,
   groupsOf,
   groupTab,
   groupTabMenu,
@@ -354,6 +355,14 @@ test('a ▾ row menu: a click on another row closes it only, Edit note… keeps 
   await expect(menu).toHaveCount(0)
   await expect(list).toBeVisible()
   await expect(gtab).toHaveAttribute('data-tab-id', a)
+  // So does a click on another row's ✕: b stays open.
+  await list.locator(`[data-member-row="${a}"]`).click({ button: 'right' })
+  await expect(menu).toBeVisible()
+  await list.locator(`[data-member-row="${b}"]`).hover()
+  await list.locator(`[data-member-row="${b}"] .member-close`).click()
+  await expect(menu).toHaveCount(0)
+  await expect(list).toBeVisible()
+  expect((await tabsOf(page)).map((t) => t.id)).toContain(b)
 
   // Edit note… from a row's menu: the note editor keeps the keys (the row does not take them back).
   await list.locator(`[data-member-row="${b}"]`).click({ button: 'right' })
@@ -365,6 +374,23 @@ test('a ▾ row menu: a click on another row closes it only, Edit note… keeps 
   await page.keyboard.press('Escape')
   await expect(note).toHaveCount(0)
 
+  // Rename from a Claude member's row menu: its editor keeps the keys too.
+  const had = new Set((await tabsOf(page)).map((t) => t.id))
+  await cockpit.newTab('claude')
+  await expect.poll(async () => (await tabsOf(page)).filter((t) => !had.has(t.id)).length).toBe(1)
+  const k = (await tabsOf(page)).find((t) => !had.has(t.id))!.id
+  expect(await invoke<GroupsReply>(page, 'groups.stack', { tabId: k, into: gid })).toMatchObject({ ok: true })
+  const list2 = await openMembers(page, gid)
+  await list2.locator(`[data-member-row="${k}"]`).click({ button: 'right' })
+  await menu.getByRole('menuitem', { name: 'Rename', exact: true }).click()
+  const name = page.getByRole('textbox', { name: 'Tab name' })
+  await expect(name).toBeFocused()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.type('lead')
+  await expect(name).toHaveValue('lead')
+  await page.keyboard.press('Escape')
+  await expect(name).toHaveCount(0)
+
   // The tab menu opened at the window's right edge is moved in, whole.
   await plainTab(page, c).evaluate((el) => {
     const r = el.getBoundingClientRect()
@@ -375,6 +401,60 @@ test('a ▾ row menu: a click on another row closes it only, Edit note… keeps 
   const width = await page.evaluate(() => document.documentElement.clientWidth)
   expect(box.x + box.width).toBeLessThanOrEqual(width)
   await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+})
+
+test("a split member's row menu: Split ▸ beside its remembered pane, kept by node id when its first pane closes, gone with the member", async ({ cockpit }) => {
+  test.setTimeout(150_000)
+  const { page } = cockpit
+  await roomyDesktop(cockpit)
+  const [a, b, c, d, x] = [
+    (await newTaggedShell(cockpit, 'ma')).id,
+    (await newTaggedShell(cockpit, 'mb')).id,
+    (await newTaggedShell(cockpit, 'mc')).id,
+    (await newTaggedShell(cockpit, 'md')).id,
+    (await newTaggedShell(cockpit, 'mx')).id
+  ]
+  const gid = await stackWithSplit(page, { a, b, c, d })
+  expect(await invoke<GroupsReply>(page, 'groups.place', { tabId: x, at: c, edge: 'right' })).toMatchObject({ ok: true })
+  const node = (await memberNode(page, gid, c))!.id
+  const panes = async (): Promise<string[]> => {
+    const g = (await groupsOf(page)).groups.find((y) => y.id === gid)
+    const m = g && !('tab' in g.root) ? g.root.children.find((n) => !('tab' in n) && n.id === node) : undefined
+    return m ? leaves(m) : []
+  }
+  await expect.poll(panes).toEqual([b, c, x])
+  const row = async () => (await openMembers(page, gid)).locator(`[data-member-split="${node}"]`)
+  const menu = page.getByRole('menu', { name: 'Tab' })
+
+  // Focus c in the split, show a, then the split row's Split ▸ › New tab: it goes right of c, the pane last used there.
+  await (await row()).click()
+  await paneOf(page, c).click()
+  await expect(groupTab(page, gid)).toHaveAttribute('data-tab-id', c)
+  await (await openMembers(page, gid)).locator(`[data-member-row="${a}"]`).click()
+  await expect(groupTab(page, gid)).toHaveAttribute('data-tab-id', a)
+  await (await row()).click({ button: 'right' })
+  await menu.getByRole('menuitem', { name: 'Split ▸', exact: true }).click()
+  await page.getByRole('menu', { name: 'Split' }).getByRole('menuitem', { name: 'New tab to the right' }).click()
+  await page.getByRole('menu', { name: /New pane/ }).getByRole('menuitem', { name: 'Shell' }).click()
+  await expect.poll(async () => (await panes()).length).toBe(4)
+  const made = (await panes()).find((t) => ![b, c, x].includes(t))!
+  expect(await panes()).toEqual([b, c, made, x])
+
+  // The menu open while its first pane, b, closes: it stays, for the same member (3 tabs now), marked on its row.
+  await (await row()).click({ button: 'right' })
+  await expect(menu.getByRole('menuitem', { name: 'Close split… (4 tabs)' })).toBeVisible()
+  // b's shell exits (its tab closes, as one closed elsewhere would): no click, which would close the menu itself.
+  await invoke(page, 'tabs.input', { tabId: b, data: 'exit\r' })
+  await expect.poll(panes).toEqual([c, made, x])
+  // Once the page has dropped b: the row stands on c now, and the menu is still there.
+  await expect(page.locator(`[data-member-split="${node}"]`)).toHaveAttribute('data-member-row', c)
+  await expect(paneOf(page, b)).toHaveCount(0, { timeout: 15_000 })
+  await expect(menu.getByRole('menuitem', { name: 'Close split… (3 tabs)' })).toBeVisible()
+  await expect(page.locator(`[data-member-split="${node}"]`)).toHaveClass(/menu-open/)
+
+  // The member leaves the group elsewhere: its menu goes with it (never acting on another split).
+  expect(await invoke<GroupsReply>(page, 'groups.remove', { member: node })).toMatchObject({ ok: true })
   await expect(menu).toHaveCount(0)
 })
 
