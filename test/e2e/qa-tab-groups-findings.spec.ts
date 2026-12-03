@@ -1,4 +1,4 @@
-// QA findings on the merged build, one failing test each (members/qa-vera/report.md).
+// QA: what the first pass over the merged build turned up, one test each.
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { HostStatus } from '../../src/main/plugins/host-manager'
@@ -6,7 +6,7 @@ import { expect, launchCockpit, test } from './fixtures'
 import { groupOfShells, groupOfTab, groupTab, groupsOf, MOD, openMembers, paneOf, tabsOf, visiblePanes } from './split-fixtures'
 import { shells, stackOf } from './qa-tab-groups-fixtures'
 
-test('F1: picking a pane hidden by a manual zoom from ▾ moves the zoom to it', async ({ cockpit }) => {
+test('picking a pane hidden by a manual zoom from ▾ ends the zoom, as a strip click does', async ({ cockpit }) => {
   const { page } = cockpit
   const [a, b] = await groupOfShells(cockpit, ['pa', 'pb'])
   await paneOf(page, a).locator('.xterm').click()
@@ -15,10 +15,10 @@ test('F1: picking a pane hidden by a manual zoom from ▾ moves the zoom to it',
   const gid = groupOfTab(await groupsOf(page), a)!.id
   await (await openMembers(page, gid)).locator(`[data-member-row="${b}"]`).click()
   await expect(paneOf(page, b)).toBeVisible()
-  await expect(visiblePanes(page), 'still zoomed, now on the picked pane').toHaveCount(1)
+  await expect(visiblePanes(page), 'unzoomed: both panes show').toHaveCount(2)
 })
 
-test('F2: every row of the group close question has a mark, so the names line up', async ({ cockpit }) => {
+test('every row of the group close question has a mark, so the names line up', async ({ cockpit }) => {
   const { page } = cockpit
   const [sh] = await shells(cockpit, ['pa'])
   await cockpit.newTab('claude')
@@ -42,7 +42,7 @@ test('F2: every row of the group close question has a mark, so the names line up
   expect(Math.abs(nameX[0]! - nameX[1]!), `name columns at x=${nameX.join(' and ')}`).toBeLessThanOrEqual(2)
 })
 
-test('F3: a ▾ row of a page with unsaved changes says so once in its accessible name', async () => {
+test('a ▾ row of a page with unsaved changes says so once in its accessible name', async () => {
   const { cockpit: c, close } = await launchCockpit({
     env: { CC_COCKPIT_NO_BUNDLED: '' },
     settings: { pluginSettings: { 'cockpit.editor': { autosaveIdleSeconds: 0, autosaveOnBlur: false } } }

@@ -79,7 +79,7 @@ test('the ! is for needs-permission only: not waiting, not a flag; a zoomed spli
   // ▾ pick of the hidden pane moves the zoom to it.
   await (await openMembers(page, sid)).locator(`[data-member-row="${two}"]`).click()
   await expect(paneOf(page, two)).toBeVisible()
-  // Whether the zoom moves with the pick is qa-tab-groups-findings.spec.ts F1.
+  // The pick ends the zoom (qa-tab-groups-findings.spec.ts).
   await expect(alert(page, sid)).toHaveCount(0)
   expect(other).toBeTruthy()
 })
