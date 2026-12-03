@@ -1859,7 +1859,9 @@ export function TabBar(props: {
                   <span className="member-name">{row.label}</span>
                   <span className="member-status">
                     {row.statusWords}
-                    {row.current && <span className="member-current"> · {word}</span>}
+                    {/* "· shown" on a tab group's current row; a split's focused pane says nothing here, its row is
+                        marked already (and its accessible name keeps "focused"). */}
+                    {row.current && word !== 'focused' && <span className="member-current"> · {word}</span>}
                   </span>
                   {row.dirty && <span className="tab-dirty" aria-hidden="true" />}
                   {row.unseen && <span className="tab-unseen" aria-hidden="true" />}
