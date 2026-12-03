@@ -166,6 +166,10 @@ test("a split member is one ▾ row (◫, its panes' names) with its own menu, w
   const { page } = cockpit
   const [a, b, c, d] = [await newShell(cockpit), await newShell(cockpit), await newShell(cockpit), await newShell(cockpit)]
   await newShell(cockpit) // e, a plain tab
+  // c flagged: its mark shows on the split member's row.
+  await plainTab(page, c).click({ button: 'right' })
+  await page.getByRole('menuitemradio', { name: 'Flag Red' }).click()
+  await expect(page.getByRole('menu', { name: 'Tab' })).toHaveCount(0)
   const gid = await stackWithSplit(page, { a, b, c, d })
 
   // ▾ n counts members: a, the split, d.
@@ -180,6 +184,11 @@ test("a split member is one ▾ row (◫, its panes' names) with its own menu, w
   await expect(splitRow).toHaveAttribute('data-member-row', b)
   await expect(splitRow).toContainText('◫')
   await expect(splitRow).toHaveAttribute('aria-label', / \+ /)
+  // The flag sits in the flag column, left of the ✕ column, whether the row has a ✕ or keeps its slot empty.
+  await expect(splitRow).toHaveAttribute('aria-label', /flagged red on /)
+  const swatch = await splitRow.locator('.flag-swatch').boundingBox()
+  const closeCol = await list.locator(`[data-member-row="${a}"] .member-close`).boundingBox()
+  expect(swatch!.x + swatch!.width).toBeLessThanOrEqual(closeCol!.x)
 
   // Its menu is the member's: Split ▸ (and, once wired, the split's items), never a tab's rename, group or close.
   await splitRow.click({ button: 'right' })
