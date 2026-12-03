@@ -1348,7 +1348,8 @@ export function TabBar(props: {
             </>
           )}
           {/* Opened on a group's strip tab: the group's own items, as at the foot of its ▾ list. */}
-          {menuGroup && controls.groupMenu && (
+          {/* A row's menu leaves it out: the ▾ list beside it shows the same group items. */}
+          {menuGroup && controls.groupMenu && !menu.fromRow && (
             <>
               <div role="separator" className="menu-separator" />
               <div className="menu-caption group-caption" aria-hidden="true">

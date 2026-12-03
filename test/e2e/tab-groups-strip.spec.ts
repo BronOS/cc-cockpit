@@ -6,7 +6,7 @@ import type { Page } from '@playwright/test'
 import type { GroupsReply, TabInfo } from '../../src/shared/ipc'
 import { expect, launchCockpit, test, type Cockpit } from './fixtures'
 import { inviteGuest } from './guest-fixtures'
-import { groupOfTab, groupsOf, groupTab, invoke, newTaggedShell, openMembers, paneShowing, plainTab, tabsOf } from './split-fixtures'
+import { groupOfTab, groupsOf, groupTab, groupTabMenu, invoke, newTaggedShell, openMembers, paneShowing, plainTab, tabsOf } from './split-fixtures'
 import { enableWebAccess, openBrowser, type WebBrowser } from './web-fixtures'
 
 /** A tab group of the given tabs, in that order, through the intent Group ▸ sends; its id. */
@@ -106,6 +106,10 @@ test("a ▾ row's right-click and Shift+F10 open that member's own menu beside t
       return m.left < l.right && inMenu(overlapX, overlapY) && inMenu(m.left + m.width / 2, m.top + m.height / 2)
     })
   expect(await topIsMenu()).toBe(true)
+  // The row's menu is the member's own: the group section is the list's, beside it, and not repeated here.
+  await expect(menu.getByRole('menuitem', { name: 'Ungroup', exact: true })).toBeVisible()
+  for (const item of [/^Rename group/, 'Ungroup all', /^Close all/]) await expect(menu.getByRole('menuitem', { name: item })).toHaveCount(0)
+  await expect(menu.locator('.group-caption')).toHaveCount(0)
   // Escape closes the menu alone and gives the row the keys back; a second Escape closes the list.
   await page.keyboard.press('Escape')
   await expect(menu).toHaveCount(0)
@@ -114,6 +118,13 @@ test("a ▾ row's right-click and Shift+F10 open that member's own menu beside t
   await expect(rowB).not.toHaveClass(/menu-open/)
   await page.keyboard.press('Escape')
   await expect(list).toHaveCount(0)
+
+  // The strip tab's own right-click menu keeps the group section.
+  const tabMenu = await groupTabMenu(page, gid)
+  await expect(tabMenu.getByRole('menuitem', { name: 'Ungroup all' })).toBeVisible()
+  await expect(tabMenu.getByRole('menuitem', { name: /^Close all/ })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(tabMenu).toHaveCount(0)
 
   // A click outside the menu (on the list's header) closes the menu alone too.
   const again = await openMembers(page, gid)
