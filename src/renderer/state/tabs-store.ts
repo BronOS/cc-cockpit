@@ -14,6 +14,7 @@ import {
   memberGoneNext,
   pruneView,
   rememberedPane,
+  sameTiling,
   splitMemberIdOf,
   selectionAfterSnapshot,
   type GroupsViewState
@@ -410,7 +411,7 @@ function step(state: TabsState, action: TabsAction): TabsState {
         // D3: the person's own close moves the focus to the pane that took its space; any other
         // close leaves this view with no terminal focused until a click or a chord. The own close
         // landing on another split member of its tab group takes the pane this view last used there.
-        const activeId = action.own === true && pane !== undefined ? pane : successor
+        const activeId = action.own === true && pane !== undefined && (pane === successor || sameTiling(groups, pane, successor)) ? pane : successor
         return { ...state, tabs, closedEarly, closedFrom, groups, activeId, keysOff: action.own !== true, focusRefused: false }
       }
       // The tab that slides into the closed one's place (its right neighbour), else the left one.
@@ -480,7 +481,9 @@ function step(state: TabsState, action: TabsAction): TabsState {
         const open = (id: string): boolean => snapshot.order.includes(id) && !docked(id)
         // On the groups before the snapshot, as for a close: the member the person lands on as they saw it.
         const from = state.activeId === null ? undefined : splitMemberIdOf(state.groups, state.activeId)
-        const pane = rememberedPane(state.groups, state.lastFocus, moved.activeId, open, from)
+        const remembered = rememberedPane(state.groups, state.lastFocus, moved.activeId, open, from)
+        // Read on the groups before; shown only if it still tiles with the successor in the snapshot's.
+        const pane = remembered === moved.activeId || sameTiling(groups, remembered, moved.activeId) ? remembered : moved.activeId
         next.activeId = moved.keysOff ? moved.activeId : pane
         // The shown tab closed and the snapshot came first: the close event finds another selection, so the
         // exit's landing is read here.
@@ -521,7 +524,7 @@ function step(state: TabsState, action: TabsAction): TabsState {
       const open = (id: string): boolean => state.tabs.some((t) => t.id === id && !isDocked(t))
       const gone = state.closedFrom?.tabId === action.closed ? state.closedFrom : undefined
       const pane =
-        gone?.at === action.tabId && gone.pane !== undefined && open(gone.pane)
+        gone?.at === action.tabId && gone.pane !== undefined && open(gone.pane) && (gone.pane === action.tabId || sameTiling(state.groups, gone.pane, action.tabId))
           ? gone.pane
           : rememberedPane(state.groups, state.lastFocus, action.tabId, open, gone?.member)
       return same ? step(state, { type: 'selected', tabId: pane }) : state
