@@ -630,12 +630,18 @@ iframe:focus-visible {
   max-width: 10ch;
   overflow: hidden;
   text-overflow: ellipsis;
+  /* One line always: a menu row allows wrapping, and "architect-victor" broke at its dash into a two-line pill. */
+  white-space: nowrap;
   padding: 0 5px;
   font-size: var(--cc-text-xs);
   line-height: 15px;
   color: var(--cc-fg-muted);
   border: 1px solid var(--cc-border);
   border-radius: 999px;
+}
+/* The ▾ list has room for the whole member name (the strip keeps 10ch); the tab name gives way instead. */
+.member-row .tab-room {
+  max-width: 20ch;
 }
 .tab .tab-held {
   flex: none;
