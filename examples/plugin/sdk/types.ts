@@ -1109,6 +1109,19 @@ export interface PluginContext {
     /** The person clicked this plugin's marker on a tab (to stop what it shows, say). Nothing else is selected. */
     onMarkerClick(listener: (e: { tabId: string; toggleId: string }) => void): Disposer
   }
+  /**
+   * The icon buttons the app draws over each Claude tab's terminal (manifest `contributes.terminalButtons`), shown while
+   * the pointer is over it. Only the person presses one; nothing is stored. Desktop window only: never in a browser
+   * view, for a guest or in server mode, so offer the same action as a command too.
+   * Absent on an older app: check `typeof ctx.terminalButtons === 'object'` before use.
+   */
+  readonly terminalButtons?: {
+    /**
+     * The person clicked one of this plugin's buttons over a Claude tab: `buttonId` is the manifest id. Runs as the
+     * desktop window's action (what it opens shows there). Only this plugin's clicks.
+     */
+    onClick(listener: (e: { tabId: string; buttonId: string }) => unknown): Disposer
+  }
 
   // work
   /**
@@ -1565,8 +1578,13 @@ export interface PluginContext {
 
   // commands
   readonly commands: {
-    /** `id` must be declared in the manifest's `contributes.commands` (throws otherwise). */
-    register(id: string, run: () => unknown): Disposer
+    /**
+     * `id` must be declared in the manifest's `contributes.commands` (throws otherwise). `run` gets `from: { view,
+     * access }`: the view that ran it (`'desktop'` or `web:<n>`) and who is behind it (`'owner'`, or a guest's
+     * `'write'` when the plugin is shown to guests), set by the app from the caller. An older app passes nothing:
+     * read it as `from?.access`.
+     */
+    register(id: string, run: (from?: { view: string; access: ViewAccess }) => unknown): Disposer
   }
 
   // cli

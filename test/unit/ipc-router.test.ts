@@ -582,8 +582,8 @@ describe('core handlers', () => {
   it("commands.run names a remote caller's view to the host, none for the desktop's", async () => {
     const seen: unknown[][] = []
     const { ipc, router } = core({
-      runCommand: async (projectId, id, view) => {
-        seen.push([projectId, id, view])
+      runCommand: async (projectId, id, view, access) => {
+        seen.push([projectId, id, view, access])
       }
     })
     await ipc.invoke('commands.run', 11, [{ id: 'a.one/refresh', view: 'web:9' }])
@@ -591,9 +591,10 @@ describe('core handlers', () => {
       id: 'a.one/refresh',
       view: 'web:9'
     })
+    // Who ran it goes along (main's word, for the command's `run(from)`): both callers here are the owner's.
     expect(seen).toEqual([
-      [PROJECT_A, 'a.one/refresh', undefined],
-      [PROJECT_A, 'a.one/refresh', 'web:4']
+      [PROJECT_A, 'a.one/refresh', undefined, 'owner'],
+      [PROJECT_A, 'a.one/refresh', 'web:4', 'owner']
     ])
   })
 

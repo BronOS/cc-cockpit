@@ -312,6 +312,22 @@ describe('server-mode adapted sites refuse a guest even past the gate (isOwner, 
     expect(calls).toContain('closeProjectWindow')
   })
 
+  it("commands.run hands the host who ran it: a guest's live role, never the owner's; no access is refused", async () => {
+    const seen: unknown[] = []
+    const { router, call } = capture()
+    registerCoreHandlers(router, recorderDeps([], { runCommand: async (...args: unknown[]) => void seen.push(args.slice(2)) }))
+    await call('commands.run', guestView('write'), { id: 'p.vis/cmd' })
+    await call('commands.run', guestView('read'), { id: 'p.vis/cmd' })
+    await call('commands.run', ownerView, { id: 'p.vis/cmd' })
+    // A guest view the gate let through with no access (it cannot happen past the gate): refused, never the owner's.
+    await expect(call('commands.run', { viewId: 'web:6', who: { guest: 'gX' }, remote: true }, { id: 'p.vis/cmd' })).rejects.toThrow(/refused/)
+    expect(seen).toEqual([
+      ['web:5', 'write'],
+      ['web:5', 'read'],
+      ['web:3', 'owner']
+    ])
+  })
+
   it('oauth.paste', async () => {
     const calls: string[] = []
     const { router, call } = capture()

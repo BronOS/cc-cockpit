@@ -6,10 +6,12 @@ import type { ZoneId } from './layout'
 import { MAX_PAGE_TAB_KEYS, MAX_PAGE_TAB_TYPES, PAGE_TAB_TYPE_PATTERN, type PageTabContribution } from './page-tabs'
 import { MAX_PANEL_SLOT_TYPES, MAX_PROVIDER_SLOTS, SLOT_HEIGHT_MAX, SLOT_HEIGHT_MIN, SLOT_TYPE_PATTERN, type SlotContribution } from './slots'
 import { MAX_TAB_TOGGLE_TITLE, MAX_TAB_TOGGLES, TAB_TOGGLE_ICONS, TAB_TOGGLE_ID_PATTERN, TAB_TOGGLE_KINDS, type TabToggleContribution } from './tab-toggles'
+import { MAX_TERMINAL_BUTTON_TITLE, TERMINAL_BUTTON_ICONS, TERMINAL_BUTTON_POSITIONS, TERMINAL_BUTTON_ID_PATTERN, TERMINAL_BUTTON_KINDS, type TerminalButtonContribution } from './terminal-buttons'
 
 export type { PageTabContribution } from './page-tabs'
 export type { SlotContribution } from './slots'
 export type { TabToggleContribution } from './tab-toggles'
+export type { TerminalButtonContribution } from './terminal-buttons'
 
 /** The plugin API major this app implements; any other major is refused. */
 export const SUPPORTED_PLUGIN_API = 1
@@ -246,6 +248,11 @@ export interface PluginManifest {
      * flips one, and with `replies` the plugin gets that tab's replies while it is on. Not `tabs` (page tabs).
      */
     tabToggles?: TabToggleContribution[]
+    /**
+     * Icon buttons the app draws over each Claude terminal pane of the desktop window (shared/terminal-buttons.ts): the
+     * person's click reaches the plugin's `ctx.terminalButtons.onClick`. No state; core's icons only.
+     */
+    terminalButtons?: TerminalButtonContribution[]
   }
   /**
    * Named APIs this plugin offers (`provides`) and calls (`uses`), each with a major version. A
@@ -485,6 +492,22 @@ export const MANIFEST_SCHEMA = {
               kinds: { type: 'array', minItems: 1, maxItems: TAB_TOGGLE_KINDS.length, uniqueItems: true, items: { enum: [...TAB_TOGGLE_KINDS] } },
               replies: { type: 'boolean' },
               icon: { enum: [...TAB_TOGGLE_ICONS] }
+            }
+          }
+        },
+        // Duplicate ids, a plain-text title and `main` are checked in validate.ts. The icon is a core name only, as a
+        // toggle's: no plugin file is ever drawn in the shell page.
+        terminalButtons: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['id', 'title', 'icon', 'kinds'],
+            properties: {
+              id: { type: 'string', pattern: TERMINAL_BUTTON_ID_PATTERN.source },
+              title: { type: 'string', minLength: 1, maxLength: MAX_TERMINAL_BUTTON_TITLE },
+              icon: { enum: [...TERMINAL_BUTTON_ICONS] },
+              position: { enum: [...TERMINAL_BUTTON_POSITIONS] },
+              kinds: { type: 'array', minItems: 1, maxItems: TERMINAL_BUTTON_KINDS.length, uniqueItems: true, items: { enum: [...TERMINAL_BUTTON_KINDS] } }
             }
           }
         }

@@ -67,6 +67,7 @@ import { selectSlotProvider } from '../../shared/services'
 import { SLOT_HEIGHT_MAX, SLOT_HEIGHT_MIN, type SlotHost } from '../../shared/slots'
 import type { JsonValue, ViewAccess } from '../../sdk/types'
 import type { PageTabContribution } from '../../shared/page-tabs'
+import { splitTerminalButtonKey, terminalButtonOrder, type TerminalButtonCatalog, type TerminalButtonContribution } from '../../shared/terminal-buttons'
 import { DEFAULT_TAB_TOGGLE_ICON, splitTabToggleKey, tabToggleKey, type TabToggleCatalog, type TabToggleContribution, type TabToggleItem } from '../../shared/tab-toggles'
 import { MAX_NOTIFY_TEXT, parseNotifyOptions, type NotifyOutcome } from '../../shared/notify'
 import type { PluginNotice } from '../notifications/notifier'
@@ -160,7 +161,11 @@ const HOST_ENV_KEYS = [
   'no_proxy',
   'NODE_EXTRA_CA_CERTS',
   'SSL_CERT_FILE',
-  'SSL_CERT_DIR'
+  'SSL_CERT_DIR',
+  // Where Claude Code keeps its config and transcripts when the person moved it: the bundled Annotate and Usage read
+  // `$CLAUDE_CONFIG_DIR/projects` (falling back to ~/.claude), and without it they looked in the wrong folder. A path,
+  // no credential.
+  'CLAUDE_CONFIG_DIR'
 ]
 
 export function hostEnv(base: Env): Record<string, string> {
@@ -231,6 +236,8 @@ export interface HostPlugin {
   name?: string
   /** The manifest's `contributes.tabToggles`: the switches the tab menu shows while the plugin runs here. */
   tabToggles?: TabToggleContribution[]
+  /** The manifest's `contributes.terminalButtons`: the icon buttons drawn over Claude terminals while it runs here. */
+  terminalButtons?: TerminalButtonContribution[]
 }
 
 /**
@@ -388,6 +395,11 @@ export interface HostManagerDeps {
    * its desktop page again.
    */
   onTogglesChanged?(projectId: string): void
+  /**
+   * The same moments, for the terminal buttons (terminalButtonCatalog): index.ts sends the window's catalogue to its
+   * desktop page again.
+   */
+  onTerminalButtonsChanged?(projectId: string): void
   activateTimeoutMs?: number
   /** Test knob (default CLI_CALL_TIMEOUT_MS). */
   cliTimeoutMs?: number
@@ -704,9 +716,10 @@ export class HostManager {
    * Run a plugin command (`<pluginId>/<id>`) in the project's host. Only a command the host
    * registered with main is accepted; the host re-checks, but the id came from a renderer. `view`:
    * the remote view that ran it (main's id from the router): the host runs the command in it
-   * (origin-view.ts), so what it opens or focuses shows on that screen.
+   * (origin-view.ts), so what it opens or focuses shows on that screen. `access`: who ran it (main's word), handed to
+   * the command's `run(from)`; absent (a test hook) the host reads the desktop's run as the owner's.
    */
-  async runCommand(projectId: string, commandId: string, view?: ViewId): Promise<void> {
+  async runCommand(projectId: string, commandId: string, view?: ViewId, access?: ViewAccess): Promise<void> {
     const rec = this.hosts.get(projectId)
     if (!rec?.rpc || !rec.registered.has(commandId)) throw new Error(`unknown command: ${commandId}`)
     // Plugin ids hold no slash and neither do contribution ids, so the last slash splits them.
@@ -714,7 +727,12 @@ export class HostManager {
     // No RPC timeout: a palette command that asks something awaits `ctx.overlay.open` (itself
     // called with no timeout, ui.ts) and is still running long after the default 30 s. It ends
     // with the command or rejects when the host exits (the endpoint's close rejects every call).
-    const params = { pluginId: commandId.slice(0, slash), id: commandId.slice(slash + 1), ...(view !== undefined ? { view } : {}) }
+    const params = {
+      pluginId: commandId.slice(0, slash),
+      id: commandId.slice(slash + 1),
+      ...(view !== undefined ? { view } : {}),
+      ...(access !== undefined ? { access } : {})
+    }
     await rec.rpc.call('command.run', params, { timeoutMs: Infinity })
   }
 
@@ -1376,6 +1394,9 @@ export class HostManager {
     rec.disabled.delete(id)
     rec.ran.delete(id)
     this.dropCommands(rec, id)
+    // It left the live set just now (`ran`), before the awaits below: its terminal buttons go at once, or a click on
+    // one drawn meanwhile would be refused with the button still showing. They come back with the ready signal.
+    this.terminalButtonsChanged(rec)
     const proc = rec.proc
     if (!hasMain) {
       // Static panels only now: whatever ran in the host goes, the panels just reload.
@@ -1546,6 +1567,18 @@ export class HostManager {
     } catch (err) {
       this.log(`plugin host ${rec.projectId}: ${errorText(err)}`)
     }
+    // The terminal buttons follow the same running set (a plugin started, reloaded, disabled or gone).
+    this.terminalButtonsChanged(rec)
+  }
+
+  /** The window's terminal buttons may have changed: the desktop page gets the catalogue again. */
+  private terminalButtonsChanged(rec: HostRecord): void {
+    if (rec.closed || this.hosts.get(rec.projectId) !== rec) return
+    try {
+      this.deps.onTerminalButtonsChanged?.(rec.projectId)
+    } catch (err) {
+      this.log(`plugin host ${rec.projectId}: ${errorText(err)}`)
+    }
   }
 
   /**
@@ -1634,6 +1667,45 @@ export class HostManager {
     const split = splitTabToggleKey(key)
     if (!rec?.rpc || !split || !this.liveToggle(rec, split.pluginId, split.toggleId)) return false
     rec.rpc.emit('tabToggles.click', { pluginId: split.pluginId, tabId, toggleId: split.toggleId })
+    return true
+  }
+
+  /**
+   * Whether `pluginId` runs in the project's host right now, the rule liveToggle reads: activated by the current
+   * process, not disabled for its settings, not stopping. A button of a plugin that is off, not loaded yet or gone is not
+   * drawn and its click goes nowhere.
+   */
+  private livePlugin(rec: HostRecord, pluginId: string): HostPlugin | undefined {
+    if (!rec.rpc || rec.closed || rec.stopping || !rec.ran.has(pluginId) || rec.disabled.has(pluginId) || !rec.ids.has(pluginId)) return undefined
+    return rec.plugins.find((p) => p.id === pluginId)
+  }
+
+  /**
+   * The window's terminal buttons (design.md §3 "Plugin terminal buttons"): every button of a live plugin, by plugin
+   * name and then manifest order (terminalButtonOrder). Empty for a project with no host. Only the manifest's words: a
+   * button has no state for the plugin to set.
+   */
+  terminalButtonCatalog(projectId: string): TerminalButtonCatalog {
+    const rec = this.hosts.get(projectId)
+    if (!rec) return { items: [] }
+    const plugins = rec.plugins
+      .filter((p) => (p.terminalButtons ?? []).length > 0 && this.livePlugin(rec, p.id) !== undefined)
+      .map((p) => ({ id: p.id, name: p.name ?? p.id, buttons: p.terminalButtons ?? [] }))
+    return { items: terminalButtonOrder(plugins) }
+  }
+
+  /**
+   * The person clicked a terminal button (`terminalButtons.click`, checked by the handler against the live catalogue
+   * and a Claude tab of this window): told to its plugin alone, if it still runs and declares the button. No `view` in
+   * the event: the host runs the listener as the desktop page's (origin-view.ts), where the click came from.
+   */
+  terminalButtonClick(projectId: string, tabId: string, key: string): boolean {
+    const rec = this.hosts.get(projectId)
+    const split = splitTerminalButtonKey(key)
+    if (!rec?.rpc || !split) return false
+    const plugin = this.livePlugin(rec, split.pluginId)
+    if (!plugin?.terminalButtons?.some((b) => b.id === split.buttonId)) return false
+    rec.rpc.emit('terminalButtons.click', { pluginId: split.pluginId, tabId, buttonId: split.buttonId })
     return true
   }
 

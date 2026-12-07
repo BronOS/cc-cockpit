@@ -179,6 +179,8 @@
 //   sessions.reply  { pluginId, tabId, sessionId?, toggle, text, truncated }  a Stop's reply, to a plugin whose
 //                                                                `replies` switch is on in that tab (reply-sink.ts)
 //   tabToggles.click { pluginId, tabId, toggleId }               the person clicked that switch's marker
+//   terminalButtons.click { pluginId, tabId, buttonId }          the person clicked that terminal button over a Claude
+//                                                                tab (only from the shell page; no host method here)
 //   sessions.all    { sessions: SessionSummary[] }               any window's Claude tab changed (throttled;
 //                                                                only to a host running a plugin with the
 //                                                                `access` declaration)

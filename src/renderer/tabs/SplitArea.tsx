@@ -24,6 +24,7 @@ import { PageTabArea, pageFrames, usePageUnavailable } from './PageTabArea'
 import { mainPaneFocused } from './panel-keys'
 import { openedByLine, pageTabMarks, tabLabel } from './tab-label'
 import type { SessionRegistry } from './terminal-session'
+import type { TerminalButtonCatalog } from '../../shared/terminal-buttons'
 import { TerminalView } from './TerminalView'
 import { acquireDrag } from '../zones/shell-layers'
 import { DRAG_THRESHOLD } from './tab-drag'
@@ -95,6 +96,10 @@ export function SplitArea(props: {
   onArea: (size: Size) => void
   /** A press in a pane (any button): the person picks it. */
   onPanePress: (tabId: string) => void
+  /** The plugin terminal buttons over Claude panes (TerminalView): the owner's desktop page only, null elsewhere. */
+  buttons?: TerminalButtonCatalog | null
+  /** A terminal button's click (TabsPane sends it to main). */
+  onButton?: (tabId: string, key: string) => void
   /** Sends `groups.resize`; resolves whether main took it. */
   onResize: (groupId: string, splitId: string, sizes: number[]) => Promise<boolean>
   onRestart: (tabId: string) => void
@@ -322,6 +327,8 @@ export function SplitArea(props: {
                   onClose={() => props.onClose(tab.id)}
                   canWrite={allows.write}
                   onSelect={() => props.onPanePress(tab.id)}
+                  buttons={props.buttons ?? null}
+                  {...(props.onButton ? { onButton: props.onButton } : {})}
                 />
               </div>
             )}

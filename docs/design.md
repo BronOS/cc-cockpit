@@ -536,6 +536,38 @@ hands each event only to the named plugin, and splits the sessions list's `toggl
 `SessionInfo.toggles` holds its own ids alone. Plugins share a host process, so that is the API's promise, not a boundary.
 Not in server mode: the sink is not wired and `ctx.serverMode` tells the plugin (its speakers would be the server's).
 
+**Plugin terminal buttons.** A plugin's manifest may declare any number of `contributes.terminalButtons` (no cap: the plugin decides, the person uninstalls one that crowds the view) (needs `main`): `id`
+(`^[a-z][a-z0-9-]{0,31}$`, unique in the plugin), a plain `title` (1-40 characters, no control, bidi or invisible
+characters; the tooltip and the accessible name), `icon` (one of core's drawings, `annotate`, `chat` or `dot`; a plugin
+names one and never ships a file, so no plugin content reaches the shell page, as with a toggle's marker), `kinds`
+(`["claude"]`, the only kind) and optional `position`, the plugin's choice of corner per button: `bottom-right` (the
+default) or `top-right`. Built for Annotate (`cockpit.annotate`, the bundled plugin that opens Claude's last reply
+for notes).
+
+- **Drawn by core** (`TerminalView`, beside "Fit to this screen"), in each terminal pane of a Claude tab, split panes
+  each on their own: a row of small icon buttons (30x30 px) in the pane's bottom-right corner, 16 px from the right
+  edge and 4 terminal rows plus 12 px above the bottom, so above Claude Code's prompt box and footer, never over them.
+  Buttons sit right to left in the catalogue's order (by plugin name, then manifest order) and wrap upward when the
+  row is wider than the pane. `top-right` buttons form a second row at the pane's top, 10 px down (36 px while "Typed last
+  on <device>" shows, so below that note), wrapping downward. "Fit to this screen" keeps its own corner at the bottom, below the row, so the two never meet. Hidden until the pointer is over that pane's terminal (a short
+  fade, about 120 ms), hidden again when it leaves, and not shown while a mouse button is held (a selection drag).
+  A mousedown on a button is default-prevented, so the terminal keeps the keyboard, and the click never reaches xterm.
+- **Who sees them:** the owner's desktop window only, like tab toggles: never a browser view, a guest or server mode's
+  hidden page, and no catalogue at all in server mode. A plugin that should work there too offers the same action as a
+  command (Annotate does: "Annotate last reply" on the selected Claude tab).
+- **Catalogue:** main builds it per window from the plugins running in that window's host whose manifests declare
+  buttons (`terminalButtons.list`, pushed again as `terminalButtons.changed` when the host's plugin set changes):
+  `{ key: '<pluginId>/<buttonId>', pluginName, title, icon }`. A key is drawn only while it is in the catalogue.
+- **Click:** the shell page sends `terminalButtons.click { tabId, key }`. Main accepts it only from the owner's
+  desktop page outside server mode, for a key in the window's live catalogue and a Claude tab of that window, and posts
+  the host's `terminalButtons.click { pluginId, tabId, buttonId }` with the origin view `desktop`; anything else is
+  refused (a stale click while the plugin went does nothing). REMOTE_CLASS `no`, GUEST_CLASS `no`, the event
+  GUEST_EVENT `drop`. Only the shell page reaches it: no host-api, hook or socket path (grep test), so a plugin cannot
+  fake the person's click for itself or another plugin.
+- **Plugin side:** `ctx.terminalButtons.onClick(listener)`, `listener({ tabId, buttonId })`, returns a disposer; the
+  hub hands each click only to the named plugin. Nothing is stored: a button has no state, so there is nothing to
+  restore, sweep on uninstall or keep per tab. An older app has none: `typeof ctx.terminalButtons === 'object'`.
+
 **Split groups.** Tabs (Claude, Shell, command tabs and page tabs, §4 "Page tabs"; never an overlay entry) can be shown
 side by side as a *group*: a tree of panes (`shared/tab-groups.ts`: N-ary, same-direction splits
 flattened, sizes as shares with a 10% minimum, a group always ≥ 2 panes; caps 8 panes, depth 4, 32

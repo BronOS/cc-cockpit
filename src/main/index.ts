@@ -93,6 +93,7 @@ import {
 } from './ipc/router'
 import { registerRoomStripHandlers, registerRoomViewHandlers } from './ipc/room-handlers'
 import { registerToggleHandlers } from './ipc/toggle-handlers'
+import { registerTerminalButtonHandlers } from './ipc/terminal-button-handlers'
 import { registerNotesHandlers } from './ipc/notes-handlers'
 import { registerAskHandlers } from './ipc/ask-handlers'
 import { createNotesApi, type NotesApi } from './notes/notes-api'
@@ -1897,6 +1898,8 @@ function start(server: boolean): void {
         // The tab menu's switches (design.md §3 "Plugin tab toggles"), under the plugin's name.
         name: plugin.manifest.name,
         ...(plugin.manifest.contributes?.tabToggles !== undefined ? { tabToggles: plugin.manifest.contributes.tabToggles } : {}),
+        // The terminal buttons (design.md §3 "Plugin terminal buttons"), drawn over Claude terminals under the same name.
+        ...(plugin.manifest.contributes?.terminalButtons !== undefined ? { terminalButtons: plugin.manifest.contributes.terminalButtons } : {}),
         // The icon is a plugin file (validate.ts checked it is inside the folder); the strip loads
         // it from cc-plugin:// like the panel page.
         panels: (plugin.manifest.contributes?.panels ?? []).map((p) => ({
@@ -2046,6 +2049,8 @@ function start(server: boolean): void {
       if (toggleDefaults.dropUndeclared(declared)) sendToggleCatalogs()
       else sendToggleCatalog(projectId)
     },
+    // The same moments for the terminal buttons (`sendTerminalButtonCatalog` is defined below; it runs once a host does).
+    onTerminalButtonsChanged: (projectId) => sendTerminalButtonCatalog(projectId),
     notify: (notice, source, signal) => {
       // Sounds off: not even the folder listing a plugin's system id would cost. The gate reads
       // the setting again at the ring.
@@ -3259,7 +3264,7 @@ function start(server: boolean): void {
     // `appearance` is built below; start() runs to its end before any IPC message is handled.
     shellPrefs: () => appearance.prefs(),
     commands: (projectId) => commands.view(projectId),
-    runCommand: (projectId, id, view) => hosts.runCommand(projectId, id, view),
+    runCommand: (projectId, id, view, access) => hosts.runCommand(projectId, id, view, access),
     // Server mode's Close project from a browser (design-web.md §9.8): the router checks main's own
     // flag and that the caller is a remote view; the window is the one it bound the caller to.
     server,
@@ -4064,6 +4069,20 @@ function start(server: boolean): void {
   /** Every project window's catalogue again: the defaults are app-wide (a tick, an uninstall). */
   function sendToggleCatalogs(): void {
     for (const w of windows.projectWindows()) sendToggleCatalog(w.projectId)
+  }
+  // The plugin terminal buttons (design.md §3 "Plugin terminal buttons"). Wired here and nowhere else: host-api, the
+  // hooks and the socket handlers never reach the click (no-plugin-terminal-button.test.ts), so a plugin cannot fake it.
+  registerTerminalButtonHandlers(router, {
+    server,
+    catalog: (projectId) => hosts.terminalButtonCatalog(projectId),
+    kindOf: (projectId, tabId) => tabs.kindOf(projectId, tabId),
+    terminalButtonClick: (projectId, tabId, key) => hosts.terminalButtonClick(projectId, tabId, key)
+  })
+  // The window's buttons to its desktop page (REMOTE_CLASS `no` keeps them off browser views, so off guests); never in
+  // server mode, where the hidden page is nobody's screen. A function declaration: the host manager calls it earlier.
+  function sendTerminalButtonCatalog(projectId: string): void {
+    if (server) return
+    sendToProject(projectId, 'terminalButtons.changed', hosts.terminalButtonCatalog(projectId))
   }
   // The room view (design-rooms.md §5): every call for a room of the sender's own project (RoomService.personRoom).
   registerRoomViewHandlers(router, {

@@ -1384,6 +1384,9 @@ describe('HostManager', () => {
       await manager.runCommand('p1', 'a.one/refresh', 'web:2')
       expect(ran.at(-1)).toEqual({ pluginId: 'a.one', id: 'refresh', view: 'web:2' })
       ran.pop()
+      // Who ran it goes along for the command's `run(from)`.
+      await manager.runCommand('p1', 'a.one/refresh', 'web:2', 'write')
+      expect(ran.pop()).toEqual({ pluginId: 'a.one', id: 'refresh', view: 'web:2', access: 'write' })
       await expect(manager.runCommand('p2', 'a.one/refresh')).rejects.toThrow('unknown command')
       await expect(manager.runCommand('p1', 'a.one/other')).rejects.toThrow('unknown command')
     })
@@ -2714,6 +2717,7 @@ describe('hostEnv', () => {
         LANG: 'en_US.UTF-8',
         LC_CTYPE: 'UTF-8',
         HTTPS_PROXY: 'http://proxy:8080',
+        CLAUDE_CONFIG_DIR: '/h/claude-config',
         AWS_SECRET_ACCESS_KEY: 'x',
         GITHUB_TOKEN: 'y',
         CC_COCKPIT_DATA_DIR: '/data',
@@ -2721,7 +2725,7 @@ describe('hostEnv', () => {
         NODE_OPTIONS: '--require /evil.js',
         UNSET: undefined
       })
-    ).toEqual({ PATH: '/bin', HOME: '/h', LANG: 'en_US.UTF-8', LC_CTYPE: 'UTF-8', HTTPS_PROXY: 'http://proxy:8080' })
+    ).toEqual({ PATH: '/bin', HOME: '/h', LANG: 'en_US.UTF-8', LC_CTYPE: 'UTF-8', HTTPS_PROXY: 'http://proxy:8080', CLAUDE_CONFIG_DIR: '/h/claude-config' })
   })
 })
 
@@ -2875,5 +2879,106 @@ describe('HostManager tab toggles', () => {
     await flush()
     expect(specs.length).toBeGreaterThan(0)
     for (const s of specs) expect(s).toMatchObject({ serverMode: true })
+  })
+})
+
+describe('HostManager terminal buttons', () => {
+  const note = { id: 'note', title: 'Annotate last reply', icon: 'annotate' as const, kinds: ['claude' as const] }
+  const ask = { id: 'ask', title: 'Ask', icon: 'chat' as const, kinds: ['claude' as const] }
+  let factory: FakeFactory
+  let enabled: HostPlugin[]
+  let changed: string[]
+  let hostEvents: [string, unknown][]
+  const make = (): HostManager => {
+    factory = new FakeFactory()
+    hostEvents = []
+    factory.onHostEvent = (event, params) => void hostEvents.push([event, params])
+    return new HostManager({
+      factory,
+      plugins: async () => enabled,
+      env: async () => ({ PATH: '/usr/bin' }),
+      projectPath: (projectId) => `/projects/${projectId}`,
+      projectName: (projectId) => `name-${projectId}`,
+      layouts: new FakeLayouts(),
+      pluginDataDir: (projectId, pluginId) => `/data/plugin-data/${projectId}/${pluginId}`,
+      pluginAppDataDir: (pluginId) => `/data/plugin-data/_app/${pluginId}`,
+      settings: () => ({ ok: true, project: {}, app: {} }),
+      commands: { add: () => {}, remove: () => {}, clear: () => {} },
+      onTerminalButtonsChanged: (projectId) => void changed.push(projectId),
+      log: () => {}
+    })
+  }
+  beforeEach(() => {
+    vi.useFakeTimers()
+    changed = []
+    // Listed out of name order: the catalogue sorts by plugin name, each plugin's buttons in manifest order.
+    enabled = [
+      plugin('z.zeta', { name: 'Zeta', terminalButtons: [note] }),
+      plugin('a.alpha', { name: 'alpha', terminalButtons: [ask, note] }),
+      plugin('a.plain', { name: 'Plain' })
+    ]
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it("builds the window's catalogue from the running plugins, by plugin name then manifest order", async () => {
+    const manager = make()
+    await manager.open('p1', 1)
+    await flush()
+    expect(manager.terminalButtonCatalog('p1')).toEqual({
+      items: [
+        { key: 'a.alpha/ask', pluginName: 'alpha', title: 'Ask', icon: 'chat', position: 'bottom-right' },
+        { key: 'a.alpha/note', pluginName: 'alpha', title: 'Annotate last reply', icon: 'annotate', position: 'bottom-right' },
+        { key: 'z.zeta/note', pluginName: 'Zeta', title: 'Annotate last reply', icon: 'annotate', position: 'bottom-right' }
+      ]
+    })
+    expect(changed).toContain('p1')
+    expect(manager.terminalButtonCatalog('nope')).toEqual({ items: [] })
+  })
+
+  it('a click reaches only a live plugin declaring the button, under its own id', async () => {
+    const manager = make()
+    await manager.open('p1', 1)
+    await flush()
+    expect(manager.terminalButtonClick('p1', 't1', 'z.zeta/note')).toBe(true)
+    expect(manager.terminalButtonClick('p1', 't1', 'z.zeta/ask')).toBe(false)
+    expect(manager.terminalButtonClick('p1', 't1', 'a.plain/note')).toBe(false)
+    expect(manager.terminalButtonClick('p1', 't1', 'bad key')).toBe(false)
+    expect(manager.terminalButtonClick('p2', 't1', 'z.zeta/note')).toBe(false)
+    await flush()
+    expect(hostEvents.filter(([e]) => e === 'terminalButtons.click')).toEqual([
+      ['terminalButtons.click', { pluginId: 'z.zeta', tabId: 't1', buttonId: 'note' }]
+    ])
+  })
+
+  it('a reload takes its buttons out at once, told to the window before the new copy answers', async () => {
+    const manager = make()
+    const base = factory.handlers
+    // The new copy never answers: the window must not keep drawing the old buttons meanwhile.
+    factory.handlers = () => ({ ...base(), 'plugin.reload': () => new Promise(() => {}) })
+    await manager.open('p1', 1)
+    await flush()
+    const seen: string[][] = []
+    changed = []
+    const reloading = manager.devReload('z.zeta')
+    await flush()
+    expect(changed).toContain('p1')
+    seen.push(manager.terminalButtonCatalog('p1').items.map((i) => i.key))
+    expect(seen).toEqual([['a.alpha/ask', 'a.alpha/note']])
+    expect(manager.terminalButtonClick('p1', 't1', 'z.zeta/note')).toBe(false)
+    void reloading
+  })
+
+  it('a plugin switched off in the project leaves the catalogue, its clicks go nowhere, and the window hears it', async () => {
+    const manager = make()
+    await manager.open('p1', 1)
+    await flush()
+    changed = []
+    enabled = [plugin('a.alpha', { name: 'alpha', terminalButtons: [ask, note] })]
+    await manager.enabledChanged('p1')
+    await vi.advanceTimersByTimeAsync(10_000)
+    await flush()
+    expect(manager.terminalButtonCatalog('p1').items.map((i) => i.key)).toEqual(['a.alpha/ask', 'a.alpha/note'])
+    expect(manager.terminalButtonClick('p1', 't1', 'z.zeta/note')).toBe(false)
+    expect(changed).toContain('p1')
   })
 })

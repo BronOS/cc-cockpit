@@ -762,3 +762,58 @@ describe('contributes.tabToggles', () => {
     expect((await errorsOf(withToggles([{ ...read, title: 'Read' + String.fromCharCode(0x202e) }]))).join('\n')).toMatch(/plain text/)
   })
 })
+
+describe('contributes.terminalButtons', () => {
+  const withButtons = (terminalButtons: unknown, patch: Record<string, unknown> = {}): Record<string, unknown> => {
+    const m = manifest(patch)
+    return { ...m, contributes: { ...(m.contributes as Record<string, unknown>), terminalButtons } }
+  }
+  const annotate = { id: 'annotate', title: 'Annotate last reply', icon: 'annotate', kinds: ['claude'] }
+
+  it('accepts any number, each with a core icon (no cap: the plugin decides)', async () => {
+    const r = await validateManifest(withButtons([annotate, { id: 'ask', title: 'Ask', icon: 'chat', kinds: ['claude'] }]), dir)
+    expect(r.ok).toBe(true)
+    if (r.ok) expect(r.manifest.contributes?.terminalButtons?.map((b) => b.id)).toEqual(['annotate', 'ask'])
+    expect((await validateManifest(withButtons([{ ...annotate, icon: 'dot' }]), dir)).ok).toBe(true)
+    for (const position of ['bottom-right', 'top-right']) {
+      expect((await validateManifest(withButtons([{ ...annotate, position }]), dir)).ok, position).toBe(true)
+    }
+    const many = Array.from({ length: 25 }, (_, i) => ({ ...annotate, id: `b${i}` }))
+    const r25 = await validateManifest(withButtons(many), dir)
+    expect(r25.ok).toBe(true)
+    if (r25.ok) expect(r25.manifest.contributes?.terminalButtons).toHaveLength(25)
+  })
+
+  it('refuses a bad id, a kind but claude, a missing or unknown icon, a long title and a duplicate', async () => {
+    const noIcon: Record<string, unknown> = { ...annotate }
+    delete noIcon.icon
+    for (const bad of [
+      [{ ...annotate, id: 'Annotate' }],
+      [{ ...annotate, id: '1a' }],
+      [{ ...annotate, id: 'a'.repeat(33) }],
+      [{ ...annotate, kinds: ['shell'] }],
+      [{ ...annotate, kinds: [] }],
+      [noIcon],
+      [{ ...annotate, icon: 'speaker' }],
+      [{ ...annotate, icon: 'icons/mine.svg' }],
+      [{ ...annotate, position: 'bottom-left' }],
+      [{ ...annotate, position: 'top' }],
+      [{ ...annotate, title: 'x'.repeat(41) }],
+      [{ ...annotate, title: '' }],
+      [annotate, annotate]
+    ]) {
+      expect((await errorsOf(withButtons(bad))).length, JSON.stringify(bad)).toBeGreaterThan(0)
+    }
+    expect((await errorsOf(withButtons([annotate, annotate]))).join('\n')).toMatch(/duplicate terminal button id "annotate"/)
+  })
+
+  it('needs main, and a plain, non-blank title', async () => {
+    const m = withButtons([annotate])
+    delete m.main
+    expect((await errorsOf(m)).join('\n')).toMatch(/contributes\.terminalButtons needs "main"/)
+    expect((await errorsOf(withButtons([{ ...annotate, title: 'Note' + String.fromCharCode(0x202e) }]))).join('\n')).toMatch(
+      /terminal button "annotate" title must be plain text/
+    )
+    expect((await errorsOf(withButtons([{ ...annotate, title: '   ' }]))).join('\n')).toMatch(/terminal button "annotate" title must not be blank/)
+  })
+})

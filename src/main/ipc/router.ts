@@ -84,7 +84,7 @@ import type { OverlayButtonClick } from '../overlays/overlay-manager'
 import type { DiscussTarget } from '../../shared/discuss'
 import type { DiscussGuest } from '../overlays/discuss'
 import type { SenderContext } from '../windows/window-manager'
-import { desktopViewId, isRemoteViewId, type ViewId, type Who } from '../../shared/views'
+import { desktopViewId, isRemoteViewId, type ViewAccess, type ViewId, type Who } from '../../shared/views'
 import { guestClassOf, guestRoleAllows, type GuestTarget } from '../../shared/guest-class'
 import {
   askVisible,
@@ -710,8 +710,11 @@ export interface CoreHandlerDeps {
   /** The project's commands with keys resolved (main's registry + the user's overrides). */
   commands(projectId: string): CommandsView
   /** Run a plugin command the project's host registered (HostManager.runCommand); rejects otherwise. */
-  /** `view`: the remote view that ran it (main's id from the caller), absent for the desktop. */
-  runCommand(projectId: string, id: string, view?: ViewId): Promise<void>
+  /**
+   * `view`: the remote view that ran it (main's id from the caller), absent for the desktop. `access`: who ran it
+   * (the owner, or a guest's role), main's word from the bound caller, which the command's `run(from)` gets.
+   */
+  runCommand(projectId: string, id: string, view?: ViewId, access?: ViewAccess): Promise<void>
   /**
    * Main runs as a server (server-mode.ts, design-web.md §9): the one flag `projects.close` reads.
    * Absent or false: the desktop, where no view may close a window through the router.
@@ -863,7 +866,11 @@ export function registerCoreHandlers(router: IpcRouter, deps: CoreHandlerDeps): 
     if (typeof id !== 'string' || id.length > 200 || !id.includes('/')) {
       throw new Error('commands.run: id must name a plugin command')
     }
-    await deps.runCommand(ctx.projectId, id, remoteViewOf(view))
+    // Who ran it, for the plugin's `run(from)`: a plugin that acts on the owner's things (Annotate opens the owner's
+    // tab's reply) refuses a guest by it. From the caller main bound (a guest's live role), never the payload.
+    const access: ViewAccess | undefined = isOwner(view) ? 'owner' : view.access?.role
+    if (access === undefined) throw new Error('commands.run: refused')
+    await deps.runCommand(ctx.projectId, id, remoteViewOf(view), access)
   })
 }
 

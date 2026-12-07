@@ -79,6 +79,14 @@ so a person chooses to install or link it.
   across a restart while the plugin is installed, and an update that changes a toggle's `replies` or drops it turns the
   switch off for good (the person switches it on again; `api` topic, Tab toggles). Desktop window only: never in a browser view, for a guest or in
   server mode.
+- `terminalButtons` (needs `main`): small icon buttons the app draws over each Claude tab's terminal, shown while the
+  pointer is over the terminal (Annotate's "Annotate last reply"). Each entry is `id` (`^[a-z][a-z0-9-]{0,31}$`, unique), `title` (1-40 characters of plain text, not blank: the
+  tooltip and accessible name), `icon` (`annotate`, `chat` or `dot`: one of the app's own drawings, never a file of
+  yours), `kinds` (`["claude"]`, the only kind) and optional `position`, the corner it sits in: `bottom-right` (the
+  default: a row above Claude Code's prompt box, wrapping upward) or `top-right` (a row at the pane's top, wrapping
+  downward). As many as the plugin needs; in each corner they sit right to left by plugin name, then manifest order. A click reaches `ctx.terminalButtons.onClick`
+  (`api` topic, Terminal buttons); a button has no state. Desktop window only: never in a browser view, for a guest or in
+  server mode, so offer the same action as a command too.
 - `tabs` (needs `main`): page-tab types, tabs in the main tab bar whose content is your page (the
   editor's file tabs). Each entry is `type` (`^[a-z][a-z0-9-]{0,63}$`, unique), `page` (an `.html`
   page) and optional `keys` (up to 32 chords the page takes while it has focus; the app's own

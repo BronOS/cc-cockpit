@@ -1,0 +1,341 @@
+{
+  "id": "test.manybuttons",
+  "name": "Many buttons test",
+  "version": "1.0.0",
+  "api": 1,
+  "main": "host.js",
+  "contributes": {
+    "terminalButtons": [
+      {
+        "id": "b0",
+        "title": "Button 0",
+        "icon": "annotate",
+        "kinds": [
+          "claude"
+        ]
+      },
+      {
+        "id": "b1",
+        "title": "Button 1",
+        "icon": "chat",
+        "kinds": [
+          "claude"
+        ]
+      },
+      {
+        "id": "b2",
+        "title": "Button 2",
+        "icon": "dot",
+        "kinds": [
+          "claude"
+        ]
+      },
+      {
+        "id": "b3",
+        "title": "Button 3",
+        "icon": "annotate",
+        "kinds": [
+          "claude"
+        ],
+        "position": "top-right"
+      },
+      {
+        "id": "b4",
+        "title": "Button 4",
+        "icon": "chat",
+        "kinds": [
+          "claude"
+        ]
+      },
+      {
+        "id": "b5",
+        "title": "Button 5",
+        "icon": "dot",
+        "kinds": [
+          "claude"
+        ]
+      },
+      {
+        "id": "b6",
+        "title": "Button 6",
+        "icon": "annotate",
+        "kinds": [
+          "claude"
+        ]
+      },
+      {
+        "id": "b7",
+        "title": "Button 7",
+        "icon": "chat",
+        "kinds": [
+          "claude"
+        ],
+        "position": "top-right"
+      },
+      {
+        "id": "b8",
+        "title": "Button 8",
+        "icon": "dot",
+        "kinds": [
+          "claude"
+        ]
+      },
+      {
+        "id": "b9",
+        "title": "Button 9",
+        "icon": "annotate",
+        "kinds": [
+          "claude"
+        ]
+      },
+      {
+        "id": "b10",
+        "title": "Button 10",
+        "icon": "chat",
+        "kinds": [
+          "claude"
+        ]
+      },
+      {
+        "id": "b11",
+        "title": "Button 11",
+        "icon": "dot",
+        "kinds": [
+          "claude"
+        ],
+        "position": "top-right"
+      },
+      {
+        "id": "b12",
+        "title": "Button 12",
+        "icon": "annotate",
+        "kinds": [
+          "claude"
+        ]
+      },
+      {
+        "id": "b13",
+        "title": "Button 13",
+        "icon": "chat",
+        "kinds": [
+          "claude"
+        ]
+      },
+      {
+        "id": "b14",
+        "title": "Button 14",
+        "icon": "dot",
+        "kinds": [
+          "claude"
+        ]
+      },
+      {
+        "id": "b15",
+        "title": "Button 15",
+        "icon": "annotate",
+        "kinds": [
+          "claude"
+        ],
+        "position": "top-right"
+      },
+      {
+        "id": "b16",
+        "title": "Button 16",
+        "icon": "chat",
+        "kinds": [
+          "claude"
+        ]
+      },
+      {
+        "id": "b17",
+        "title": "Button 17",
+        "icon": "dot",
+        "kinds": [
+          "claude"
+        ]
+      },
+      {
+        "id": "b18",
+        "title": "Button 18",
+        "icon": "annotate",
+        "kinds": [
+          "claude"
+        ]
+      },
+      {
+        "id": "b19",
+        "title": "Button 19",
+        "icon": "chat",
+        "kinds": [
+          "claude"
+        ],
+        "position": "top-right"
+      },
+      {
+        "id": "b20",
+        "title": "Button 20",
+        "icon": "dot",
+        "kinds": [
+          "claude"
+        ]
+      },
+      {
+        "id": "b21",
+        "title": "Button 21",
+        "icon": "annotate",
+        "kinds": [
+          "claude"
+        ]
+      },
+      {
+        "id": "b22",
+        "title": "Button 22",
+        "icon": "chat",
+        "kinds": [
+          "claude"
+        ]
+      },
+      {
+        "id": "b23",
+        "title": "Button 23",
+        "icon": "dot",
+        "kinds": [
+          "claude"
+        ],
+        "position": "top-right"
+      },
+      {
+        "id": "b24",
+        "title": "Button 24",
+        "icon": "annotate",
+        "kinds": [
+          "claude"
+        ]
+      },
+      {
+        "id": "b25",
+        "title": "Button 25",
+        "icon": "chat",
+        "kinds": [
+          "claude"
+        ]
+      },
+      {
+        "id": "b26",
+        "title": "Button 26",
+        "icon": "dot",
+        "kinds": [
+          "claude"
+        ]
+      },
+      {
+        "id": "b27",
+        "title": "Button 27",
+        "icon": "annotate",
+        "kinds": [
+          "claude"
+        ],
+        "position": "top-right"
+      },
+      {
+        "id": "b28",
+        "title": "Button 28",
+        "icon": "chat",
+        "kinds": [
+          "claude"
+        ]
+      },
+      {
+        "id": "b29",
+        "title": "Button 29",
+        "icon": "dot",
+        "kinds": [
+          "claude"
+        ]
+      },
+      {
+        "id": "b30",
+        "title": "Button 30",
+        "icon": "annotate",
+        "kinds": [
+          "claude"
+        ]
+      },
+      {
+        "id": "b31",
+        "title": "Button 31",
+        "icon": "chat",
+        "kinds": [
+          "claude"
+        ],
+        "position": "top-right"
+      },
+      {
+        "id": "b32",
+        "title": "Button 32",
+        "icon": "dot",
+        "kinds": [
+          "claude"
+        ]
+      },
+      {
+        "id": "b33",
+        "title": "Button 33",
+        "icon": "annotate",
+        "kinds": [
+          "claude"
+        ]
+      },
+      {
+        "id": "b34",
+        "title": "Button 34",
+        "icon": "chat",
+        "kinds": [
+          "claude"
+        ]
+      },
+      {
+        "id": "b35",
+        "title": "Button 35",
+        "icon": "dot",
+        "kinds": [
+          "claude"
+        ],
+        "position": "top-right"
+      },
+      {
+        "id": "b36",
+        "title": "Button 36",
+        "icon": "annotate",
+        "kinds": [
+          "claude"
+        ]
+      },
+      {
+        "id": "b37",
+        "title": "Button 37",
+        "icon": "chat",
+        "kinds": [
+          "claude"
+        ]
+      },
+      {
+        "id": "b38",
+        "title": "Button 38",
+        "icon": "dot",
+        "kinds": [
+          "claude"
+        ]
+      },
+      {
+        "id": "b39",
+        "title": "Button 39",
+        "icon": "annotate",
+        "kinds": [
+          "claude"
+        ],
+        "position": "top-right"
+      }
+    ]
+  }
+}

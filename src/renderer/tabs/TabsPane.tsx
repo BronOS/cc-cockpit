@@ -33,6 +33,7 @@ import { currentMembers, headerDropAllowed, ignoresMainSelect, inStack, paneDrop
 import { usePrefs } from '../prefs/prefs-store'
 import type { GroupsReply } from '../../shared/ipc'
 import type { TabToggleCatalog } from '../../shared/tab-toggles'
+import type { TerminalButtonCatalog } from '../../shared/terminal-buttons'
 import { groupOf, isPaneKind, isSplitMember, isStack, leavesOf, memberOf, membersOf, rectsOf, type GroupsSnapshot, type PaneEdge, type StackIntent, type TabGroup } from '../../shared/tab-groups'
 import { autoZoomed, cellEstimate, dragMinShare, edgePreview, edgeZone, equalizeSplits, paneSizeIn, splitFits, splitMemberById, tilingOf, type Size } from './pane-layout'
 import { paneAtPoint } from './SplitArea'
@@ -268,6 +269,23 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
       .invoke('tabToggles.list')
       .then((catalog) => {
         if (live) setToggleCatalog((now) => now ?? catalog)
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+      off()
+    }
+  }, [])
+  // The plugin terminal buttons (terminal-buttons.ts), by the same rule: the owner's desktop page only.
+  const [buttonCatalog, setButtonCatalog] = useState<TerminalButtonCatalog | null>(null)
+  useEffect(() => {
+    if (isWebShell() || isHiddenPage()) return
+    let live = true
+    const off = window.cockpit.on('terminalButtons.changed', (catalog) => setButtonCatalog(catalog))
+    window.cockpit
+      .invoke('terminalButtons.list')
+      .then((catalog) => {
+        if (live) setButtonCatalog((now) => now ?? catalog)
       })
       .catch(() => {})
     return () => {
@@ -1125,6 +1143,10 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
   }
   const toggleMarker = (tabId: string, key: string): void => {
     if (allows.ownerTools) run(window.cockpit.invoke('tabToggles.click', { tabId, key }))
+  }
+  // A plugin terminal button: main checks the key against its own catalogue and the tab, then tells the plugin.
+  const terminalButton = (tabId: string, key: string): void => {
+    if (allows.ownerTools) run(window.cockpit.invoke('terminalButtons.click', { tabId, key }))
   }
   const roomMark = (tabId: string, room: TabRoomRef, mark: boolean): void => {
     if (allows.ownerTools) run(window.cockpit.invoke('tabs.roomMark', { tabId, room, mark }))
@@ -2262,6 +2284,8 @@ export function TabsPane(props: { project?: ProjectSummary; fullScreen?: boolean
           {...(allows.arrange
             ? { onHeaderDrag: (tabId: string, point: { x: number; y: number } | null) => dragToPane(tabId, point, true), onHeaderDrop: (tabId: string) => dropOnPane(tabId, true) }
             : {})}
+          buttons={allows.ownerTools ? buttonCatalog : null}
+          onButton={terminalButton}
         />
       </Zones>
       </TerminalPanelContext.Provider>

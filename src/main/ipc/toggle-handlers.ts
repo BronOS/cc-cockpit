@@ -103,7 +103,10 @@ function keyOf(channel: string, payload: unknown): string {
   return key as string
 }
 
-/** The owner's desktop page only, never in server mode (the router already refused every remote view). */
-function desktopOnly(server: boolean, channel: string, view: CallView): void {
-  if (server || view.remote || !isOwner(view)) throw new Error(`${channel}: only the desktop window may use plugin switches`)
+/**
+ * The owner's desktop page only, never in server mode (the router already refused every remote view). Also the terminal
+ * buttons' rule (terminal-button-handlers.ts): one check for every channel drawn on the desktop page alone.
+ */
+export function desktopOnly(server: boolean, channel: string, view: CallView): void {
+  if (server || view.remote || !isOwner(view)) throw new Error(`${channel}: only the desktop window may use ${channel.startsWith('terminalButtons.') ? 'plugin terminal buttons' : 'plugin switches'}`)
 }

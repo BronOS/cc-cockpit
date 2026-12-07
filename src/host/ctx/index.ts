@@ -43,6 +43,7 @@ import { MAX_PLUGIN_URL_LENGTH } from '../../shared/web-url'
 import { createScheduler, type Scheduler } from './schedule'
 import { createSessionsApi, SessionsHub } from './sessions'
 import { createTabTogglesApi, TabTogglesHub } from './tab-toggles'
+import { createTerminalButtonsApi, TerminalButtonsHub } from './terminal-buttons'
 import { createRoomsApi } from './rooms'
 import { createSlotsApi, SlotHub, type SlotOpenTag } from './slots'
 import { SettingsHolder } from './settings'
@@ -116,7 +117,7 @@ interface Runtime {
   settings: SettingsHolder
   scheduler: Scheduler
   storage: StorageHandle
-  commands: Map<string, () => unknown>
+  commands: Map<string, (from: { view: string; access: ViewAccess }) => unknown>
   /** `ctx.cli.register` handlers by command name. */
   cli: Map<string, CliHandler>
   /** `ctx.files.onOpen` listeners (main's `files.open`). */
@@ -170,10 +171,13 @@ export class HostContexts {
   private readonly views: HostViews
   /** ctx.tabToggles marker-click listeners (tab-toggles.ts). */
   private readonly tabToggles: TabTogglesHub
+  /** ctx.terminalButtons click listeners (terminal-buttons.ts). */
+  private readonly terminalButtons: TerminalButtonsHub
 
   constructor(private readonly deps: ContextDeps) {
     this.sessions = new SessionsHub((pluginId, m) => deps.log(pluginId, 'error', m))
     this.tabToggles = new TabTogglesHub((pluginId, m) => deps.log(pluginId, 'error', m))
+    this.terminalButtons = new TerminalButtonsHub((pluginId, m) => deps.log(pluginId, 'error', m))
     this.views = new HostViews((pluginId, m) => deps.log(pluginId, 'error', m))
     this.ports = new PanelPorts((pluginId, m) => deps.log(pluginId, 'warn', m), this.views)
     this.overlays = new OverlayLinks((pluginId, m) => deps.log(pluginId, 'error', m), this.views)
@@ -323,7 +327,7 @@ export class HostContexts {
         report: (err) => logAs('error', `a ctx.processes listener threw: ${errorText(err)}`)
       })
 
-    const register = (id: string, run: () => unknown): Disposer => {
+    const register = (id: string, run: (from: { view: string; access: ViewAccess }) => unknown): Disposer => {
       alive()
       if (typeof id !== 'string' || typeof run !== 'function') {
         throw new TypeError('commands.register needs an id and a function')
@@ -543,6 +547,9 @@ export class HostContexts {
         hub: this.tabToggles,
         log: (m) => logAs('warn', m)
       }),
+      // The icon buttons over a Claude tab's terminal (design.md §3 "Plugin terminal buttons"): the plugin only hears
+      // the person's click. Every plugin gets it; one that declares no button never hears anything.
+      terminalButtons: createTerminalButtonsApi({ pluginId: spec.id, alive, hub: this.terminalButtons }),
       // Main's server flag (fixed for the host's life): a plugin that makes sound starts nothing on a server.
       serverMode: spec.serverMode === true,
       // Plain RPCs: rooms live in main (they span the tabs main owns), nothing is kept in the host.
@@ -653,6 +660,7 @@ export class HostContexts {
     this.views.removePlugin(pluginId)
     this.sessions.removePlugin(pluginId)
     this.tabToggles.removePlugin(pluginId)
+    this.terminalButtons.removePlugin(pluginId)
     this.ports.removePlugin(pluginId)
     this.overlays.removePlugin(pluginId)
     this.announcements.removePlugin(pluginId)
@@ -807,6 +815,10 @@ export class HostContexts {
     }
     if (event === 'tabToggles.click') {
       this.tabToggles.handleClick(params)
+      return
+    }
+    if (event === 'terminalButtons.click') {
+      this.terminalButtons.handleClick(params)
       return
     }
     if (event === 'sessions.all') {
@@ -1002,14 +1014,19 @@ export class HostContexts {
    * or focuses shows on that screen. One main did not mint is refused, never read as the desktop's.
    */
   async runCommand(params: unknown): Promise<null> {
-    const { pluginId, id, view: rawView } = (params ?? {}) as { pluginId?: unknown; id?: unknown; view?: unknown }
+    const { pluginId, id, view: rawView, access: rawAccess } = (params ?? {}) as { pluginId?: unknown; id?: unknown; view?: unknown; access?: unknown }
     if (typeof pluginId !== 'string' || typeof id !== 'string') throw new Error('command.run: pluginId and id must be strings')
     const view = viewIdOf(rawView)
     if (rawView !== undefined && view === undefined) throw new Error('command.run: view is not a view id')
     const run = this.runtimes.get(pluginId)?.commands.get(id)
     if (!run) throw new Error(`command ${pluginId}/${id} is not registered`)
+    // Who ran it (main's word). Absent: the desktop's run is the owner's (an older main, a test hook), a remote view's
+    // is read as 'read' (fail closed, as an onAction click from a view the plugin does not know).
+    const access: ViewAccess =
+      rawAccess === 'owner' || rawAccess === 'write' || rawAccess === 'read' ? rawAccess : view === undefined ? 'owner' : 'read'
+    const from = { view: view ?? DESKTOP_VIEW, access }
     // The rejection reaches main through the await; nothing to log here.
-    await dispatchInView(view, () => run(), () => undefined)
+    await dispatchInView(view, () => run({ ...from }), () => undefined)
     return null
   }
 }

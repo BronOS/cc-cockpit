@@ -551,6 +551,19 @@ An update that changes a toggle's `replies` or drops it turns its switches off f
 
 All three throw for a toggle your manifest does not declare. Replies come through `ctx.sessions.onReply` (Sessions).
 
+## Terminal buttons
+
+`ctx.terminalButtons` is your side of the icon buttons your manifest's `terminalButtons` puts over each Claude tab's
+terminal (shown while the pointer is over it; several plugins' sit in a row by plugin name). Only the person presses
+one; a button has no state, so there is nothing to set, store or restore. Desktop window only (never in a browser view,
+for a guest or in server mode): offer the same action as a command too. An older app has none: check
+`typeof ctx.terminalButtons === 'object'`.
+
+- `ctx.terminalButtons.onClick(listener)`: the person clicked one of your buttons over a Claude tab, `{ tabId, buttonId }`
+  (`buttonId` is the manifest id). Only your own buttons' clicks; it runs as the desktop window's action, so what it
+  opens shows there. The app checks the click first: the button is yours and running in this window, the tab a Claude
+  tab of it. Returns a disposer.
+
 ## Rooms
 
 `ctx.rooms` puts Claude tabs of this window in a room, where they message each other and share docs
@@ -690,7 +703,10 @@ app has no `rooms`: check `typeof ctx.rooms === 'object'`.
 
 ## Commands and misc
 
-- `ctx.commands.register(id, run)`: `id` must be declared in `contributes.commands`.
+- `ctx.commands.register(id, run)`: `id` must be declared in `contributes.commands`. `run(from)` gets
+  `from: { view, access }` (who ran it: `'owner'`, or `'write'` for a guest of a plugin shown to guests; set by the
+  app from the caller, never by a page), and runs in that view. A command that acts on the owner's things refuses a
+  guest by it. An older app passes nothing: read it as `from?.access`.
 - `ctx.cli.register(name, handler)`: implements `ccc <name> …`; `name` must be declared in
   `contributes.cli`, one handler per name. `handler(argv, { stdin, cwd, signal })` gets the words
   after the name verbatim, the caller's stdin (only with `"stdin": true`, else `''`; with `"stdinDash": true` too, `''` unless an argument is `-`), the caller's

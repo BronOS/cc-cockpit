@@ -1214,6 +1214,52 @@ body.shell-dragging .page-tab-frame {
 .terminal-fit:hover {
   background: var(--cc-accent-soft);
 }
+/* Plugin terminal buttons (design.md §3 "Plugin terminal buttons", TerminalView): a row in the pane's bottom-right
+   corner, 4 terminal rows up (TerminalView's inline `bottom`), above Claude Code's prompt box. Hidden until the pointer
+   is over the pane's terminal; never shown while a press on the terminal is held (a selection drag). The first button of
+   the catalogue is the rightmost. A plugin may declare any number: past the pane's width the row wraps upward
+   (row-reverse + wrap-reverse: the first row stays at the bottom right, later rows go above it), never dropping one.
+   "Fit to this screen" keeps its corner at the bottom, below the row. */
+.terminal-buttons {
+  position: absolute;
+  right: 16px;
+  z-index: 5;
+  display: flex;
+  flex-direction: row-reverse;
+  flex-wrap: wrap-reverse;
+  max-width: calc(100% - 32px);
+  gap: 6px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+/* The top-right corner (a button's `position: top-right`): the first row at the pane's top, later rows below it. Its
+   `top` is TerminalView's (below "Typed last on <device>" while that shows). */
+.terminal-buttons[data-corner='top-right'] {
+  flex-wrap: wrap;
+}
+.terminal-buttons[data-shown] {
+  opacity: 1;
+  pointer-events: auto;
+}
+.terminal-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  color: var(--cc-fg);
+  background: var(--cc-bg-banner);
+  border: 1px solid var(--cc-border-strong);
+  border-radius: 8px;
+  box-shadow: 0 4px 14px var(--cc-shadow);
+  cursor: pointer;
+}
+.terminal-button:hover {
+  background: color-mix(in srgb, var(--cc-accent) 22%, var(--cc-bg-banner));
+  border-color: var(--cc-accent);
+}
 /* "Typed last on <device>" (TerminalView): a quiet note in the corner, never in the way of a click. */
 .terminal-typed {
   position: absolute;

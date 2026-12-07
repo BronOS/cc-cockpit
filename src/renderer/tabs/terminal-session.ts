@@ -585,6 +585,25 @@ export class TerminalSession {
     return cell && cell.width > 0 && cell.height > 0 ? { width: cell.width, height: cell.height } : undefined
   }
 
+  /**
+   * One terminal row as drawn now, scaled font included (cellSize says nothing then): the grid's height over its rows,
+   * as keepCursorInView measures it. Undefined before the first render. The plugin terminal buttons sit 4 rows up from
+   * the pane's bottom (TerminalView), above Claude Code's prompt box and footer.
+   */
+  rowHeight(): number | undefined {
+    const el = this.term.element
+    if (this.disposed || !el || this.term.rows <= 0) return undefined
+    const h = el.scrollHeight / this.term.rows
+    return h > 0 ? h : undefined
+  }
+
+  /** The row height as `--cc-term-row` on the pane's view (the terminal buttons' and the Fit button's CSS read it). */
+  private publishRowHeight(): void {
+    const view = this.container?.parentElement
+    const h = this.rowHeight()
+    if (view && h !== undefined) view.style.setProperty('--cc-term-row', `${h.toFixed(2)}px`)
+  }
+
   /** Fit to the container and tell main the new size when it changed. */
   private refit(): void {
     const el = this.container
@@ -673,6 +692,8 @@ export class TerminalSession {
       }
     }
     if (crop) requestAnimationFrame(() => this.keepCursorInView(true))
+    // After xterm drew at the new size or font (the cell is measured at render): the terminal buttons' height follows.
+    requestAnimationFrame(() => this.publishRowHeight())
     if (!fit || !this.io.fit || !container) {
       clearTimeout(this.fitTimer)
       this.fitTimer = undefined

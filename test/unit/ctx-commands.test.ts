@@ -30,6 +30,25 @@ describe('ctx.commands', () => {
     expect(run).toHaveBeenCalledTimes(1)
   })
 
+  it("hands run who ran it: main's access and the view; with none, the desktop's run is the owner's, a browser's 'read'", async () => {
+    const { contexts, ctx } = setup()
+    const run = vi.fn()
+    ctx.commands.register('refresh', run)
+    await contexts.runCommand({ pluginId: 'a.one', id: 'refresh', access: 'owner' })
+    await contexts.runCommand({ pluginId: 'a.one', id: 'refresh', view: 'web:3', access: 'write' })
+    await contexts.runCommand({ pluginId: 'a.one', id: 'refresh' })
+    // Fail closed: a browser view's run with no (or a made-up) access is never the owner's.
+    await contexts.runCommand({ pluginId: 'a.one', id: 'refresh', view: 'web:4' })
+    await contexts.runCommand({ pluginId: 'a.one', id: 'refresh', view: 'web:5', access: 'admin' })
+    expect(run.mock.calls.map((c) => c[0])).toEqual([
+      { view: 'desktop', access: 'owner' },
+      { view: 'web:3', access: 'write' },
+      { view: 'desktop', access: 'owner' },
+      { view: 'web:4', access: 'read' },
+      { view: 'web:5', access: 'read' }
+    ])
+  })
+
   it('refuses a command the manifest does not declare, at the call site, without asking main', () => {
     const { ctx, calls } = setup()
     expect(() => ctx.commands.register('sneaky', () => {})).toThrow('not declared in plugin.json')

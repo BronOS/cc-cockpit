@@ -75,6 +75,13 @@ var TAB_TOGGLE_KINDS = ["claude"];
 var TAB_TOGGLE_ICONS = ["speaker", "dot"];
 var MAX_REPLY_BYTES = 64 * 1024;
 
+// ../../src/shared/terminal-buttons.ts
+var TERMINAL_BUTTON_ID_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
+var MAX_TERMINAL_BUTTON_TITLE = 40;
+var TERMINAL_BUTTON_KINDS = ["claude"];
+var TERMINAL_BUTTON_ICONS = ["annotate", "chat", "dot"];
+var TERMINAL_BUTTON_POSITIONS = ["bottom-right", "top-right"];
+
 // ../../src/shared/manifest.ts
 var PLUGIN_ID_PATTERN = /^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)*\.[a-z][a-z0-9-]*$/;
 var PLUGIN_ID_MAX_LENGTH = 100;
@@ -281,6 +288,22 @@ var MANIFEST_SCHEMA = {
               kinds: { type: "array", minItems: 1, maxItems: TAB_TOGGLE_KINDS.length, uniqueItems: true, items: { enum: [...TAB_TOGGLE_KINDS] } },
               replies: { type: "boolean" },
               icon: { enum: [...TAB_TOGGLE_ICONS] }
+            }
+          }
+        },
+        // Duplicate ids, a plain-text title and `main` are checked in validate.ts. The icon is a core name only, as a
+        // toggle's: no plugin file is ever drawn in the shell page.
+        terminalButtons: {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["id", "title", "icon", "kinds"],
+            properties: {
+              id: { type: "string", pattern: TERMINAL_BUTTON_ID_PATTERN.source },
+              title: { type: "string", minLength: 1, maxLength: MAX_TERMINAL_BUTTON_TITLE },
+              icon: { enum: [...TERMINAL_BUTTON_ICONS] },
+              position: { enum: [...TERMINAL_BUTTON_POSITIONS] },
+              kinds: { type: "array", minItems: 1, maxItems: TERMINAL_BUTTON_KINDS.length, uniqueItems: true, items: { enum: [...TERMINAL_BUTTON_KINDS] } }
             }
           }
         }

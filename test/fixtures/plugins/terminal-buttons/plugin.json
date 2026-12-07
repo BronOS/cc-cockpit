@@ -1,0 +1,23 @@
+{
+  "id": "test.terminalbuttons",
+  "name": "Terminal buttons test",
+  "version": "1.0.0",
+  "api": 1,
+  "main": "host.js",
+  "contributes": {
+    "terminalButtons": [
+      {
+        "id": "note",
+        "title": "Note last reply",
+        "icon": "annotate",
+        "kinds": ["claude"]
+      },
+      {
+        "id": "talk",
+        "title": "Talk about it",
+        "icon": "chat",
+        "kinds": ["claude"]
+      }
+    ]
+  }
+}

@@ -22,6 +22,7 @@ import type { SlotPosition } from './slots'
 import type { FlagPatch, TabFlag } from './tab-flag'
 import type { DeliverHeldAnswer, TabRoom, TabRoomRef } from './tab-room'
 import type { TabToggleCatalog, TabToggleOn } from './tab-toggles'
+import type { TerminalButtonCatalog } from './terminal-buttons'
 import type { RoomRemoveAsk, RoomView } from './room-view'
 import type { GroupRefusalReason, GroupsSnapshot, PaneEdge, PlaceIntent, StackIntent } from './tab-groups'
 import type { DiscussTarget } from './discuss'
@@ -1999,6 +2000,14 @@ export interface IpcInvokeMap {
    * a default now; every project window gets `tabToggles.changed` with the new `defaults`.
    */
   'tabToggles.setDefault': { req: { key: string; on: boolean; replies?: boolean }; res: boolean }
+  /** The window's terminal buttons (shared/terminal-buttons.ts; the event `terminalButtons.changed` keeps it current). */
+  'terminalButtons.list': { req: void; res: TerminalButtonCatalog }
+  /**
+   * The person clicked a terminal button over a Claude tab's terminal: `key` is the `<pluginId>/<buttonId>` drawn, which
+   * main checks again (in the window's live catalogue, the tab a Claude tab of this window) before telling the plugin
+   * (ctx.terminalButtons.onClick). The desktop page's top frame only (`no`). Answers whether the plugin was told.
+   */
+  'terminalButtons.click': { req: { tabId: string; key: string }; res: boolean }
   /**
    * The held badge's click: the room pointer through the send gate as the person's own act, or why it did not go in.
    * `overDraft`: the person's "Deliver anyway" after a `draft` answer (the pointer is added to what is in the box).
@@ -2158,6 +2167,8 @@ export interface IpcEventMap {
   'groups.changed': GroupsSnapshot
   /** The window's catalogue of plugin switches changed (a plugin started or stopped, unavailable, busy). Desktop page only. */
   'tabToggles.changed': TabToggleCatalog
+  /** The window's terminal buttons changed (a plugin that declares some started or stopped). Desktop page only. */
+  'terminalButtons.changed': TerminalButtonCatalog
   /** The update notice's state changed (a check found a release, a dismissal, the setting). Every window. */
   'updates.changed': UpdateState
   /** Connected devices or a risky choice changed (desktop windows only; never sent to a remote view). */
@@ -2632,6 +2643,8 @@ export const INVOKE_CHANNELS = [
   'tabToggles.list',
   'tabToggles.click',
   'tabToggles.setDefault',
+  'terminalButtons.list',
+  'terminalButtons.click',
   'rooms.deliverHeld',
   'rooms.view',
   'rooms.doc',
@@ -2680,6 +2693,7 @@ export const EVENT_CHANNELS = [
   'tabs.moved',
   'groups.changed',
   'tabToggles.changed',
+  'terminalButtons.changed',
   'theme.changed',
   'updates.changed',
   'webAccess.changed',
@@ -3120,6 +3134,10 @@ export const REMOTE_CLASS: Readonly<Record<InvokeChannel | EventChannel, RemoteC
   'tabToggles.click': 'no',
   // The person's default for new tabs: written app-wide and applied to the desktop's new tabs, so the desktop's alone.
   'tabToggles.setDefault': 'no',
+  // The terminal buttons (design.md §3 "Plugin terminal buttons"): drawn on the desktop page only, like the switches.
+  // A click is the person's gesture handed to a plugin; a browser view (and so a guest) draws none.
+  'terminalButtons.list': 'no',
+  'terminalButtons.click': 'no',
   'rooms.deliverHeld': 'adapted',
   // The room view (design-rooms.md §5): reading is allowed to browsers (message text included, the person's record),
   // and so is a changed room's id. Pause, Resume and Remove are the person's acts: from a browser only in server mode,
@@ -3181,6 +3199,7 @@ export const REMOTE_CLASS: Readonly<Record<InvokeChannel | EventChannel, RemoteC
   'groups.rename': 'yes',
   'groups.changed': 'yes',
   'tabToggles.changed': 'no',
+  'terminalButtons.changed': 'no',
   // Guests (design-guests §16.2): `adapted` by the caller main bound (owner views only; widening as D-11),
   // never by the payload. Presence is every view's, filtered per guest (shared/guest-filter.ts).
   'guests.list': 'adapted',
