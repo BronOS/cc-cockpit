@@ -351,8 +351,10 @@ export function mountNotes(container, opts = {}) {
   }
 
   /**
-   * The note box under a selection: its quote, a field, Cancel and Add note. Add note (or Enter) writes the note, with
-   * the text typed or none at all; the box stays until the app has it, so a refusal shows here with the text kept. Esc
+   * The note box under a selection: its quote, a field, Cancel and Add note. Add note (or Enter) writes the note with the
+   * text typed; with nothing typed it does nothing (Add note stays disabled), so a slip of Enter never stores a note
+   * that says nothing. A quote alone still reaches Claude through the selection's Discuss, which adds it on purpose.
+   * The box stays until the app has it, so a refusal shows here with the text kept. Esc
    * never reaches the page (the app closes the whole window on it), so Cancel and a click outside are the ways out.
    */
   const noteAt = (sel, rect) => {
@@ -383,8 +385,14 @@ export function mountNotes(container, opts = {}) {
       boxEl.style.top = `${Math.max(BOX_GAP, top)}px`
     }
     let adding = false
+    // Disabled while the field is empty (whitespace counts as empty, as the foot field's Add note).
+    const syncAdd = () => {
+      if (!adding) add.disabled = input.value.trim() === ''
+    }
+    syncAdd()
+    listen(input, 'input', syncAdd, boxOffs)
     const submit = () => {
-      if (adding) return
+      if (adding || input.value.trim() === '') return
       adding = true
       add.disabled = true
       show(boxError, false)
@@ -400,7 +408,7 @@ export function mountNotes(container, opts = {}) {
           },
           (err) => {
             adding = false
-            add.disabled = false
+            syncAdd()
             setText(boxError, errorText(err, 'The note was not saved.'))
             show(boxError, true)
           }

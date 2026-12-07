@@ -1071,7 +1071,7 @@ test("Note: notes.add gets the selection's quote and anchor; the noted text is h
   assert.equal(range.startOffset, 8, 'the second one: offset 8 of the text node " reply. Thanks again."')
 })
 
-test('the note box: Enter with nothing typed adds a note with no text, listed as (no text); Cancel and a press outside close it', async () => {
+test('the note box: nothing typed adds nothing (Add note disabled, Enter ignored); Cancel and a press outside close it', async () => {
   const m = await mountMail()
   const boxOf = () => byTag(m.doc.body, 'div').find((d) => d.getAttribute('class') === 'cc-kit-notebox')
   select(m, ...FIRST)
@@ -1087,12 +1087,24 @@ test('the note box: Enter with nothing typed adds a note with no text, listed as
   const inside = byTag(boxOf(), 'textarea')[0]
   m.doc.dispatch('mousedown', { target: inside })
   assert.ok(boxOf(), 'a press inside keeps it')
+  const add = button(boxOf(), 'Add note')
+  assert.equal(add.disabled, true, 'disabled while the field is empty')
+  inside.dispatch('keydown', { key: 'Enter' })
+  inside.value = '   '
+  inside.dispatch('input', {})
+  assert.equal(add.disabled, true, 'blanks are empty')
+  inside.dispatch('keydown', { key: 'Enter' })
+  add.click()
+  await flush()
+  assert.equal(callsOf(m.panel, 'notes.add').length, 0, 'no note that says nothing')
+  assert.ok(boxOf(), 'the box stays for the text')
+  inside.value = 'this one'
+  inside.dispatch('input', {})
+  assert.equal(add.disabled, false)
   inside.dispatch('keydown', { key: 'Enter' })
   await flush()
   assert.equal(callsOf(m.panel, 'notes.add').length, 1)
-  assert.equal(callsOf(m.panel, 'notes.add')[0][1].text, '')
-  m.panel.pushNotes({ global: '', notes: [{ id: 'n1', ...callsOf(m.panel, 'notes.add')[0][1], rev: 1, author: { access: 'owner' } }], rev: 1 })
-  assert.ok(m.notes.el.textContent.includes('(no text)'))
+  assert.equal(callsOf(m.panel, 'notes.add')[0][1].text, 'this one')
 })
 
 test('the note box keeps the text and shows the refusal when the app refuses the note', async () => {
@@ -1359,6 +1371,9 @@ test('the note box and the selection menu as the mock-up: amber quote, hint, Add
   assert.equal(byTag(box, 'div').find((d) => d.getAttribute('class') === 'cc-kit-note-q').textContent, '“Thanks”')
   assert.equal(byTag(box, 'textarea')[0].getAttribute('placeholder'), 'Your note on this part… (Enter to add)')
   assert.match(box.textContent, /Goes to Claude with Discuss/)
+  const field = byTag(box, 'textarea')[0]
+  field.value = 'why twice?'
+  field.dispatch('input', {})
   button(box, 'Add note').click()
   await flush()
   const shown = byTag(m.doc.body, 'div').find((d) => d.getAttribute('class') === 'cc-kit-toast')

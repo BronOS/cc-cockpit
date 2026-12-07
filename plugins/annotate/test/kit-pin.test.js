@@ -10,7 +10,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 
 const KIT = path.join(__dirname, '..', 'kit')
-const PINNED = '0.2.0'
+const PINNED = '0.2.1'
 const FILES = ['dist/cc-kit.css', 'dist/cc-kit.js', 'dist/cc-kit-frame.js', 'host/shared-page.js', 'VERSION']
 
 test('kit: VERSION is the pinned one', () => {

@@ -1,7 +1,7 @@
 {
   "id": "cockpit.annotate",
   "name": "Annotate",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "api": 1,
   "main": "dist/host.js",
   "description": "Claude's last reply in an overlay: note passages, write a note for Claude, send it back with Discuss.",
