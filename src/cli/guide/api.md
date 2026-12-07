@@ -248,7 +248,7 @@ with full Node access.
   an older app ignores `pressed`.
   The toolbar's Discuss with Claude shows on an overlay with a `type` or an `onDiscuss` handler
   (`discuss: false` in the spec hides it; `discuss: { tabId }` preselects that Claude tab). It is the
-  header's accent button, "→ Discuss with Claude ▾" ("→ Discuss ▾" in a narrow header), a split button: the main part discusses in a new Claude session at once (no picker), the ▾ part lists
+  header's accent button, "→ Discuss with Claude ▾" ("→ Discuss ▾" in a narrow header), a split button: the main part discusses in a new Claude session at once (no picker), or, with `discuss: { tabId, main: 'tab' }` (an overlay about that tab's own work), sends to that tab as picking it in the list would and opens the list instead when the tab is gone or not ready (`main` other than `'tab'` or `'new'`, or `'tab'` without `tabId`, throws; an older app ignores it and starts a new session); the ▾ part lists
   the window's existing Claude tabs (the preselected one first, then waiting, then busy ones, queued
   until free; disabled with none); there is no note field, so a page that wants the person's words first keeps its own and returns them from `onDiscuss`; `onDiscuss(fn)` answers
   `{ text }` (the context, within 5 s) or `null` for none, and a throw shows its error and sends
@@ -331,7 +331,7 @@ with full Node access.
   `typeof ctx.overlay.buttons === 'function'` first: an older app has none.
 - Overlay extras, in the spec of any kind: `type: { name, data }` (what the overlay shows: `name` a
   plain noun `^[a-z][a-z0-9-]{0,63}$`, `data` plain JSON of at most 4,096 characters), `buttons` (the
-  opener's own, at most 4), `discuss` (`false` or `{ tabId }`, above), `titleStyle: 'source'` (the title names the
+  opener's own, at most 4), `discuss` (`false` or `{ tabId, main? }`, above), `titleStyle: 'source'` (the title names the
   source, "✉ Gmail", not the item: drawn small and subtle, your page shows the item's heading; any other value throws,
   an older app ignores it), `about` (plain text, 1-200 characters: what the overlay is about, which Discuss sends as
   `About: <about>`; absent, the title; send the item's name, a mail's subject, when the title names the source; an older

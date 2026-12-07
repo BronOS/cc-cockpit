@@ -930,7 +930,11 @@ by Edit, `ctx.services` `editor.open` and `ccc edit`.
 `type` or an `onDiscuss` handler unless the spec says `discuss: false`. Always the header's accent (primary) control,
 "→ Discuss with Claude ▾", shortened to "→ Discuss ▾" by a container query when the header is 640 px or narrower
 (`setDiscussPrimary` is still accepted and changes nothing). It is a split button: the main part
-sends to a new session at once (no note); the ▾ part (disabled with no Claude tab) lists this window's
+sends to a new session at once (no note), or, when the spec says `discuss: { tabId, main: 'tab' }` (validated in
+`shared/overlay-buttons.ts`, so host and main refuse another value and `'tab'` without `tabId`), to that tab through
+the same `overlays.discuss` as the list's pick of it, with main's same checks; the renderer opens the ▾ list instead
+when that tab is not listed or not ready (`discussMainTarget`, `discuss-tabs.ts`), never a new session in its place.
+Annotate uses it: its overlay is about one tab's reply. The ▾ part (disabled with no Claude tab) lists this window's
 Claude tabs (status; preselected first, then waiting, then busy as queued, `discuss-tabs.ts`) with a note;
 the preselection is the opener's `discuss.tabId`, else the active Claude tab (`src/shared/discuss.ts`,
 used by renderer and main). Send is the renderer

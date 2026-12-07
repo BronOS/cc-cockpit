@@ -265,8 +265,12 @@ export interface OverlayExtras {
   /**
    * Discuss with Claude: `{ tabId }` preselects that Claude tab of this window; `false` hides the
    * button on this overlay. Absent: shown for an overlay with a `type` or an `onDiscuss` handler.
+   * `main`: what the header button's main part does. `'new'` (default) starts a new Claude session; `'tab'` (needs
+   * `tabId`) sends to that tab, as picking it in the ▾ list would (queued while it is busy), and opens the ▾ list
+   * instead when the tab is gone or not ready, never a new session. For an overlay about one tab's work (Annotate's
+   * reply). Any other value throws; an older app ignores the key and starts a new session.
    */
-  discuss?: { tabId?: string } | false
+  discuss?: { tabId?: string; main?: 'tab' | 'new' } | false
   /**
    * `'source'`: the title names where the item comes from ("✉ Gmail", "◆ Jira"), not the item, and the header draws
    * it small and subtle (your page shows the item's own heading). Absent: the title in bold. Any other value throws.

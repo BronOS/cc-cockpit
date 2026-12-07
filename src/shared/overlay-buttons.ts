@@ -108,12 +108,22 @@ export interface CleanOverlayType {
   data: unknown
 }
 
+/**
+ * The spec's `discuss` object, checked: `tabId` preselects that Claude tab, and `main: 'tab'` (only with a `tabId`)
+ * makes the header's main part send there instead of starting a new session (design.md §4 "Overlay toolbar"). `main:
+ * 'new'`, the default, is dropped.
+ */
+export interface CleanOverlayDiscuss {
+  tabId?: string
+  main?: 'tab'
+}
+
 /** The checked extras; a key is present only when the caller set it. */
 export interface CleanOverlayExtras {
   type?: CleanOverlayType
   buttons?: CleanOverlayButton[]
   ready?: 'load' | 'manual'
-  discuss?: false | { tabId?: string }
+  discuss?: false | CleanOverlayDiscuss
   /** The overlay's notes key (shared/design.md §3), as the opener gave it: main namespaces it with the opener's plugin. */
   notes?: { key: string }
   /** How the header draws the title: `'source'`, small and subtle (it names where the item comes from); absent, bold. */
@@ -236,13 +246,19 @@ export function parseOverlayExtras(s: Record<string, unknown>, kind: string, con
       out.discuss = false
     } else {
       if (typeof s.discuss !== 'object' || s.discuss === null || Array.isArray(s.discuss)) {
-        fail('discuss must be false or an object { tabId? }')
+        fail('discuss must be false or an object { tabId?, main? }')
       }
-      const { tabId } = s.discuss as Record<string, unknown>
+      const { tabId, main } = s.discuss as Record<string, unknown>
       if (tabId !== undefined && (typeof tabId !== 'string' || tabId === '' || tabId.length > MAX_DISCUSS_TAB_ID)) {
         fail('discuss.tabId must be a non-empty string')
       }
-      out.discuss = tabId === undefined ? {} : { tabId }
+      // Opt-in, and refused when unknown: a typo must not leave the main part starting new sessions the opener meant
+      // to go to its tab (or the other way round).
+      if (main !== undefined && main !== 'tab' && main !== 'new') fail('discuss.main must be "tab" or "new"')
+      if (main === 'tab' && tabId === undefined) fail('discuss.main "tab" needs discuss.tabId')
+      const discuss: CleanOverlayDiscuss = tabId === undefined ? {} : { tabId }
+      if (main === 'tab') discuss.main = 'tab'
+      out.discuss = discuss
     }
   }
   if (s.about !== undefined) {

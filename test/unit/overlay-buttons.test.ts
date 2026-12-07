@@ -66,6 +66,20 @@ describe('overlay spec titleStyle', () => {
   })
 })
 
+describe('overlay spec discuss.main', () => {
+  // The one parser: the host runs it at ctx.overlay.start's call site (the plugin gets the throw), main again on open.
+  const extras = (discuss: unknown): unknown => parseOverlayExtras({ kind: 'html', html: '<p>x</p>', discuss }, 'html').discuss
+  it("keeps 'tab' with its tabId, drops 'new' (the default), and refuses anything else or 'tab' alone", () => {
+    expect(extras({ tabId: 't1', main: 'tab' })).toEqual({ tabId: 't1', main: 'tab' })
+    expect(extras({ tabId: 't1', main: 'new' })).toEqual({ tabId: 't1' })
+    expect(extras({ main: 'new' })).toEqual({})
+    for (const main of ['Tab', 'primary', '', 1, true, null, {}]) {
+      expect(() => extras({ tabId: 't1', main }), String(main)).toThrow('overlay: discuss.main must be "tab" or "new"')
+    }
+    expect(() => extras({ main: 'tab' })).toThrow('overlay: discuss.main "tab" needs discuss.tabId')
+  })
+})
+
 describe('overlay button pressed', () => {
   it('keeps pressed true and false (a toggle either way) and leaves it out when absent (a plain button)', () => {
     expect(parseOverlayButtons([{ id: 'ask', label: 'Ask', pressed: true }])[0]).toEqual({ id: 'ask', label: 'Ask', pressed: true })

@@ -26,7 +26,16 @@ import {
   MAX_DISCUSS_TYPE_LINE,
   preselectDiscussTarget
 } from '../../src/shared/discuss'
-import { discussReadiness, discussRowMeta, discussTabsOf, existingMenuTitle, orderDiscussTabs, type DiscussTab } from '../../src/renderer/overlays/discuss-tabs'
+import {
+  discussMainTarget,
+  discussMainTitle,
+  discussReadiness,
+  discussRowMeta,
+  discussTabsOf,
+  existingMenuTitle,
+  orderDiscussTabs,
+  type DiscussTab
+} from '../../src/renderer/overlays/discuss-tabs'
 import type { SessionDetail, TabInfo } from '../../src/shared/ipc'
 
 describe('composeDiscuss', () => {
@@ -471,5 +480,29 @@ describe('Discuss with notes and parts (OverlayManager)', () => {
       expect(t.sent.at(-1)).toContain('the mail')
       expect(t.sent.at(-1)).not.toContain('From Jira')
     }
+  })
+})
+
+describe('discussMainTarget', () => {
+  const tab = (tabId: string, status: DiscussTab['status']): DiscussTab => ({ tabId, label: `Tab ${tabId}`, status })
+  const tabs = [tab('a', 'waiting'), tab('b', 'working'), tab('c', 'idle')]
+
+  it('a new session unless the opener said main: tab', () => {
+    expect(discussMainTarget(undefined, 'a', tabs)).toEqual({ kind: 'new' })
+    expect(discussMainTitle(discussMainTarget(undefined, 'a', tabs))).toBe('Discuss in a new Claude session')
+  })
+
+  it("main: tab sends to the opener's tab when it waits or is busy (queued), and names it", () => {
+    expect(discussMainTarget('tab', 'a', tabs)).toEqual({ kind: 'tab', tab: tabs[0] })
+    expect(discussMainTarget('tab', 'b', tabs)).toEqual({ kind: 'tab', tab: tabs[1] })
+    expect(discussMainTitle(discussMainTarget('tab', 'a', tabs))).toBe('Discuss in Tab a')
+  })
+
+  it('a gone, not ready or missing tab opens the list for the person to pick, never a new session', () => {
+    for (const id of ['gone', 'c', undefined]) {
+      expect(discussMainTarget('tab', id, tabs), String(id)).toEqual({ kind: 'pick' })
+    }
+    expect(discussMainTarget('tab', 'a', [])).toEqual({ kind: 'pick' })
+    expect(discussMainTitle({ kind: 'pick' })).toBe('Discuss: pick a Claude session')
   })
 })

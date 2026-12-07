@@ -71,3 +71,26 @@ export function discussRowMeta(tab: DiscussTab, status: string): string {
 export function existingMenuTitle(tabs: readonly DiscussTab[]): string {
   return tabs.length === 0 ? 'No Claude session in this window to discuss in' : 'Discuss in an existing session'
 }
+
+/**
+ * What the header's main part does (design.md §4 "Discuss with Claude"). `main: 'tab'` (the spec's `discuss.main`)
+ * sends to the opener's tab, as the ▾ list's pick of it would (main checks it again), while that tab is listed and
+ * ready; otherwise the person picks (`'pick'`: the ▾ list), never a new session the opener did not mean. Without it,
+ * a new session.
+ */
+export function discussMainTarget(
+  main: 'tab' | undefined,
+  preferredTabId: string | undefined,
+  tabs: readonly DiscussTab[]
+): { kind: 'new' } | { kind: 'tab'; tab: DiscussTab } | { kind: 'pick' } {
+  if (main !== 'tab') return { kind: 'new' }
+  const tab = preferredTabId === undefined ? undefined : tabs.find((t) => t.tabId === preferredTabId)
+  return tab && discussReadiness(tab) !== 'not-ready' ? { kind: 'tab', tab } : { kind: 'pick' }
+}
+
+/** The main part's tooltip and accessible name for that target. */
+export function discussMainTitle(target: ReturnType<typeof discussMainTarget>): string {
+  if (target.kind === 'new') return 'Discuss in a new Claude session'
+  if (target.kind === 'tab') return `Discuss in ${target.tab.label}`
+  return 'Discuss: pick a Claude session'
+}

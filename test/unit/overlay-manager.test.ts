@@ -767,6 +767,9 @@ describe('spec validation', () => {
       discuss: { tabId: 't1' }
     })
     expect(parseOverlaySpec({ kind: 'url', url: 'https://example.com/', discuss: false })).toMatchObject({ discuss: false })
+    // `main: 'tab'` is kept with its tabId; `'new'`, the default, is dropped.
+    expect(parseOverlaySpec({ kind: 'html', html: '<p>x</p>', discuss: { tabId: 't1', main: 'tab' } }).discuss).toEqual({ tabId: 't1', main: 'tab' })
+    expect(parseOverlaySpec({ kind: 'html', html: '<p>x</p>', discuss: { tabId: 't1', main: 'new' } }).discuss).toEqual({ tabId: 't1' })
     expect(parseOverlaySpec({ kind: 'terminal', argv: ['ls'], cwd: dir, discuss: {}, type: { name: 'f', data: null } })).toMatchObject({
       discuss: {},
       type: { name: 'f', data: null }
@@ -807,7 +810,10 @@ describe('spec validation', () => {
       ['ready other', { ready: 'now' }, /ready/],
       ['discuss true', { discuss: true }, /discuss/],
       ['discuss tab number', { discuss: { tabId: 5 } }, /tabId/],
-      ['discuss tab empty', { discuss: { tabId: '' } }, /tabId/]
+      ['discuss tab empty', { discuss: { tabId: '' } }, /tabId/],
+      ['discuss main unknown', { discuss: { tabId: 't1', main: 'tabs' } }, /discuss.main/],
+      ['discuss main not string', { discuss: { tabId: 't1', main: true } }, /discuss.main/],
+      ['discuss main tab without tabId', { discuss: { main: 'tab' } }, /needs discuss.tabId/]
     ]
     for (const [name, extra, pattern] of bad) {
       expect(() => parseOverlaySpec({ ...base, ...extra }), name).toThrow(pattern)
@@ -2358,6 +2364,9 @@ describe('Discuss with Claude (design-next §3.5)', () => {
     expect(typed!.discuss).toEqual({})
     expect(preferred!.discuss).toEqual({ tabId: 't2' })
     expect(off).not.toHaveProperty('discuss')
+    // `main: 'tab'` reaches the renderer with its tab (the main part sends there).
+    void m.open(W1, { ...fileSpec, discuss: { tabId: 't2', main: 'tab' } }, 'plugin p.rev', undefined, undefined, 'p.rev')
+    expect(m.infos(W1)[4]!.discuss).toEqual({ tabId: 't2', main: 'tab' })
     expect(bare).not.toHaveProperty('discuss')
     // Only the opt-out is marked (the page's intro offers no Discuss then); a bare overlay may still get a handler.
     expect(off!.discussOff).toBe(true)

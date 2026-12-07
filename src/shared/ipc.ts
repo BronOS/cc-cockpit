@@ -1125,9 +1125,10 @@ export type OverlayInfo = OverlayInfoBody & {
    * Present when the toolbar shows Discuss with Claude (design-next §3.5): the overlay has a `type`
    * or its opener an `onDiscuss` handler, and its spec did not say `discuss: false`. `tabId` is the
    * opener's preselected Claude tab (`discuss.tabId`), which the popover uses only when it is one of
-   * this window's Claude tabs.
+   * this window's Claude tabs. `main: 'tab'` (the spec's `discuss.main`, only with a `tabId`): the main part sends to
+   * that tab, as the ▾ list's pick of it would, and opens the ▾ list when it cannot (gone, not ready).
    */
-  discuss?: { tabId?: string; primary?: true }
+  discuss?: { tabId?: string; main?: 'tab'; primary?: true }
   /**
    * Present when the spec said `discuss: false`: Discuss never shows, so a copy's intro offers no page-started Discuss
    * either (overlayIntroOf). Without it `discuss` may still come later (an `onDiscuss` added after the page loaded).

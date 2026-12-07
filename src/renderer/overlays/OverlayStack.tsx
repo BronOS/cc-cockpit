@@ -312,6 +312,7 @@ export function OverlayStack(props: {
                   <DiscussButton
                     overlayId={overlay.id}
                     preferredTabId={overlay.discuss.tabId}
+                    {...(overlay.discuss.main === 'tab' ? { main: 'tab' as const } : {})}
                     tabs={props.discussTabs}
                     activeTabId={props.activeTabId}
                     onOpenChange={(open) =>

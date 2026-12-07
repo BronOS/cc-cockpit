@@ -1,6 +1,8 @@
 // Discuss with Claude (design-next §3.5): the toolbar's split button and its menu, always the header's one primary
 // (accent) control, "→ Discuss with Claude ▾" as the mail window's mock-up draws it ("→ Discuss ▾" in a narrow header,
-// styles.css). The main part discusses in a new Claude session straight away (no picker); the ▾ part opens a popover
+// styles.css). The main part discusses in a new Claude session straight away (no picker), or, when the opener said
+// `discuss: { tabId, main: 'tab' }`, in that tab (the list's pick of it; the list opens instead when it is gone or not
+// ready, discussMainTarget); the ▾ part opens a popover
 // listing only this window's existing Claude tabs (name, status), the preselected one first (the
 // opener's `discuss.tabId`, else the active Claude tab: shared/discuss.ts), then waiting, then busy
 // ones marked queued, then not-ready (idle) ones, Send off for them. Send asks main (`overlays.discuss`), which builds
@@ -24,7 +26,15 @@ import { preselectDiscussTarget, type DiscussTarget } from '../../shared/discuss
 import { registerHandlers } from '../commands/keybindings'
 import { StatusDot } from '../status/StatusDot'
 import { statusText } from '../status/strip-order'
-import { discussReadiness, discussRowMeta, existingMenuTitle, orderDiscussTabs, type DiscussTab } from './discuss-tabs'
+import {
+  discussMainTarget,
+  discussMainTitle,
+  discussReadiness,
+  discussRowMeta,
+  existingMenuTitle,
+  orderDiscussTabs,
+  type DiscussTab
+} from './discuss-tabs'
 import { pagePopoverKey, PagePopoverArm, pageStartTab, popoverTakesFocus, type DiscussPopoverMode } from './page-discuss-model'
 
 /** The page popover's row for a new session (a tab id is a UUID, never this). */
@@ -44,6 +54,8 @@ export function DiscussButton(props: {
   overlayId: string
   /** The opener's preselected tab (OverlayInfo.discuss.tabId). */
   preferredTabId?: string
+  /** OverlayInfo.discuss.main: `'tab'` sends the main part to `preferredTabId` (discussMainTarget). */
+  main?: 'tab'
   /** This window's Claude tabs, in tab order. */
   tabs: readonly DiscussTab[]
   /** The window's selected tab, if any. */
@@ -130,16 +142,33 @@ export function DiscussButton(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `close` reads this render's mode; re-bound with shown
   }, [shown, mode])
 
-  const startNew = (): void => {
+  const mainTarget = discussMainTarget(props.main, props.preferredTabId, props.tabs)
+  /**
+   * The main part: a new session, or the opener's tab (`main: 'tab'`) through the same call as the list's pick of it
+   * (main re-checks the tab and the gate queues while it is busy). When that tab cannot take it, the list opens for
+   * the person to pick: never a new session in its place.
+   */
+  const startMain = (): void => {
     if (starting) return
+    setError(null)
+    if (mainTarget.kind === 'pick') {
+      if (none) {
+        setError('The Claude tab this is about is gone, and there is no other Claude session here to discuss in.')
+        return
+      }
+      setMode('menu')
+      setOpen(true)
+      return
+    }
     setStarting(true)
     setOpen(false)
-    setError(null)
-    void askDiscuss(props.overlayId, { kind: 'new' }).then((err) => {
+    const target: DiscussTarget = mainTarget.kind === 'tab' ? { kind: 'tab', tabId: mainTarget.tab.tabId } : { kind: 'new' }
+    void askDiscuss(props.overlayId, target).then((err) => {
       setError(err)
       setStarting(false)
     })
   }
+  const mainTitle = discussMainTitle(mainTarget)
 
   const preselected = preselectDiscussTarget(props.tabs, props.preferredTabId, props.activeTabId)
   // The menu mode starts on its first row (the preselected tab, ordered first); the page mode on this tab, or New session.
@@ -152,11 +181,11 @@ export function DiscussButton(props: {
           // Always the accent: it is what an overlay is for. The opener's setDiscussPrimary is still taken (older plugins
           // call it) and changes nothing here.
           className="cc-btn cc-primary overlay-button overlay-discuss-button overlay-discuss-main"
-          title="Discuss in a new Claude session"
-          aria-label="Discuss in a new Claude session"
+          title={mainTitle}
+          aria-label={mainTitle}
           disabled={starting}
           aria-busy={starting || undefined}
-          onClick={startNew}
+          onClick={startMain}
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown' && e.altKey && !none) {
               e.preventDefault()

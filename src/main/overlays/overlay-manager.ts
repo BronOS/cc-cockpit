@@ -75,6 +75,7 @@ import {
   parseOverlayButtons,
   parseOverlayExtras,
   type CleanOverlayButton,
+  type CleanOverlayDiscuss,
   type CleanOverlayExtras,
   type CleanOverlayType,
   type OverlayExtrasContext,
@@ -654,8 +655,8 @@ interface Overlay {
   typeShown: number
   /** The one more ask after a failed or partial answer, while it waits. */
   typeRetry?: ReturnType<typeof setTimeout>
-  /** The spec's `discuss`: false hides Discuss, `{ tabId }` preselects a tab. */
-  discussSpec?: false | { tabId?: string }
+  /** The spec's `discuss`: false hides Discuss, `{ tabId }` preselects a tab, `main: 'tab'` sends the main part there. */
+  discussSpec?: false | CleanOverlayDiscuss
   /** The opener has an `onDiscuss` handler now (setDiscussHandler). */
   discussHandler: boolean
   /** Discuss is drawn as the primary button (setDiscussPrimary). */
@@ -2746,6 +2747,8 @@ function withDiscuss(
   if (!overlay.type && !overlay.discussHandler) return next
   const tabId = overlay.discussSpec?.tabId
   next.discuss = tabId === undefined ? {} : { tabId }
+  // The renderer only chooses what the main part asks for; overlays.discuss checks the tab like the ▾ list's pick.
+  if (tabId !== undefined && overlay.discussSpec && overlay.discussSpec.main === 'tab') next.discuss.main = 'tab'
   if (overlay.discussPrimary) next.discuss.primary = true
   return next
 }
