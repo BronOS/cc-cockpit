@@ -26,6 +26,8 @@ function fakeHandle(spec) {
     discuss: null,
     ask: null,
     hidden: [],
+    buttons: new Map(),
+    setButtonsCalls: [],
     result: new Promise((r) => (settle = r)),
     onConnect: sub(on.connect),
     onDisconnect: sub(on.disconnect),
@@ -35,6 +37,13 @@ function fakeHandle(spec) {
     },
     post(message, opts) {
       h.posts.push({ copy: opts && opts.copy, message })
+    },
+    onButton(id, fn) {
+      h.buttons.set(id, fn)
+      return () => h.buttons.delete(id)
+    },
+    setButtons(list) {
+      h.setButtonsCalls.push(list)
     },
     onDiscuss(fn) {
       h.discuss = fn
@@ -50,6 +59,7 @@ function fakeHandle(spec) {
       settle({ kind: 'dismissed' })
     },
     connect: (from) => on.connect.forEach((fn) => fn(from)),
+    disconnect: (from) => on.disconnect.forEach((fn) => fn(from)),
     message: (m, from) => on.message.forEach((fn) => fn(m, from)),
   }
   return h
@@ -111,9 +121,14 @@ test('a click opens the reply: spec, state to a copy, Discuss and Ask answers', 
     kind: 'html',
     file: OVERLAY_FILE,
     title: "Claude's last reply · Refactor x",
+    about: 'Claude\'s last reply in the Claude tab "Refactor x"',
     size: 'large',
     notes: { key: `annotate:${SID}:${REPLY[0].uuid}` },
-    discuss: { tabId: 't1' },
+    discuss: { tabId: 't1', main: 'tab' },
+    buttons: [
+      { id: 'notes', label: 'Notes', pressed: false },
+      { id: 'ask', label: 'Ask', pressed: false },
+    ],
   })
   h.connect(OWNER)
   await tick()
@@ -130,11 +145,77 @@ test('a click opens the reply: spec, state to a copy, Discuss and Ask answers', 
   assert.deepEqual(h.ask(OWNER), { text: 'Done with **a**.\n\nQuestion: b or c?' })
 })
 
-test('the tab name wins over the title; the title is cut', async () => {
+test('the tab name wins over the title; the title and about are cut', async () => {
   const { ctx, a } = setup(REPLY, [{ ...TAB, name: 'n'.repeat(300) }])
   await a.annotate('t1')
   assert.equal(ctx.handles[0].spec.title.length, 120)
   assert.ok(ctx.handles[0].spec.title.startsWith("Claude's last reply · nnn"))
+  assert.equal(ctx.handles[0].spec.about.length, 200)
+})
+
+test('a tab with no name and no topic yet: the title has no suffix (never "· Claude")', async () => {
+  const { ctx, a } = setup(REPLY, [{ tabId: 't1', status: 'waiting', sessionId: SID }])
+  await a.annotate('t1')
+  assert.equal(ctx.handles[0].spec.title, "Claude's last reply")
+  assert.equal(ctx.handles[0].spec.about, "Claude's last reply")
+  const { titleOf } = host._test
+  assert.equal(titleOf({ name: '  ', title: 'Topic' }).title, "Claude's last reply · Topic")
+  assert.equal(titleOf({ title: '' }).title, "Claude's last reply")
+})
+
+test("the header's Notes and Ask open the clicking view's drawer on their tab; a guest's click does nothing", async () => {
+  const { ctx, a } = setup(REPLY, [TAB])
+  await a.annotate('t1')
+  const h = ctx.handles[0]
+  h.connect(OWNER)
+  await tick()
+  h.posts.length = 0
+  h.buttons.get('ask')({ access: 'owner', view: 'desktop' })
+  h.buttons.get('notes')({ access: 'owner', view: 'desktop' })
+  assert.deepEqual(
+    h.posts.map((p) => [p.copy, p.message]),
+    [
+      ['c1', { type: 'cc-kit.drawer', tab: 'ask', toggle: true }],
+      ['c1', { type: 'cc-kit.drawer', tab: 'notes', toggle: true }],
+    ]
+  )
+  h.posts.length = 0
+  h.buttons.get('ask')({ access: 'write', view: 'web:9', person: 'Ann' })
+  assert.deepEqual(h.posts, [])
+})
+
+test("the header buttons follow the owner's page: the notes' count, pressed while a drawer is open on their tab", async () => {
+  const { ctx, a } = setup(REPLY, [TAB])
+  await a.annotate('t1')
+  const h = ctx.handles[0]
+  const PHONE = { access: 'owner', view: 'web:2', copy: 'c2' }
+  h.connect(OWNER)
+  h.connect(PHONE)
+  await tick()
+  const last = () => h.setButtonsCalls.at(-1)
+  h.message({ type: 'annotate.notes', count: 2 }, OWNER)
+  assert.deepEqual(last(), [
+    { id: 'notes', label: 'Notes 2', pressed: false },
+    { id: 'ask', label: 'Ask', pressed: false },
+  ])
+  h.message({ type: 'annotate.drawer', open: true, tab: 'notes' }, OWNER)
+  assert.deepEqual(last().map((b) => b.pressed), [true, false])
+  // The newest open drawer wins; the same state again sets nothing.
+  h.message({ type: 'annotate.drawer', open: true, tab: 'ask' }, PHONE)
+  assert.deepEqual(last().map((b) => b.pressed), [false, true])
+  const calls = h.setButtonsCalls.length
+  h.message({ type: 'annotate.drawer', open: true, tab: 'ask' }, PHONE)
+  assert.equal(h.setButtonsCalls.length, calls)
+  // The phone going away leaves the desktop's drawer.
+  h.disconnect(PHONE)
+  assert.deepEqual(last().map((b) => b.pressed), [true, false])
+  h.message({ type: 'annotate.drawer', open: false, tab: 'notes' }, OWNER)
+  assert.deepEqual(last().map((b) => b.pressed), [false, false])
+  // Junk and a guest's posts change nothing.
+  const before = h.setButtonsCalls.length
+  for (const m of [null, 'x', { type: 'annotate.notes', count: -1 }, { type: 'annotate.notes', count: 1.5 }, { type: 'annotate.drawer', open: true, tab: 'reply' }]) h.message(m, OWNER)
+  h.message({ type: 'annotate.notes', count: 9 }, { access: 'write', view: 'web:9', copy: 'g1', person: 'Ann' })
+  assert.equal(h.setButtonsCalls.length, before)
 })
 
 test('a second click for the same turn focuses the open overlay; after it closed, a new one opens', async () => {

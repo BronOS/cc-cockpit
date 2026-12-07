@@ -45,6 +45,15 @@ const guestOpens = new WeakMap()
 /** How deep set()'s state is walked for the URLs a copy was sent. */
 const MAX_DEPTH = 64
 
+/** Longest guest name main gives (GUEST_NAME_MAX in the app). */
+const PERSON_MAX = 60
+/**
+ * A write guest's own name from main's `from` (never from the page), for the page's "You" on that guest's notes; ''
+ * for the owner (whose notes carry no person) and a read guest (who writes none).
+ */
+const personOf = (from) =>
+  from.access === 'write' && typeof from.person === 'string' && from.person !== '' && from.person.length <= PERSON_MAX ? from.person : ''
+
 /** main's `from` of a copy, checked; null when it is not one. */
 const viewerOf = (from) =>
   from && typeof from === 'object' && ACCESS.includes(from.access) && typeof from.copy === 'string' && from.copy !== '' && typeof from.view === 'string'
@@ -161,7 +170,9 @@ function makePage(handle, opts = {}) {
   const tabFor = (from) => {
     if (from.access === 'owner') return lastTab || first
     if (from.access === 'write') return ids.includes('ask') ? 'ask' : first
-    return ids.includes('details') ? 'details' : first
+    // A read guest has no Ask: Details, else Notes (read only), else the first tab.
+    if (ids.includes('details')) return 'details'
+    return ids.includes('notes') ? 'notes' : first
   }
   const failedFor = (c) => ({
     type: 'cc-kit.failed',
@@ -206,7 +217,10 @@ function makePage(handle, opts = {}) {
     tabRead.then(() => {
       if (disposed || copies.get(c.copy) !== c) return
       c.greeted = true
-      send(c, { type: 'cc-kit.init', access: c.from.access, tab: tabFor(c.from) })
+      const hello = { type: 'cc-kit.init', access: c.from.access, tab: tabFor(c.from) }
+      const person = personOf(c.from)
+      if (person) hello.person = person
+      send(c, hello)
       phaseTo(c)
     })
   }
@@ -310,6 +324,21 @@ function makePage(handle, opts = {}) {
     })
   )
 
+  /**
+   * Posts `message` to the copies of the view that clicked: a header button's `onButton` (or a type button's
+   * `run`) gives `from` with the view but no copy, and a view can hold two copies for a moment (a reload). The
+   * same message as `post` would carry, so what it holds is the plugin's to decide per access (`from.access`).
+   * Holder mode: the one page, once it said hello. True when a copy was told.
+   */
+  const toView = (from, message) => {
+    if (holder) return holder.greeted ? send(holder, message) : false
+    const view = from && typeof from === 'object' && typeof from.view === 'string' && from.view ? from.view : null
+    if (!view) return false
+    let told = false
+    for (const c of greeted()) if (c.from.view === view && send(c, message)) told = true
+    return told
+  }
+
   return {
     set(next, setOpts = {}) {
       state = next
@@ -332,6 +361,17 @@ function makePage(handle, opts = {}) {
       const c = copies.get(copy)
       return c ? send(c, message) : false
     },
+    /**
+     * Opens (or toggles) the page's drawer in the view that clicked: the opener's Ask button's `onButton` gives
+     * `from` with the view, and only that view's copies hear it (another screen's drawer stays as its person left
+     * it). Holder mode: the one page. True when a copy was told.
+     */
+    drawer(from, drawerOpts = {}) {
+      const m = { type: 'cc-kit.drawer', toggle: !!(drawerOpts && drawerOpts.toggle === true) }
+      if (drawerOpts && typeof drawerOpts.tab === 'string' && TAB_ID.test(drawerOpts.tab)) m.tab = drawerOpts.tab
+      return toView(from, m)
+    },
+    toView,
     each(message) {
       for (const c of greeted()) send(c, typeof message === 'function' ? message({ copy: c.copy, from: c.from }) : message)
     },

@@ -1,9 +1,12 @@
 // The bundled Annotate plugin (plugins/annotate) end to end, through core's terminal button (design.md §3 "Plugin
 // terminal buttons"): a Claude tab with a session, its transcript under $CLAUDE_CONFIG_DIR, the button shown on hover
-// over the terminal, a click opening Claude's last reply (two text blocks with a tool call between) in the overlay, a
-// note on a passage through the kit's selection menu, a note for Claude, and page-started Discuss with the tab
-// preselected; the send reaches the fake claude as one paste starting `About:` with the note's quote, the note and the
-// note for Claude. Also: "Fit to this screen" keeps its corner below the button, never over it.
+// over the terminal, a click opening Claude's last reply (two text blocks with a tool call between) in the overlay (kit
+// 0.2.0: the mail window's layout), a note on a passage through the selection menu's note box (highlighted in the
+// reply), the header's Notes opening the drawer, the note for Claude at the foot of Notes, the selection's Discuss (the
+// note box first, then core's popover with the reply's tab preselected), and the header's main part sending straight to
+// the reply's tab (`discuss: { tabId, main: 'tab' }`): one paste starting `About:` with both quotes, both notes and the
+// note for Claude. Also: "Fit to this screen" keeps
+// its corner below the button, never over it.
 //
 // The e2e harness skips bundled plugins; this spec launches with them (CC_COCKPIT_NO_BUNDLED empty) and its own
 // CLAUDE_CONFIG_DIR (a temp dir: nothing reads the real ~/.claude), which main passes to the plugin hosts.
@@ -21,6 +24,8 @@ const FIRST = 'The parser reads the header first and keeps the offsets.'
 const SECOND = 'Then the checksum is compared against the stored value.'
 const NOTE = 'Say which header fields count.'
 const FOR_CLAUDE = 'Please also cover the empty file case.'
+const ABOUT = 'the checksum is compared'
+const ABOUT_NOTE = 'Which checksum?'
 
 /** One line per content block, as Claude Code 2.1.3xx writes them (plugins/annotate/test/fixtures.js). */
 function transcriptLines(): string {
@@ -109,36 +114,81 @@ test('the terminal button opens the last reply; a note, a note for Claude and Di
     await expect(frame.locator('#main')).toContainText(SECOND)
     await expect(frame.locator('#main')).toContainText('after a tool call')
 
-    // A note on a passage, through the kit's selection menu.
+    // Core's header: the accent Discuss, and the opener's Notes and Ask (toggles, not pressed: the drawer is shut).
+    // The main part goes to the reply's tab (`discuss: { tabId, main: 'tab' }`), named after it.
+    const mainPart = overlay.locator('.overlay-discuss-main')
+    await expect(mainPart).toHaveAttribute('aria-label', /^Discuss in (?!a new Claude session)/)
+    await expect(overlay.getByRole('button', { name: 'Discuss in a new Claude session' })).toHaveCount(0)
+    const notesButton = overlay.getByRole('button', { name: /^Notes/ })
+    await expect(notesButton).toHaveAttribute('aria-pressed', 'false')
+    await expect(overlay.getByRole('button', { name: 'Ask', exact: true })).toHaveAttribute('aria-pressed', 'false')
+    await expect(frame.locator('.cc-kit-drawer')).toBeHidden()
+
+    // A note on a passage, through the selection menu's note box; the passage is highlighted in the reply.
     await selectIn(frame, 'keeps the offsets')
-    await frame.getByRole('button', { name: 'Note', exact: true }).click()
-    await frame.getByRole('textbox', { name: 'Note', exact: true }).fill(NOTE)
-    await frame.getByRole('button', { name: 'Save' }).first().click()
-    await expect(frame.locator('#side')).toContainText(NOTE)
+    await frame.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: 'Note', exact: true }).click()
+    const box = frame.getByRole('dialog', { name: 'Note on the selection' })
+    await box.getByRole('textbox', { name: 'Note' }).fill(NOTE)
+    await box.getByRole('button', { name: 'Add note' }).click()
+    await expect(box).toBeHidden()
+    await expect
+      .poll(() => frame.locator('body').evaluate(() => [...((CSS as unknown as { highlights: Map<string, Set<Range>> }).highlights.get('cc-kit-note') ?? [])].map((r) => r.toString())))
+      .toEqual(['keeps the offsets'])
 
-    // The note for Claude (saved on blur).
-    await frame.getByRole('button', { name: '+ Note for Claude (optional)' }).click()
-    const forClaude = frame.getByRole('textbox', { name: 'Note for Claude' })
-    await forClaude.fill(FOR_CLAUDE)
-    await forClaude.blur()
+    // The header's Notes opens the drawer on Notes (drawn pressed); the note for Claude is the field at its foot.
+    await notesButton.click()
+    const drawer = frame.locator('.cc-kit-drawer')
+    await expect(drawer).toBeVisible()
+    await expect(notesButton).toHaveAttribute('aria-pressed', 'true')
+    await expect(drawer).toContainText(NOTE)
+    await drawer.getByRole('textbox', { name: 'New note' }).fill(FOR_CLAUDE)
+    await drawer.getByRole('button', { name: 'Add note' }).click()
+    await expect(drawer).toContainText(FOR_CLAUDE)
+    await expect(drawer.getByRole('tab', { name: 'Notes 2' })).toBeVisible()
+    await expect(overlay.getByRole('button', { name: 'Notes 2' })).toBeVisible()
+    await shot(page, 'annotate-overlay.png')
 
-    // Page Discuss: core's popover, with this tab preselected.
-    await frame.getByRole('button', { name: 'Discuss with Claude' }).click()
+    // The header's Discuss ▾ lists the Claude tabs with the reply's tab preselected (`discuss: { tabId }`); a second
+    // press closes it unsent.
+    const more = overlay.getByRole('button', { name: 'Discuss in an existing session' })
+    await more.click()
+    const menu = page.locator('.discuss-popover[data-mode="menu"]')
+    await expect(menu).toBeVisible()
+    await expect(menu.locator(`[data-target="${tab!.tabId}"]`)).toHaveAttribute('aria-selected', 'true')
+    await more.click()
+    await expect(menu).toBeHidden()
+
+    // The selection's Discuss on a passage not noted yet: the note box first (no empty note), then core's popover
+    // with this tab preselected once the note is added. Cancelled here: the header's main part sends.
+    await selectIn(frame, ABOUT)
+    await frame.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: 'Discuss', exact: true }).click()
     const popover = page.locator('.discuss-popover[data-mode="page"]')
+    await expect(box).toBeVisible()
+    await expect(popover).toBeHidden()
+    await box.getByRole('textbox', { name: 'Note' }).fill(ABOUT_NOTE)
+    await box.getByRole('button', { name: 'Add note' }).click()
     await expect(popover).toBeVisible()
     await expect(popover.locator(`[data-target="${tab!.tabId}"]`)).toHaveAttribute('aria-selected', 'true')
-    const send = popover.getByRole('button', { name: 'Send' })
+    await expect(drawer.getByRole('tab', { name: 'Notes 3' })).toBeVisible()
+    await expect(drawer).not.toContainText('(no text)')
     // Armed after about a second of the popover seen.
-    await expect(send).toBeEnabled({ timeout: 5_000 })
-    await shot(page, 'annotate-overlay.png')
+    await expect(popover.getByRole('button', { name: 'Send' })).toBeEnabled({ timeout: 5_000 })
+    await shot(page, 'annotate-discuss.png')
+    await popover.getByRole('button', { name: 'Cancel' }).click()
+    await expect(popover).toBeHidden()
+
+    // The header's main part: straight to the reply's tab, no picker.
     const before = c.pastes().length
-    await send.click()
+    await mainPart.click()
     await expect.poll(() => c.pastes().length, { timeout: 15_000 }).toBe(before + 1)
+    await expect(overlay).toBeHidden()
     // The paste log holds the raw bracketed paste: the text is what lies between the markers.
     const raw = c.pastes().at(-1)!
     const pasted = raw.slice(raw.indexOf('\x1b[200~') + 6, raw.lastIndexOf('\x1b[201~'))
     expect(pasted.startsWith('About:'), pasted).toBe(true)
     expect(pasted).toContain('keeps the offsets')
+    expect(pasted).toContain(ABOUT)
+    expect(pasted).toContain(ABOUT_NOTE)
     expect(pasted).toContain(NOTE)
     expect(pasted).toContain(FOR_CLAUDE)
   } finally {

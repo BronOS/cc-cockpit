@@ -447,11 +447,16 @@ behind it are in [design.md](design.md).
   tab's terminal and a small pencil button shows in its bottom-right corner, just above Claude's prompt box (click it),
   or run "Annotate: Annotate last reply" from the command palette for the selected Claude tab. An overlay shows the
   reply of the tab's last turn as Markdown (read from Claude Code's transcript, so every text block of the turn, the ones
-  between tool calls included); select a passage to attach a note to it ("this part needs this change", "this answers
-  that question"), write a general note for Claude in the note field, then Discuss with Claude: the popover preselects
-  the same tab, and the notes go in quoted, as data. Notes are kept per reply over Esc and restarts until they are sent.
+  between tool calls included). Select a passage for Ask about this, Note (a box under the selection; the noted passage
+  stays highlighted) or Discuss (on a passage with no note yet, the note box first; once the note is added, the send popover opens on the
+  same tab). The header's
+  Notes and Ask open a drawer at the right: the notes, with a field at their foot for a note on the whole reply, and a
+  side chat about the reply. Discuss with Claude in the header sends the notes, quoted, as data, straight to the reply's
+  tab (queued while it is busy; when the tab is gone or not ready, the list of Claude tabs opens instead); its ▾ lists the
+  Claude tabs with the reply's tab first. The title names the tab when it has a
+  name or topic. Notes are kept per reply over Esc and restarts until they are sent.
   The button is the desktop window's only (not in a browser view, for a guest or in server mode); the command works in
-  every view. Ask about the reply in the overlay's Ask chat.
+  every view.
 - Bundled plugins (browser, reviewer, editor, files, sessions, usage, annotate) can be switched off for the whole app (Settings > Plugins, "Off in all
   projects") or per project, and replaced through the existing picks: another plugin providing `editor` / `reviewer` in
   the provider pick, another file handler in "Plugin used to open files". Ids starting with `cockpit.` are reserved for

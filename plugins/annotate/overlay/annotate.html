@@ -9,13 +9,12 @@
     <script src="reply.js"></script>
     <script src="annotate.js" defer></script>
     <style>
-      body { margin: 0; display: flex; height: 100vh; font-family: var(--cc-font-ui, sans-serif); background: var(--cc-bg); color: var(--cc-fg); }
-      #main { flex: 1; min-width: 0; overflow-y: auto; padding: 12px 20px; }
-      #side { width: 360px; flex: none; min-height: 0; border-left: 1px solid var(--cc-border); display: flex; flex-direction: column; }
-      .pane { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
-      .hint { margin: 0; color: var(--cc-fg-muted); font-size: 0.9em; }
-      #main > .hint { margin-bottom: 8px; }
-      @media (max-width: 700px) { body { flex-direction: column; height: auto; } #side { width: auto; border-left: none; border-top: 1px solid var(--cc-border); } }
+      body { margin: 0; height: 100vh; font-family: var(--cc-font-ui, sans-serif); background: var(--cc-bg); color: var(--cc-fg); }
+      /* One column. The drawer (in #side) is fixed at the right edge; while it is open the kit pads the root
+         (cc-kit-drawer-pushed), so the reply reflows beside it, never under it. */
+      #main { height: 100%; box-sizing: border-box; overflow-y: auto; padding: 12px 20px 40px; }
+      #main > * { max-width: 760px; margin-left: auto; margin-right: auto; }
+      .hint { margin-top: 0; margin-bottom: 8px; color: var(--cc-fg-muted); font-size: 0.9em; }
     </style>
   </head>
   <body>

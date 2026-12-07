@@ -12,9 +12,11 @@
 // command is refused and a guest's copy of the overlay is hidden from it at connect (never sent the reply).
 //
 // The reply is read from Claude Code's transcript (lib/transcript.js). The notes are the app's (`notes: { key }`,
-// one key per session and turn, lib/note-keys.js); core adds them and the note for Claude to the Discuss text, so
-// onDiscuss only says what they are about. The page is drawn with the vendored overlay kit (kit/); the kit's host
-// helper keeps the state and replays it to every view's copy.
+// one key per session and turn, lib/note-keys.js); core adds them to the Discuss text, so onDiscuss only says what
+// they are about. The page is drawn with the vendored overlay kit (kit/, 0.2.0: the mail window's layout); the kit's
+// host helper keeps the state and replays it to every view's copy. Discuss with Claude is core's header button; its
+// main part sends to the reply's tab and its ▾ lists the tab first (`discuss: { tabId, main: 'tab' }`); the header's
+// Notes and Ask open the clicking view's drawer.
 //
 // Plain JavaScript host, no build.
 
@@ -26,6 +28,8 @@ const OVERLAY_FILE = 'overlay/annotate.html'
 const BUTTON_ID = 'annotate'
 const COMMAND_ID = 'annotate-last-reply'
 const TITLE_MAX = 120
+const ABOUT_MAX = 200
+const TITLE = "Claude's last reply"
 const DISCUSS_TEXT = 'My notes on your last reply. Each note quotes the passage it is about.'
 
 /** The notice texts, one place (the tests compare them). */
@@ -71,6 +75,65 @@ function ownerOnlyHandle(handle, log) {
 
 const errText = (err) => (err && err.message ? err.message : String(err))
 
+/** The drawer's tabs, as the page names them (overlay/annotate.js), and the header button of each. */
+const DRAWER_TABS = ['notes', 'ask']
+const MAX_COUNT = 10000
+
+/**
+ * The header's Notes and Ask from what the owner's copies reported: Notes shows the notes' count (the drawer tab's
+ * label, the kit's notesLabel), and a button is pressed while a copy's drawer is open on its tab (the newest report
+ * wins; a copy that went away counts as closed).
+ */
+function headerButtons(ui) {
+  const open = [...ui.open.values()]
+  const on = open.length ? open[open.length - 1] : null
+  return [
+    { id: 'notes', label: ui.count > 0 ? `Notes ${ui.count}` : 'Notes', pressed: on === 'notes' },
+    { id: 'ask', label: 'Ask', pressed: on === 'ask' },
+  ]
+}
+
+/**
+ * Keep the header buttons in step with the page (owner copies only: `owned` is ownerOnlyHandle's view). The page
+ * posts `{ type: 'annotate.drawer', open, tab }` and `{ type: 'annotate.notes', count }`; anything else is ignored.
+ * Labels only: nothing the page posts reaches Claude or opens anything.
+ */
+function trackHeader(handle, owned, page) {
+  const ui = { open: new Map(), count: 0 }
+  let shown = JSON.stringify(headerButtons(ui))
+  const update = () => {
+    const next = headerButtons(ui)
+    const text = JSON.stringify(next)
+    if (text === shown || typeof handle.setButtons !== 'function') return
+    shown = text
+    handle.setButtons(next)
+  }
+  page.onMessage((m, from) => {
+    if (!m || typeof m !== 'object' || !from || typeof from.copy !== 'string') return
+    if (m.type === 'annotate.drawer') {
+      ui.open.delete(from.copy)
+      if (m.open === true && DRAWER_TABS.includes(m.tab)) ui.open.set(from.copy, m.tab)
+      update()
+    } else if (m.type === 'annotate.notes' && Number.isInteger(m.count) && m.count >= 0 && m.count <= MAX_COUNT) {
+      ui.count = m.count
+      update()
+    }
+  })
+  if (typeof owned.onDisconnect === 'function') {
+    owned.onDisconnect((from) => {
+      if (from && ui.open.delete(from.copy)) update()
+    })
+  }
+}
+
+/** The overlay's title and its `about`: the tab's name or topic when it has one, nothing in its place when not. */
+function titleOf(tab) {
+  const name = typeof tab.name === 'string' && tab.name.trim() ? tab.name.trim() : typeof tab.title === 'string' ? tab.title.trim() : ''
+  const title = (name ? `${TITLE} · ${name}` : TITLE).slice(0, TITLE_MAX)
+  const about = (name ? `${TITLE} in the Claude tab "${name}"` : TITLE).slice(0, ABOUT_MAX)
+  return { title, about }
+}
+
 /**
  * Wire the plugin to `ctx`. `opts` is for tests: `env` and `home` (where the transcripts are), `keep` (notes
  * keys kept). Returns `{ annotate, annotateActive }`, both resolving when the work is done.
@@ -115,18 +178,28 @@ function createAnnotate(ctx, opts = {}) {
     const older = byTab.get(tab.tabId)
     if (older && open.has(older)) open.get(older).handle.close()
 
-    const name = tab.name || tab.title || 'Claude'
-    const title = `Claude's last reply · ${name}`.slice(0, TITLE_MAX)
+    const { title, about } = titleOf(tab)
     const c = content(reply)
     const handle = ctx.overlay.start({
       kind: 'html',
       file: OVERLAY_FILE,
       title,
+      about,
       size: 'large',
       notes: { key },
-      discuss: { tabId: tab.tabId },
+      // The header's main part sends to this tab (an older app ignores `main` and starts a new session there).
+      discuss: { tabId: tab.tabId, main: 'tab' },
+      buttons: headerButtons({ open: new Map(), count: 0 }),
     })
-    const page = makePage(ownerOnlyHandle(handle, (t) => ctx.log.warn(t)), { ctx, tabs: { ids: ['notes', 'ask'], first: 'notes' } })
+    const owned = ownerOnlyHandle(handle, (t) => ctx.log.warn(t))
+    const page = makePage(owned, { ctx, tabs: { ids: DRAWER_TABS, first: 'notes' } })
+    trackHeader(handle, owned, page)
+    // The header's Notes and Ask open (or close) the drawer of the view that clicked; a guest's click does nothing.
+    if (typeof handle.onButton === 'function') {
+      for (const tabName of DRAWER_TABS) {
+        handle.onButton(tabName, (from) => (isGuest(from) ? undefined : page.drawer(from, { tab: tabName, toggle: true })))
+      }
+    }
     const entry = { handle, page, tabId: tab.tabId, text: c.text }
     // A guest never has a copy (hidden at connect); refused here as well, so nothing of the reply reaches one.
     handle.onDiscuss((from) => {
@@ -194,4 +267,4 @@ exports.activate = (ctx) => {
 
 exports.deactivate = () => {}
 
-exports._test = { createAnnotate, ownerOnlyHandle, isGuest, SAY, DISCUSS_TEXT, OVERLAY_FILE, BUTTON_ID, COMMAND_ID }
+exports._test = { createAnnotate, ownerOnlyHandle, isGuest, headerButtons, titleOf, SAY, DISCUSS_TEXT, OVERLAY_FILE, BUTTON_ID, COMMAND_ID }

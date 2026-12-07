@@ -1,9 +1,9 @@
 # Annotate
 
 Opens Claude's last reply in a large overlay so you can answer it piece by piece: select a passage and
-attach a note to it ("this part needs this change", "my answer to that question"), add one note for Claude
-about the whole reply, then press **Discuss with Claude**. Your notes go back to that Claude tab (it is
-preselected), each quoting the passage it is about.
+pick **Note** to attach a note to it ("this part needs this change", "my answer to that question"; the passage
+stays highlighted), add a note on the whole reply at the foot of **Notes**, then press **Discuss with Claude**.
+Your notes go back to Claude, each quoting the passage it is about.
 
 ## How
 
@@ -11,9 +11,18 @@ preselected), each quoting the passage it is about.
   over the terminal).
 - The command **Annotate: Annotate last reply** in the palette, on the window's selected Claude tab.
 
-Select a passage and pick **Ask about this**, or open the **Ask** tab, to ask Claude about the reply in a side
-chat first. Clicking again during the same turn brings its overlay to the front with whatever Claude wrote since;
-your notes stay. Notes are kept per turn across Esc and restarts until Discuss sends them.
+In the overlay:
+
+- Select a passage for **Ask about this**, **Note** or **Discuss** (on a passage with no note yet, Discuss opens
+  the note box first; once the note is added, the send popover opens on the reply's own tab).
+- **Notes** and **Ask** in the header open a drawer on the right: your notes (with the field for a note on the
+  whole reply) and a side chat about the reply.
+- **Discuss with Claude** in the header sends straight to the reply's own tab (queued while Claude is busy; when
+  that tab is gone or not ready, it lists the Claude tabs to pick from instead). Its ▾ lists the Claude tabs,
+  the reply's tab first, and New Claude session.
+
+Clicking again during the same turn brings its overlay to the front with whatever Claude wrote since; your notes
+and the Ask chat stay. Notes are kept per turn across Esc and restarts until Discuss sends them.
 
 ## Limits
 
