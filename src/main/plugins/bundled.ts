@@ -28,7 +28,10 @@ export const BUNDLED_PLUGINS: readonly BundledPluginSpec[] = [
   { id: 'cockpit.sessions', dir: 'sessions', enabledByDefault: true },
   // Spend and tokens from Claude Code's transcripts, and the rate-limit windows: the Usage panel and
   // the top bar's usage-meter slot (plugins/usage/README.md).
-  { id: 'cockpit.usage', dir: 'usage', enabledByDefault: true }
+  { id: 'cockpit.usage', dir: 'usage', enabledByDefault: true },
+  // Notes on Claude's last reply (plugins/annotate/README.md): a terminal button on Claude tabs and a command open the
+  // reply of the tab's last turn in an overlay; the notes go back through Discuss.
+  { id: 'cockpit.annotate', dir: 'annotate', enabledByDefault: true }
 ]
 
 /**

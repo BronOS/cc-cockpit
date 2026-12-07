@@ -112,6 +112,13 @@ spec's `titleStyle` and `about`; the kit's Original frame measured by its one sc
 0.31.0 with Gmail 0.10.0, Jira 0.11.0 and Chat 0.5.1 (team run 006); design in `docs/design-mail-window.md` (§7 "As built"
 overrides the rest). The frame e2e ran on Linux only, never macOS.
 
+Plugin terminal buttons (a plugin's icon buttons over a Claude tab's terminal, shown on hover, `contributes.terminalButtons`,
+`ctx.terminalButtons.onClick`; `shared/terminal-buttons.ts`, `main/ipc/terminal-button-handlers.ts`, desktop window only, the
+click only from the shell page, grep-tested) are implemented, built for the bundled Annotate (`cockpit.annotate`: Claude's last
+reply from the transcript in an overlay with kit notes, the note for Claude and Discuss back to the tab); design in
+`docs/design.md` §3 "Plugin terminal buttons", user docs in `docs/features.md` (the Annotate entry). The e2e
+(`terminal-buttons.spec.ts`) has run on macOS only, one pane.
+
 ## Commands
 
 - `npm test` (vitest), `npm run test:coverage`; `npm run test:e2e` (builds, then Playwright). The OAuth spec and the
@@ -185,7 +192,7 @@ overrides the rest). The frame e2e ran on Linux only, never macOS.
 - `CC_COCKPIT_TEST=1` enables test hooks on `globalThis.__ccTest`; never active in packaged builds.
   `CC_COCKPIT_FAKE_SECRETS=1` swaps the keychain for an in-memory store; it needs
   `CC_COCKPIT_TEST=1` and is ignored when packaged.
-  `CC_COCKPIT_NO_BUNDLED=1` skips all bundled plugins (browser, reviewer, editor, files, sessions, usage); it too needs `CC_COCKPIT_TEST=1`
+  `CC_COCKPIT_NO_BUNDLED=1` skips all bundled plugins (browser, reviewer, editor, files, sessions, usage, annotate); it too needs `CC_COCKPIT_TEST=1`
   and is ignored when packaged (`isTestRun`, `main/test-run.ts`, checked in `main/plugins/bundled.ts`). The e2e harness sets
   it, so a spec has no Sessions panel and no top-bar strip unless it launches with `env: { CC_COCKPIT_NO_BUNDLED: '' }`
   (core has no panels of its own: zone specs declare test panels with the `pluginPanels` hook).
@@ -453,7 +460,7 @@ overrides the rest). The frame e2e ran on Linux only, never macOS.
   turned into argv by `claudeArgv`; it is never applied to a resume, which keeps the session's own settings.
 - Plugin `ccc` commands and their stdin are always bounded (30 s plugin limit, 40 s client deadline and stdin read, exit 124
   `CLI_TIMEOUT_CODE`): a new wait in `src/cli/client.ts` needs a deadline, never an unbounded await.
-- Bundled plugins (`plugins/browser`, `plugins/reviewer`, `plugins/editor`, `plugins/files`, `plugins/sessions`, `plugins/usage`, `BUNDLED_PLUGINS` in `main/plugins/bundled.ts`) use only
+- Bundled plugins (`plugins/browser`, `plugins/reviewer`, `plugins/editor`, `plugins/files`, `plugins/sessions`, `plugins/usage`, `plugins/annotate`, `BUNDLED_PLUGINS` in `main/plugins/bundled.ts`) use only
   the public plugin API: no privilege for `cockpit.*` beyond being shipped, so a gap goes into the API or the guide, never a
   special case. Ids starting with `cockpit.` are reserved (`isReservedPluginId`): they load only from the bundled root (checked
   at load by realpath) and every install path and the marketplace tools refuse them; templates use `example.hello` and

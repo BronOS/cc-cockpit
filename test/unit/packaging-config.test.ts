@@ -91,7 +91,7 @@ describe('electron-builder.yml', () => {
     expect(yml).toMatch(/^extraResources:$/m)
     expect(yml).toMatch(/^ {2}- from: plugins\/browser$/m)
     expect(yml).toMatch(/^ {4}to: plugins\/browser$/m)
-    for (const name of ['reviewer', 'editor', 'files', 'sessions', 'usage']) {
+    for (const name of ['reviewer', 'editor', 'files', 'sessions', 'usage', 'annotate']) {
       expect(yml).toMatch(new RegExp(`^ {2}- from: plugins/${name}$`, 'm'))
       expect(yml).toMatch(new RegExp(`^ {4}to: plugins/${name}$`, 'm'))
     }
@@ -109,11 +109,15 @@ describe('electron-builder.yml', () => {
     for (const dir of ['dist', 'panels', 'slots', 'icons']) expect(sessions).toMatch(new RegExp(`^ {6}- ${dir}/\\*\\*$`, 'm'))
     expect(sessions).not.toMatch(/src|test|docs|FRICTION/)
     // The usage plugin: the same parts (panel, top-bar slot page, icon); never its tests or fixtures.
-    const usage = yml.slice(yml.indexOf('- from: plugins/usage'), yml.indexOf('# The bundled terminal fonts'))
+    const usage = yml.slice(yml.indexOf('- from: plugins/usage'), yml.indexOf('- from: plugins/annotate'))
     for (const dir of ['dist', 'panels', 'slots', 'icons']) expect(usage).toMatch(new RegExp(`^ {6}- ${dir}/\\*\\*$`, 'm'))
     expect(usage).not.toMatch(/src|test|docs|FRICTION/)
+    // The annotate plugin: its host, overlay page and the vendored kit's shipped files; never its tests or the kit's sources.
+    const annotate = yml.slice(yml.indexOf('- from: plugins/annotate'), yml.indexOf('# The bundled terminal fonts'))
+    for (const dir of ['dist', 'overlay', 'kit/dist', 'kit/host']) expect(annotate).toMatch(new RegExp(`^ {6}- ${dir}/\\*\\*$`, 'm'))
+    expect(annotate).not.toMatch(/src|test|docs|FRICTION/)
     // Every bundled plugin ships its logo card for the Plugins page (usage was bundled later and first had none).
-    for (const name of ['browser', 'reviewer', 'editor', 'files', 'sessions', 'usage']) {
+    for (const name of ['browser', 'reviewer', 'editor', 'files', 'sessions', 'usage', 'annotate']) {
       const end = yml.indexOf('\n  - from:', yml.indexOf(`- from: plugins/${name}`) + 1)
       const block = yml.slice(yml.indexOf(`- from: plugins/${name}`), end === -1 ? undefined : end)
       expect(block, name).toMatch(/^ {6}- preview\.png$/m)

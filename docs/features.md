@@ -443,7 +443,16 @@ behind it are in [design.md](design.md).
   and spend by project, model and session. It reads Claude Code's transcripts in `~/.claude/projects` (subagents
   included) incrementally; one window scans for all. Amounts are what Anthropic's API would bill at list prices, not
   what a subscription costs.
-- Bundled plugins (browser, reviewer, editor, files, sessions, usage) can be switched off for the whole app (Settings > Plugins, "Off in all
+- Annotate (`cockpit.annotate`, on by default, ships with the app): notes on Claude's last reply. Hover over a Claude
+  tab's terminal and a small pencil button shows in its bottom-right corner, just above Claude's prompt box (click it),
+  or run "Annotate: Annotate last reply" from the command palette for the selected Claude tab. An overlay shows the
+  reply of the tab's last turn as Markdown (read from Claude Code's transcript, so every text block of the turn, the ones
+  between tool calls included); select a passage to attach a note to it ("this part needs this change", "this answers
+  that question"), write a general note for Claude in the note field, then Discuss with Claude: the popover preselects
+  the same tab, and the notes go in quoted, as data. Notes are kept per reply over Esc and restarts until they are sent.
+  The button is the desktop window's only (not in a browser view, for a guest or in server mode); the command works in
+  every view. Ask about the reply in the overlay's Ask chat.
+- Bundled plugins (browser, reviewer, editor, files, sessions, usage, annotate) can be switched off for the whole app (Settings > Plugins, "Off in all
   projects") or per project, and replaced through the existing picks: another plugin providing `editor` / `reviewer` in
   the provider pick, another file handler in "Plugin used to open files". Ids starting with `cockpit.` are reserved for
   plugins that ship with the app; the template plugins are `example.hello` and `example.plugin` (renamed from

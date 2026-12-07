@@ -13,11 +13,13 @@ playwright-report/
 !plugins/hello/dist/
 # The built-in browser plugin ships its built host too (scripts/build-browser.mjs).
 !plugins/browser/dist/
-# The bundled reviewer, editor, files and sessions plugins ship their (plain JS) hosts too.
+# The bundled reviewer, editor, files, sessions, usage and annotate plugins ship their (plain JS) hosts too.
 !plugins/reviewer/dist/
 !plugins/editor/dist/
 !plugins/files/dist/
 !plugins/sessions/dist/
+!plugins/usage/dist/
+!plugins/annotate/dist/
 # The marketplace index repo template ships its built CI tools (scripts/build-marketplace-tools.mjs).
 !marketplace/tools/dist/
 # The example plugin ships its built host too: it is the master copy of a public template repo (examples/plugin/README.md).
@@ -25,3 +27,5 @@ playwright-report/
 # The overlay kit ships built (kit/README.md; plugins vendor these bytes), and so does the kit-demo fixture's copy.
 !kit/dist/
 !test/fixtures/plugins/kit-demo/kit/dist/
+# Annotate vendors the kit (plugins/annotate/kit, pinned by its kit-pin test).
+!plugins/annotate/kit/dist/

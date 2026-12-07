@@ -9,10 +9,10 @@
 #    app must keep using the same `cc-cockpit` folder as dev.
 #  - The build output ships (out/: main, preload, renderer, cli, host, sdk/panel.js) plus the
 #    production node_modules electron-builder adds by itself, and the built-in plugins
-#    (extraResources below: plugins/browser, plugins/reviewer, plugins/editor, plugins/files, plugins/sessions, plugins/usage). main reaches the CLI, the plugin host
+#    (extraResources below: plugins/browser, plugins/reviewer, plugins/editor, plugins/files, plugins/sessions, plugins/usage, plugins/annotate). main reaches the CLI, the plugin host
 #    entry, the SDK and the preload through __dirname, i.e. inside app.asar, which Electron (and
 #    Electron run as Node, for `ccc`) reads transparently. The `hello` reference plugin is NOT
-#    bundled (only browser, reviewer, editor, files, sessions and usage are): plugins are installed or linked from a folder (design §5), and hello is a template
+#    bundled (only browser, reviewer, editor, files, sessions, usage and annotate are): plugins are installed or linked from a folder (design §5), and hello is a template
 #    to link in dev (plugins/hello/README.md), not a feature of the app.
 #  - node-pty is a native module with a helper executable (spawn-helper): neither can be loaded or
 #    executed from inside an archive, so the whole package is unpacked (node-pty finds it under
@@ -117,6 +117,19 @@ extraResources:
       - panels/**
       - slots/**
       - icons/**
+      - '!**/*.map'
+  - from: plugins/annotate
+    to: plugins/annotate
+    filter:
+      - plugin.json
+      - preview.png
+      - README.md
+      - dist/**
+      - overlay/**
+      - kit/dist/**
+      - kit/host/**
+      - kit/VERSION
+      - kit/SHA256SUMS
       - '!**/*.map'
   # The bundled terminal fonts ship inside app.asar (Vite emits them with the renderer); their
   # licences must travel with them (SIL OFL 1.1 and Apache 2.0 both ask each copy to carry the

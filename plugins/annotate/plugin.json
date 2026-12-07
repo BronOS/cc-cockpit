@@ -1,0 +1,27 @@
+{
+  "id": "cockpit.annotate",
+  "name": "Annotate",
+  "version": "0.1.0",
+  "api": 1,
+  "main": "dist/host.js",
+  "description": "Claude's last reply in an overlay: note passages, write a note for Claude, send it back with Discuss.",
+  "contributes": {
+    "commands": [
+      {
+        "id": "annotate-last-reply",
+        "title": "Annotate: Annotate last reply"
+      }
+    ],
+    "terminalButtons": [
+      {
+        "id": "annotate",
+        "title": "Annotate last reply",
+        "icon": "annotate",
+        "kinds": ["claude"]
+      }
+    ]
+  },
+  "overlays": {
+    "perView": true
+  }
+}
